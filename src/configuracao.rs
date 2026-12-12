@@ -66,10 +66,6 @@ fn normalizar_chave(chave: &str) -> Option<String> {
 ///
 /// Exemplo no config.json:
 /// { "ytdlp_raw_options": "cookies-from-browser=firefox" }
-pub fn tem_ytdlp_raw_options() -> bool {
-    ytdlp_raw_options().is_some()
-}
-
 pub fn exigir_assinatura_atualizacao() -> bool {
     std::env::var("RUSTTUBE_REQUIRE_SIGNATURE")
         .ok()
@@ -86,7 +82,7 @@ pub fn ytdlp_raw_options() -> Option<String> {
     if let Ok(valor) = std::env::var("RUSTTUBE_YTDLP_RAW_OPTIONS") {
         let valor = valor.trim();
         if !valor.is_empty() {
-            return Some(valor.to_string());
+            return validar_ytdlp_raw_options(valor).ok();
         }
     }
 
@@ -97,8 +93,40 @@ pub fn ytdlp_raw_options() -> Option<String> {
     if valor.is_empty() {
         None
     } else {
-        Some(valor.to_string())
+        validar_ytdlp_raw_options(valor).ok()
     }
+}
+
+pub fn ytdlp_raw_options_status() -> String {
+    let valor = std::env::var("RUSTTUBE_YTDLP_RAW_OPTIONS")
+        .ok()
+        .or_else(|| {
+            let texto = fs::read_to_string(caminho_configuracao()).ok()?;
+            let configuracao: Value = serde_json::from_str(&texto).ok()?;
+            configuracao
+                .get("ytdlp_raw_options")?
+                .as_str()
+                .map(str::to_string)
+        });
+
+    match valor {
+        None => "não configuradas".to_string(),
+        Some(v) if v.trim().is_empty() => "não configuradas".to_string(),
+        Some(v) => match validar_ytdlp_raw_options(v.trim()) {
+            Ok(_) => "configuradas (valor oculto)".to_string(),
+            Err(e) => format!("inválidas ({e})"),
+        },
+    }
+}
+
+fn validar_ytdlp_raw_options(valor: &str) -> Result<String, String> {
+    if valor.contains('\n') || valor.contains('\r') {
+        return Err("não pode conter quebra de linha".to_string());
+    }
+    if valor.len() > 500 {
+        return Err("valor muito longo".to_string());
+    }
+    Ok(valor.to_string())
 }
 
 /// Verifica se o arquivo de configuração está legível só pelo dono.
