@@ -588,7 +588,7 @@ cargo run -- diagnostico
   changelog/confirmação antes de instalar, evitar reinstalar mesma versão.
 - [ ] **UX/funcionalidades:** fila/histórico/inscrições mais completos na UI,
   página de canal, paginação/filtros avançados, legendas, qualidade selecionável.
-- [ ] **Qualidade:** testes de rotina (fmt/clippy/test/release), testes
-  manuais X11/Wayland, casos de erro (sem API, sem yt-dlp/mpv, config inválida).
+- [x] **Qualidade (base):** CI no GitHub Actions (`fmt`, `clippy -D warnings`, `test`, `build --release`).
+- [ ] **Qualidade (manual):** testes manuais X11/Wayland, casos de erro (sem API, sem yt-dlp/mpv, config inválida).
 - [ ] **Docs:** consolidar README/PROCESSO/PROGRESSO (estado real das
   funcionalidades e limitações).
