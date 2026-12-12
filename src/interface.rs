@@ -671,7 +671,7 @@ impl SimpleComponent for JanelaPrincipal {
             }
             Mensagem::ResultadoAtualizacao(r) => match r {
                 Ok(Some(msg)) => self.atualizar_estado(
-                    &format!("{msg} (use `rusttube atualizar` para instalar)"),
+                    &format!("{msg} (use `rusttube atualizar --sim` para instalar)"),
                     false,
                 ),
                 Ok(None) => self.atualizar_estado(

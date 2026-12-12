@@ -42,7 +42,7 @@ fn executar() -> Result<(), erro::Erro> {
             Ok(())
         }
         Some("diagnostico") => diagnostico::executar(),
-        Some("atualizar") => executar_atualizar(),
+        Some("atualizar") => executar_atualizar(argumentos.next().as_deref()),
         Some("interface") | Some("janela") => interface::executar(),
         Some("buscar") => {
             let termo = argumentos.collect::<Vec<_>>().join(" ");
@@ -167,7 +167,7 @@ fn executar_baixar(url: &str) -> Result<(), erro::Erro> {
     }
 }
 
-fn executar_atualizar() -> Result<(), erro::Erro> {
+fn executar_atualizar(confirmacao: Option<&str>) -> Result<(), erro::Erro> {
     println!("Verificando atualizações em https://github.com/usergabrielXXX/RustTube/releases ...");
     match atualizacao::verificar()? {
         None => {
@@ -183,6 +183,20 @@ fn executar_atualizar() -> Result<(), erro::Erro> {
             );
             println!("Release: {}", a.url);
             if let Some(deb) = &a.asset_deb {
+                println!("Pacote: {deb}");
+                if let Some(s) = &a.asset_sha256 {
+                    println!("SHA-256: {s}");
+                }
+                if let Some(s) = &a.asset_asc {
+                    println!("Assinatura: {s} (verificada se disponível)");
+                }
+                let confirmado = matches!(confirmacao, Some("--sim" | "--yes" | "-y"));
+                if !confirmado {
+                    println!();
+                    println!("Nenhuma instalação foi feita.");
+                    println!("Revise a release e rode: rusttube atualizar --sim");
+                    return Ok(());
+                }
                 println!("Baixando e instalando pacote .deb (com verificação SHA-256)...");
                 atualizacao::instalar_deb_verificado_com_assinatura(
                     deb,
@@ -395,7 +409,7 @@ Reprodução:
 Sistema:
   interface             abre a janela gráfica (Relm4/GTK4)
   diagnostico           mostra yt-dlp, mpv, API do YouTube e ambiente
-  atualizar             busca atualização no GitHub e instala .deb
+  atualizar [--sim]     verifica atualização; com --sim instala o .deb verificado
   ajuda                 mostra esta ajuda
   versao                mostra a versão"
     );
