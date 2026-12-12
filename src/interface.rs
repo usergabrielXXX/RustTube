@@ -1510,6 +1510,16 @@ fn montar_topo(
     let sender_u = sender.clone();
     atualizar_app.connect_clicked(move |_| sender_u.input(Mensagem::BuscarAtualizacao));
 
+    let abrir_config = gtk::Button::with_label("Abrir configuração");
+    abrir_config.add_css_class("flat");
+    abrir_config.connect_clicked(move |_| {
+        let caminho = crate::configuracao::caminho_configuracao();
+        if let Some(pai) = caminho.parent() {
+            let _ = std::fs::create_dir_all(pai);
+            let _ = std::process::Command::new("xdg-open").arg(pai).spawn();
+        }
+    });
+
     let voltar_lista = gtk::Button::with_label("Voltar à posição da lista");
     voltar_lista.add_css_class("flat");
     let sender_vl = sender.clone();
@@ -1534,6 +1544,7 @@ fn montar_topo(
     menu_caixa.append(&gerenciar);
     menu_caixa.append(&fila_btn);
     menu_caixa.append(&atualizar_app);
+    menu_caixa.append(&abrir_config);
     menu_caixa.append(&voltar_lista);
     menu_caixa.append(&dica);
     menu_caixa.append(&sair);
