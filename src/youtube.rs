@@ -252,9 +252,20 @@ pub fn idiomas() -> Result<Vec<ItemI18n>, Erro> {
 /// Busca com filtros extras.
 #[allow(dead_code)]
 pub fn buscar_avancado(opcoes: &BuscaAvancada) -> Result<Vec<VideoResumo>, Erro> {
+    Ok(buscar_avancado_pagina(opcoes, None)?.videos)
+}
+
+/// Busca com filtros extras e paginação.
+pub fn buscar_avancado_pagina(
+    opcoes: &BuscaAvancada,
+    pagina: Option<&str>,
+) -> Result<PaginaVideos, Erro> {
     let termo = opcoes.termo.trim();
     if termo.is_empty() && opcoes.canal_id.is_none() && opcoes.relacionado_a.is_none() {
-        return Ok(Vec::new());
+        return Ok(PaginaVideos {
+            videos: Vec::new(),
+            proxima_pagina: None,
+        });
     }
 
     let limite = opcoes.limite.clamp(1, LIMITE_MAXIMO).to_string();
@@ -287,17 +298,28 @@ pub fn buscar_avancado(opcoes: &BuscaAvancada) -> Result<Vec<VideoResumo>, Erro>
     if let Some(relacionado) = opcoes.relacionado_a.as_deref() {
         parametros.push(("relatedToVideoId", relacionado));
     }
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
 
     let resposta = requisitar("search", &parametros)?;
     let basicos = interpretar_busca(&resposta)?;
+    let proxima_pagina = texto_opcional(&resposta, "nextPageToken");
     if basicos.is_empty() {
-        return Ok(basicos);
+        return Ok(PaginaVideos {
+            videos: basicos,
+            proxima_pagina,
+        });
     }
     let ids: Vec<String> = basicos.iter().map(|video| video.id.clone()).collect();
-    match detalhes(&ids) {
-        Ok(detalhados) => Ok(reordenar(detalhados, &ids)),
-        Err(_) => Ok(basicos),
-    }
+    let videos = match detalhes(&ids) {
+        Ok(detalhados) => reordenar(detalhados, &ids),
+        Err(_) => basicos,
+    };
+    Ok(PaginaVideos {
+        videos,
+        proxima_pagina,
+    })
 }
 
 #[derive(Debug, Clone, Default)]

@@ -810,24 +810,27 @@ impl JanelaPrincipal {
                     if youtube::configurada() {
                         let usar_filtros = ordem != "relevance" || duracao != "any" || ao_vivo;
                         let r = if usar_filtros {
-                            youtube::buscar_avancado(&youtube::BuscaAvancada {
-                                termo: termo.clone(),
-                                limite: fonte::LIMITE_INTERFACE,
-                                regiao: Some(regiao.clone()),
-                                ordem: Some(ordem.clone()),
-                                duracao: if duracao == "any" {
-                                    None
-                                } else {
-                                    Some(duracao.clone())
+                            youtube::buscar_avancado_pagina(
+                                &youtube::BuscaAvancada {
+                                    termo: termo.clone(),
+                                    limite: fonte::LIMITE_INTERFACE,
+                                    regiao: Some(regiao.clone()),
+                                    ordem: Some(ordem.clone()),
+                                    duracao: if duracao == "any" {
+                                        None
+                                    } else {
+                                        Some(duracao.clone())
+                                    },
+                                    evento_ao_vivo: if ao_vivo {
+                                        Some("live".to_string())
+                                    } else {
+                                        None
+                                    },
+                                    ..Default::default()
                                 },
-                                evento_ao_vivo: if ao_vivo {
-                                    Some("live".to_string())
-                                } else {
-                                    None
-                                },
-                                ..Default::default()
-                            })
-                            .map(|v| (v, None))
+                                pagina.as_deref(),
+                            )
+                            .map(|p| (p.videos, p.proxima_pagina))
                         } else {
                             youtube::buscar_pagina(
                                 &termo,
