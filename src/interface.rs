@@ -770,8 +770,24 @@ impl JanelaPrincipal {
                 || lista.starts_with("UU")
                 || lista.starts_with("OL")
                 || lista.starts_with("RD")
+                || lista.starts_with("LL")
+                || lista.starts_with("FL")
             {
                 self.abrir_playlist(lista, sender);
+                return;
+            }
+        }
+        if termo.contains("youtube.com/watch")
+            || termo.contains("youtu.be/")
+            || termo.contains("youtube.com/shorts/")
+        {
+            if let Some(id) = sponsorblock::id_de_url(&termo) {
+                let url = format!("https://www.youtube.com/watch?v={id}");
+                sender.input(Mensagem::AbrirVideo {
+                    url,
+                    titulo: format!("Vídeo {id}"),
+                    canal: None,
+                });
                 return;
             }
         }
