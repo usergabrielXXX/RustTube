@@ -106,12 +106,34 @@ pub fn instalar_deb_verificado_com_assinatura(
         comando::capturar("curl", &["-fL", "-o", &destino_sha_str, url_sha256])?;
         verificar_sha256(&destino_str, &destino_sha_str)?;
 
-        // Assinatura é opcional enquanto não houver chave publicada; se o
-        // asset .asc existir e o gpg estiver disponível, a verificação é feita.
-        if let Some(url_asc) = url_asc {
-            if comando::capturar("curl", &["-fL", "-o", &destino_asc_str, url_asc]).is_ok() {
-                verificar_assinatura_gpg(&destino_str, &destino_asc_str)?;
+        // Assinatura: verificada quando o asset .asc existe. Pode ser exigida
+        // por política local (RUSTTUBE_REQUIRE_SIGNATURE=1).
+        let exigir_assinatura = crate::configuracao::exigir_assinatura_atualizacao();
+        match url_asc {
+            Some(url_asc) => {
+                match comando::capturar("curl", &["-fL", "-o", &destino_asc_str, url_asc]) {
+                    Ok(_) => {
+                        verificar_assinatura_gpg(&destino_str, &destino_asc_str, exigir_assinatura)?
+                    }
+                    Err(_) if exigir_assinatura => {
+                        return Err(Erro::RespostaInvalida {
+                            programa: "atualização".to_string(),
+                            motivo:
+                                "assinatura .asc não encontrada; instalação bloqueada por política"
+                                    .to_string(),
+                        });
+                    }
+                    Err(_) => {}
+                }
             }
+            None if exigir_assinatura => {
+                return Err(Erro::RespostaInvalida {
+                    programa: "atualização".to_string(),
+                    motivo: "URL de assinatura não informada; instalação bloqueada por política"
+                        .to_string(),
+                });
+            }
+            None => {}
         }
 
         // pkexec atualiza sem desinstalar manualmente.
@@ -159,11 +181,22 @@ fn verificar_sha256(arquivo: &str, arquivo_sha256: &str) -> Result<(), Erro> {
     Ok(())
 }
 
-fn verificar_assinatura_gpg(arquivo: &str, assinatura: &str) -> Result<(), Erro> {
-    // Se gpg não estiver instalado, não bloqueia aqui (o checksum já foi validado).
+fn verificar_assinatura_gpg(
+    arquivo: &str,
+    assinatura: &str,
+    obrigatoria: bool,
+) -> Result<(), Erro> {
     let disponivel = comando::capturar("gpg", &["--version"]).is_ok();
     if !disponivel {
-        return Ok(());
+        return if obrigatoria {
+            Err(Erro::RespostaInvalida {
+                programa: "atualização".to_string(),
+                motivo: "gpg não encontrado; assinatura obrigatória não pôde ser verificada"
+                    .to_string(),
+            })
+        } else {
+            Ok(())
+        };
     }
 
     let status = std::process::Command::new("gpg")

@@ -50,4 +50,11 @@ mkdir -p dist
 ARQ="dist/rusttube_${VER}_${ARCH}.deb"
 dpkg-deb --build "$PKGDIR" "$ARQ"
 ( cd dist && sha256sum "$(basename "$ARQ")" > "rusttube_${VER}_${ARCH}.deb.sha256" )
-ls -lh "$ARQ" "dist/rusttube_${VER}_${ARCH}.deb.sha256"
+
+# Assinatura opcional (detached). Defina RUSTTUBE_GPG_KEY com o ID/fingerprint.
+if [ -n "${RUSTTUBE_GPG_KEY:-}" ]; then
+  gpg --batch --yes --armor --local-user "$RUSTTUBE_GPG_KEY" --detach-sign --output "${ARQ}.asc" "$ARQ"
+  echo "assinatura: ${ARQ}.asc"
+fi
+
+ls -lh "$ARQ" "dist/rusttube_${VER}_${ARCH}.deb.sha256" "${ARQ}.asc" 2>/dev/null || true

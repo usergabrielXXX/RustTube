@@ -70,6 +70,18 @@ pub fn tem_ytdlp_raw_options() -> bool {
     ytdlp_raw_options().is_some()
 }
 
+pub fn exigir_assinatura_atualizacao() -> bool {
+    std::env::var("RUSTTUBE_REQUIRE_SIGNATURE")
+        .ok()
+        .map(|v| {
+            matches!(
+                v.trim().to_lowercase().as_str(),
+                "1" | "true" | "yes" | "sim"
+            )
+        })
+        .unwrap_or(false)
+}
+
 pub fn ytdlp_raw_options() -> Option<String> {
     if let Ok(valor) = std::env::var("RUSTTUBE_YTDLP_RAW_OPTIONS") {
         let valor = valor.trim();
