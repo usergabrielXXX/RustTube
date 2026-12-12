@@ -51,6 +51,11 @@ extern "C" {
         border_width: *mut u32,
         depth: *mut u32,
     ) -> i32;
+    fn XSetErrorHandler(handler: unsafe extern "C" fn(*mut Display, *mut c_void) -> i32);
+}
+
+unsafe extern "C" fn ignorar_erro_x11(_display: *mut Display, _evento: *mut c_void) -> i32 {
+    0
 }
 
 #[link(name = "gtk-4")]
@@ -73,6 +78,9 @@ impl JanelaVideo {
             if xid == 0 {
                 return None;
             }
+
+            // Evita que erros X11 não fatais encerrem o processo.
+            XSetErrorHandler(ignorar_erro_x11);
 
             let display = XOpenDisplay(std::ptr::null());
             if display.is_null() {

@@ -568,12 +568,15 @@ fn diagnosticar_falha_recente() -> Option<String> {
         );
     }
 
-    let tem_403 = cauda
-        .iter()
-        .any(|l| l.contains("HTTP Error 403") || l.contains("403: Forbidden"));
+    let tem_403 = cauda.iter().any(|l| {
+        l.contains("HTTP Error 403")
+            || l.contains("HTTP error 403")
+            || l.contains("403: Forbidden")
+            || l.contains("403 Forbidden")
+    });
     if tem_403 {
         return Some(
-            "acesso negado pelo YouTube (HTTP 403). Tente atualizar o yt-dlp.".to_string(),
+            "acesso/stream negado pelo YouTube (HTTP 403). Pode ser link expirado ou bloqueio; tente abrir de novo e atualizar o yt-dlp.".to_string(),
         );
     }
 
@@ -587,6 +590,15 @@ fn diagnosticar_falha_recente() -> Option<String> {
     if let Some(linha) = tem_ytdl {
         let curta: String = linha.chars().take(180).collect();
         return Some(curta);
+    }
+
+    if cauda.iter().any(|l| {
+        l.contains("No video or audio streams selected")
+            || l.contains("Failed to recognize file format")
+    }) {
+        return Some(
+            "mpv não obteve stream válido (URL expirada, bloqueio do YouTube ou yt-dlp desatualizado).".to_string(),
+        );
     }
 
     None
