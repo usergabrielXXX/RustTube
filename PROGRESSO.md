@@ -4,10 +4,10 @@
 > trazer **data, hora e fuso**. Antes de encerrar uma sessão, atualize este
 > arquivo e faça commit.
 >
-> **Última atualização:** 2026-12-12 05:50 -04
+> **Última atualização:** 2026-12-12 18:42 -04
 > **Branch:** `main`
 > **Remoto:** `git@github.com:usergabrielXXX/RustTube.git`
-> **Último commit de código:** `69dfad5` (busca na lateral, fundo do player e miniaturas)
+> **Último commit de código:** `dde9a40` (updater com SHA-256/GPG opcional + diagnóstico)
 
 ## Estado em uma olhada
 
@@ -546,3 +546,49 @@ cargo run -- diagnostico
 - Validado por XTEST + screenshots: carregando preto, vídeo tocando, busca
   mantendo a lateral e parada mostrando preto (sem desktop). `fmt`,
   `clippy -D warnings`, 34 testes e release OK.
+
+### 2026-12-12 18:42 -04 — revisão de segurança/robustez (doc de problemas)
+
+- **Atualizador (parcial crítico):** verificação por redirecionamento de
+  `/releases/latest` (evita 403 da API); download em arquivo temporário único
+  com limpeza; **SHA-256 obrigatório** antes do `pkexec dpkg -i`; suporte a
+  verificação de assinatura GPG (`.deb.asc`) quando o asset/gpg existir.
+  Script de empacotamento gera `.deb.sha256`. Release `v0.1.0` republicada com
+  `.deb` + `.sha256`.
+- **Erros de reprodução/yt-dlp:** falha do mpv agora lê o final do
+  `~/.cache/rusttube/mpv.log` e mostra causa útil (anti-bot/403/ytdl_hook).
+  Adicionado `ytdlp_raw_options` no `config.json` (ex.: cookies) e dica no
+  diagnóstico; README atualizado.
+- **Wayland/mpv:** fallback explícito quando embed X11 não está disponível;
+  mpv órfão controlado por PID salvo (`rusttube-mpv.pid`) com validação do
+  cmdline, `pkill -f` só como fallback limitado ao socket.
+- **Persistência/versão:** gravação atômica (`.tmp` + rename) para
+  preferências/histórico/inscrições; comparação de versão aceita `v` prefix e
+  pré-release.
+- `fmt`, `clippy -D warnings`, `cargo test` e `cargo build --release` OK.
+
+## O que falta fazer
+
+- [ ] **Crítico (atualizador):** assinatura real das releases (GPG/minisign),
+  chave pública documentada/distribuída e política de bloquear instalação se a
+  assinatura estiver ausente/inválida (hoje SHA-256 é obrigatório; GPG é
+  verificado só quando `.asc` existe e `gpg` está disponível).
+- [ ] **Wayland:** embed nativo não existe; hoje cai para janela externa do
+  mpv com aviso. Avaliar integração compatível com GTK4/Wayland ou manter
+  fallback bem documentado.
+- [ ] **mpv/IPC:** revisar ciclo de vida completo (socket exclusivo por
+  instância, timeout/recuperação, evitar conflitos entre múltiplas instâncias).
+- [ ] **yt-dlp:** diferenciar melhor erros (rede, vídeo indisponível, extração,
+  bot-check, versão antiga) na UI; definir versão mínima recomendada.
+- [ ] **Config/segurança:** validar formato de `ytdlp_raw_options`; documentar
+  opções suportadas; considerar permissões ao salvar config/cookies.
+- [ ] **Persistência:** migração/versionamento de JSON; avaliar SQLite quando
+  biblioteca/histórico crescer.
+- [ ] **Atualização:** comparação SemVer completa (se adotar semver crate),
+  changelog/confirmação antes de instalar, evitar reinstalar mesma versão.
+- [ ] **UX/funcionalidades:** fila/histórico/inscrições mais completos na UI,
+  página de canal, paginação/filtros avançados, legendas, qualidade selecionável.
+- [ ] **Qualidade:** testes de rotina (fmt/clippy/test/release), testes
+  manuais X11/Wayland, casos de erro (sem API, sem yt-dlp/mpv, config inválida).
+- [ ] **Docs:** consolidar README/PROCESSO/PROGRESSO (estado real das
+  funcionalidades e limitações).
