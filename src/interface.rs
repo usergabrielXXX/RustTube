@@ -511,7 +511,17 @@ impl SimpleComponent for JanelaPrincipal {
                     }
                 }
                 EventoPlayer::Falha(motivo) => {
-                    self.mostrar_erro("Falha na reprodução", &Erro::PlayerIndisponivel { motivo });
+                    let dica = if motivo.to_lowercase().contains("bot")
+                        || motivo.to_lowercase().contains("cookies")
+                    {
+                        " Dica: configure ytdlp_raw_options (cookies) e atualize o yt-dlp."
+                    } else if motivo.contains("403") || motivo.to_lowercase().contains("expirad") {
+                        " Dica: tente abrir de novo ou atualize o yt-dlp."
+                    } else {
+                        " Veja ~/.cache/rusttube/mpv.log para detalhes."
+                    };
+                    self.atualizar_estado(&format!("Falha na reprodução: {motivo}.{dica}"), true);
+                    eprintln!("Falha na reprodução: {motivo}");
                 }
             },
             Mensagem::SponsorBlock {
