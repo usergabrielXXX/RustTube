@@ -47,5 +47,7 @@ Description: Player de YouTube leve para Linux
 CTRL
 
 mkdir -p dist
-dpkg-deb --build "$PKGDIR" "dist/rusttube_${VER}_${ARCH}.deb"
-ls -lh "dist/rusttube_${VER}_${ARCH}.deb"
+ARQ="dist/rusttube_${VER}_${ARCH}.deb"
+dpkg-deb --build "$PKGDIR" "$ARQ"
+( cd dist && sha256sum "$(basename "$ARQ")" > "rusttube_${VER}_${ARCH}.deb.sha256" )
+ls -lh "$ARQ" "dist/rusttube_${VER}_${ARCH}.deb.sha256"

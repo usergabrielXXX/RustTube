@@ -9,6 +9,7 @@ pub struct Atualizacao {
     pub versao_nova: String,
     pub url: String,
     pub asset_deb: Option<String>,
+    pub asset_sha256: Option<String>,
 }
 
 pub fn verificar() -> Result<Option<Atualizacao>, Erro> {
@@ -53,8 +54,12 @@ pub fn verificar() -> Result<Option<Atualizacao>, Erro> {
     }
 
     let url = format!("https://github.com/{REPO}/releases/tag/v{tag}");
+    let nome_deb = format!("rusttube_{tag}_amd64.deb");
     let asset_deb = Some(format!(
-        "https://github.com/{REPO}/releases/download/v{tag}/rusttube_{tag}_amd64.deb"
+        "https://github.com/{REPO}/releases/download/v{tag}/{nome_deb}"
+    ));
+    let asset_sha256 = Some(format!(
+        "https://github.com/{REPO}/releases/download/v{tag}/{nome_deb}.sha256"
     ));
 
     Ok(Some(Atualizacao {
@@ -62,29 +67,76 @@ pub fn verificar() -> Result<Option<Atualizacao>, Erro> {
         versao_nova: tag,
         url,
         asset_deb,
+        asset_sha256,
     }))
 }
 
-pub fn instalar_deb(url: &str) -> Result<(), Erro> {
-    let destino = std::env::temp_dir().join(format!(
-        "rusttube-update-{}-{}.deb",
+pub fn instalar_deb_verificado(url: &str, url_sha256: Option<&str>) -> Result<(), Erro> {
+    let base = std::env::temp_dir().join(format!(
+        "rusttube-update-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs()
     ));
+    let destino = base.with_extension("deb");
+    let destino_sha = base.with_extension("deb.sha256");
     let destino_str = destino.to_string_lossy().to_string();
+    let destino_sha_str = destino_sha.to_string_lossy().to_string();
 
     let resultado = (|| {
         comando::capturar("curl", &["-fL", "-o", &destino_str, url])?;
+
+        let url_sha256 = url_sha256.ok_or_else(|| Erro::RespostaInvalida {
+            programa: "atualização".to_string(),
+            motivo: "checksum SHA-256 da release não informado; instalação bloqueada".to_string(),
+        })?;
+        comando::capturar("curl", &["-fL", "-o", &destino_sha_str, url_sha256])?;
+        verificar_sha256(&destino_str, &destino_sha_str)?;
+
         // pkexec atualiza sem desinstalar manualmente.
         comando::capturar("pkexec", &["dpkg", "-i", &destino_str])?;
         Ok(())
     })();
 
     let _ = std::fs::remove_file(&destino);
+    let _ = std::fs::remove_file(&destino_sha);
     resultado
+}
+
+fn verificar_sha256(arquivo: &str, arquivo_sha256: &str) -> Result<(), Erro> {
+    let esperado = std::fs::read_to_string(arquivo_sha256).map_err(|fonte| Erro::Ambiente {
+        descricao: format!("ler checksum {}", arquivo_sha256),
+        fonte,
+    })?;
+    let esperado = esperado
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    if esperado.len() != 64 || !esperado.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(Erro::RespostaInvalida {
+            programa: "atualização".to_string(),
+            motivo: "checksum SHA-256 inválido".to_string(),
+        });
+    }
+
+    let saida = comando::capturar("sha256sum", &[arquivo])?;
+    let obtido = saida
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    if obtido != esperado {
+        return Err(Erro::RespostaInvalida {
+            programa: "atualização".to_string(),
+            motivo: "checksum SHA-256 não confere; pacote recusado".to_string(),
+        });
+    }
+    Ok(())
 }
 
 fn versao_mais_nova(nova: &str, atual: &str) -> bool {

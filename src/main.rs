@@ -183,8 +183,8 @@ fn executar_atualizar() -> Result<(), erro::Erro> {
             );
             println!("Release: {}", a.url);
             if let Some(deb) = &a.asset_deb {
-                println!("Baixando e instalando pacote .deb...");
-                atualizacao::instalar_deb(deb)?;
+                println!("Baixando e instalando pacote .deb (com verificação SHA-256)...");
+                atualizacao::instalar_deb_verificado(deb, a.asset_sha256.as_deref())?;
                 println!("Atualização instalada. Reinicie o RustTube.");
             } else {
                 println!("Nenhum .deb encontrado na release. Baixe manualmente.");
