@@ -755,14 +755,7 @@ impl JanelaPrincipal {
             .map(|s| s.split(&['/', '?', '&'][..]).next().unwrap_or(""))
             .filter(|s| s.starts_with("UC"))
         {
-            let feed = format!("https://www.youtube.com/feeds/videos.xml?channel_id={id}");
-            match biblioteca::adicionar_inscricao(&feed) {
-                Ok(()) => self.atualizar_estado(
-                    &format!("Inscrição RSS adicionada para o canal {id}."),
-                    false,
-                ),
-                Err(e) => self.mostrar_erro("Falha ao salvar inscrição", &e),
-            }
+            sender.input(Mensagem::AbrirCanal(id.to_string()));
             return;
         }
         if let Some(lista) = extrair_parametro_url(&termo, "list") {
