@@ -58,5 +58,14 @@ fn imprimir_ambiente() {
         println!("API do YouTube: não configurada (busca usará yt-dlp)");
     }
 
+    if configuracao::tem_ytdlp_raw_options() {
+        println!("yt-dlp opções extras: configuradas (valor oculto)");
+    } else {
+        println!("yt-dlp opções extras: não configuradas");
+        println!("dica: se o YouTube pedir anti-bot, configure ytdlp_raw_options (ex.: cookies-from-browser=firefox)");
+    }
+
+    let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "desconhecida".to_string());
+    println!("sessão gráfica: {sessao}");
     println!("fallback de busca: yt-dlp (se a API falhar ou a cota acabar)");
 }

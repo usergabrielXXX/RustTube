@@ -66,6 +66,10 @@ fn normalizar_chave(chave: &str) -> Option<String> {
 ///
 /// Exemplo no config.json:
 /// { "ytdlp_raw_options": "cookies-from-browser=firefox" }
+pub fn tem_ytdlp_raw_options() -> bool {
+    ytdlp_raw_options().is_some()
+}
+
 pub fn ytdlp_raw_options() -> Option<String> {
     if let Ok(valor) = std::env::var("RUSTTUBE_YTDLP_RAW_OPTIONS") {
         let valor = valor.trim();

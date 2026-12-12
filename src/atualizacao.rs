@@ -140,13 +140,22 @@ fn verificar_sha256(arquivo: &str, arquivo_sha256: &str) -> Result<(), Erro> {
 }
 
 fn versao_mais_nova(nova: &str, atual: &str) -> bool {
-    let parse = |s: &str| {
-        s.split('.')
+    fn parse(s: &str) -> (Vec<u32>, Option<String>) {
+        let s = s.trim().trim_start_matches('v');
+        let (numeros, pre) = match s.split_once('-') {
+            Some((n, p)) => (n, Some(p.to_string())),
+            None => (s, None),
+        };
+        let nums = numeros
+            .split('.')
             .map(|p| p.parse::<u32>().unwrap_or(0))
-            .collect::<Vec<_>>()
-    };
-    let n = parse(nova);
-    let a = parse(atual);
+            .collect::<Vec<_>>();
+        (nums, pre)
+    }
+
+    let (n, n_pre) = parse(nova);
+    let (a, a_pre) = parse(atual);
+
     for i in 0..n.len().max(a.len()) {
         let nv = *n.get(i).unwrap_or(&0);
         let av = *a.get(i).unwrap_or(&0);
@@ -157,7 +166,9 @@ fn versao_mais_nova(nova: &str, atual: &str) -> bool {
             return false;
         }
     }
-    false
+
+    // Mesma base numérica: release estável vence pré-release.
+    matches!((n_pre, a_pre), (None, Some(_)))
 }
 
 #[cfg(test)]
@@ -170,5 +181,9 @@ mod testes {
         assert!(versao_mais_nova("0.1.1", "0.1.0"));
         assert!(!versao_mais_nova("0.1.0", "0.1.0"));
         assert!(!versao_mais_nova("0.0.9", "0.1.0"));
+        assert!(versao_mais_nova("0.10.0", "0.9.0"));
+        assert!(versao_mais_nova("v0.2.0", "0.1.9"));
+        assert!(versao_mais_nova("1.0.0", "1.0.0-rc.1"));
+        assert!(!versao_mais_nova("1.0.0-rc.1", "1.0.0"));
     }
 }

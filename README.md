@@ -83,6 +83,18 @@ export RUSTTUBE_YOUTUBE_API_KEY="SUA_CHAVE_AQUI"
 
 **Nunca faça commit da chave.** O diagnóstico mostra apenas se a chave existe.
 
+Se o YouTube bloquear o `yt-dlp` com “confirm you’re not a bot”, configure
+cookies locais (sem commitar) em `~/.config/rusttube/config.json`:
+
+```json
+{
+  "youtube_api_key": "SUA_CHAVE",
+  "ytdlp_raw_options": "cookies-from-browser=firefox"
+}
+```
+
+Ou use um arquivo `cookies.txt`: `"ytdlp_raw_options": "cookies=/home/voce/cookies.txt"`.
+
 ### 5) Compilar e abrir
 
 ```sh
