@@ -66,11 +66,25 @@ pub fn verificar() -> Result<Option<Atualizacao>, Erro> {
 }
 
 pub fn instalar_deb(url: &str) -> Result<(), Erro> {
-    let destino = "/tmp/rusttube-update.deb".to_string();
-    comando::capturar("curl", &["-fL", "-o", &destino, url])?;
-    // pkexec atualiza sem desinstalar manualmente.
-    comando::capturar("pkexec", &["dpkg", "-i", &destino])?;
-    Ok(())
+    let destino = std::env::temp_dir().join(format!(
+        "rusttube-update-{}-{}.deb",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+    ));
+    let destino_str = destino.to_string_lossy().to_string();
+
+    let resultado = (|| {
+        comando::capturar("curl", &["-fL", "-o", &destino_str, url])?;
+        // pkexec atualiza sem desinstalar manualmente.
+        comando::capturar("pkexec", &["dpkg", "-i", &destino_str])?;
+        Ok(())
+    })();
+
+    let _ = std::fs::remove_file(&destino);
+    resultado
 }
 
 fn versao_mais_nova(nova: &str, atual: &str) -> bool {

@@ -168,9 +168,6 @@ pub fn carregar_preferencias() -> Preferencias {
 
 pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
     let caminho = arquivo("preferencias.json");
-    if let Some(pai) = caminho.parent() {
-        let _ = fs::create_dir_all(pai);
-    }
     let mut obj = serde_json::Map::new();
     if let Some(v) = prefs.volume {
         obj.insert("volume".to_string(), json!(v));
@@ -192,24 +189,34 @@ pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
             programa: "preferências".to_string(),
             motivo: e.to_string(),
         })?;
-    fs::write(caminho, corpo).map_err(|fonte| Erro::Ambiente {
-        descricao: "salvar preferências".to_string(),
-        fonte,
-    })
+    gravar_atomico(&caminho, &corpo, "preferências")
 }
 
 fn salvar_lista(caminho: &PathBuf, itens: &[Value]) -> Result<(), Erro> {
-    if let Some(pai) = caminho.parent() {
-        let _ = fs::create_dir_all(pai);
-    }
     let corpo = serde_json::to_string_pretty(&Value::Array(itens.to_vec())).map_err(|e| {
         Erro::RespostaInvalida {
             programa: "biblioteca".to_string(),
             motivo: e.to_string(),
         }
     })?;
-    fs::write(caminho, corpo).map_err(|fonte| Erro::Ambiente {
-        descricao: format!("salvar {}", caminho.display()),
+    gravar_atomico(caminho, &corpo, "biblioteca")
+}
+
+fn gravar_atomico(caminho: &PathBuf, corpo: &str, contexto: &str) -> Result<(), Erro> {
+    if let Some(pai) = caminho.parent() {
+        fs::create_dir_all(pai).map_err(|fonte| Erro::Ambiente {
+            descricao: format!("criar diretório {}", pai.display()),
+            fonte,
+        })?;
+    }
+
+    let tmp = caminho.with_extension("json.tmp");
+    fs::write(&tmp, corpo).map_err(|fonte| Erro::Ambiente {
+        descricao: format!("salvar {contexto} ({})", tmp.display()),
+        fonte,
+    })?;
+    fs::rename(&tmp, caminho).map_err(|fonte| Erro::Ambiente {
+        descricao: format!("salvar {contexto} ({})", caminho.display()),
         fonte,
     })
 }

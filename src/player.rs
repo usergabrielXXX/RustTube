@@ -517,6 +517,47 @@ where
     });
 }
 
+/// Lê o final do log do mpv para dar uma causa mais útil ao usuário.
+fn diagnosticar_falha_recente() -> Option<String> {
+    let log = caminho_log();
+    let conteudo = fs::read_to_string(log).ok()?;
+    let cauda: Vec<&str> = conteudo.lines().rev().take(80).collect();
+
+    let tem_bot = cauda.iter().any(|l| {
+        l.contains("Sign in to confirm")
+            || l.contains("confirm you’re not a bot")
+            || l.contains("confirm you're not a bot")
+    });
+    if tem_bot {
+        return Some(
+            "YouTube pediu confirmação anti-bot. Atualize o yt-dlp e/ou configure cookies no config.json (ytdlp_raw_options).".to_string(),
+        );
+    }
+
+    let tem_403 = cauda
+        .iter()
+        .any(|l| l.contains("HTTP Error 403") || l.contains("403: Forbidden"));
+    if tem_403 {
+        return Some(
+            "acesso negado pelo YouTube (HTTP 403). Tente atualizar o yt-dlp.".to_string(),
+        );
+    }
+
+    let tem_ytdl = cauda.iter().find_map(|l| {
+        if l.contains("[ytdl_hook]") && l.contains("ERROR:") {
+            Some(l.trim().to_string())
+        } else {
+            None
+        }
+    });
+    if let Some(linha) = tem_ytdl {
+        let curta: String = linha.chars().take(180).collect();
+        return Some(curta);
+    }
+
+    None
+}
+
 /// Atualiza o estado local com uma mensagem do mpv e devolve o evento
 /// correspondente, quando houver algo para a interface.
 fn interpretar_mensagem(mensagem: &Value, estado: &mut EstadoPlayer) -> Option<EventoPlayer> {
@@ -553,7 +594,12 @@ fn interpretar_mensagem(mensagem: &Value, estado: &mut EstadoPlayer) -> Option<E
                     .and_then(Value::as_str)
                     .or_else(|| mensagem.get("file_error").and_then(Value::as_str))
                     .unwrap_or("erro desconhecido no mpv");
-                Some(EventoPlayer::Falha(motivo.to_string()))
+                let detalhe = diagnosticar_falha_recente();
+                let texto = match detalhe {
+                    Some(d) if !d.is_empty() => format!("{motivo} — {d}"),
+                    _ => motivo.to_string(),
+                };
+                Some(EventoPlayer::Falha(texto))
             }
             _ => None,
         },
@@ -870,10 +916,10 @@ mod testes {
             "reason": "error",
             "error": "HTTP 403"
         });
-        assert_eq!(
-            interpretar_mensagem(&falha, &mut estado),
-            Some(EventoPlayer::Falha("HTTP 403".to_string()))
-        );
+        match interpretar_mensagem(&falha, &mut estado) {
+            Some(EventoPlayer::Falha(msg)) => assert!(msg.starts_with("HTTP 403")),
+            outro => panic!("esperava falha, veio: {outro:?}"),
+        }
     }
 
     #[test]
