@@ -690,6 +690,24 @@ impl JanelaPrincipal {
         self.carregar_consulta(false, sender);
     }
 
+    fn abrir_playlist(&mut self, lista: String, sender: &ComponentSender<Self>) {
+        self.geracao += 1;
+        let geracao = self.geracao;
+        self.cabecalho = format!("Playlist {lista}");
+        self.proxima_pagina = None;
+        self.botao_mais.set_visible(false);
+        self.atualizar_estado("Carregando playlist...", false);
+        let sender = sender.clone();
+        thread::spawn(move || {
+            let resultado = youtube::itens_playlist(&lista, 50).map(|v| (v, None));
+            sender.input(Mensagem::Resultados {
+                geracao,
+                videos: resultado,
+                anexar: false,
+            });
+        });
+    }
+
     fn carregar_busca(&mut self, termo: String, sender: &ComponentSender<Self>) {
         let termo = termo.trim().to_string();
         if let Some(r) = termo
@@ -746,6 +764,16 @@ impl JanelaPrincipal {
                 Err(e) => self.mostrar_erro("Falha ao salvar inscrição", &e),
             }
             return;
+        }
+        if let Some(lista) = extrair_parametro_url(&termo, "list") {
+            if lista.starts_with("PL")
+                || lista.starts_with("UU")
+                || lista.starts_with("OL")
+                || lista.starts_with("RD")
+            {
+                self.abrir_playlist(lista, sender);
+                return;
+            }
         }
         self.consulta = Consulta::Busca(termo);
         self.carregar_consulta(false, sender);
@@ -1987,6 +2015,30 @@ fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPlayer {
         icone_tela_cheia,
         ajustando,
     }
+}
+
+fn extrair_parametro_url(texto: &str, nome: &str) -> Option<String> {
+    let texto = texto.trim();
+    let consulta = texto.split_once('?').map(|(_, q)| q).unwrap_or(texto);
+    for par in consulta.split('&') {
+        let mut partes = par.splitn(2, '=');
+        let chave = partes.next().unwrap_or_default();
+        let valor = partes.next().unwrap_or_default();
+        if chave == nome && !valor.is_empty() {
+            return Some(valor.to_string());
+        }
+    }
+    // aceita colar só o ID da playlist
+    if nome == "list"
+        && (texto.starts_with("PL")
+            || texto.starts_with("UU")
+            || texto.starts_with("OL")
+            || texto.starts_with("RD"))
+        && !texto.contains(' ')
+    {
+        return Some(texto.to_string());
+    }
+    None
 }
 
 fn montar_cartao(
