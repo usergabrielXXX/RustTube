@@ -10,6 +10,7 @@ pub struct Atualizacao {
     pub url: String,
     pub asset_deb: Option<String>,
     pub asset_sha256: Option<String>,
+    pub asset_asc: Option<String>,
 }
 
 pub fn verificar() -> Result<Option<Atualizacao>, Erro> {
@@ -61,6 +62,9 @@ pub fn verificar() -> Result<Option<Atualizacao>, Erro> {
     let asset_sha256 = Some(format!(
         "https://github.com/{REPO}/releases/download/v{tag}/{nome_deb}.sha256"
     ));
+    let asset_asc = Some(format!(
+        "https://github.com/{REPO}/releases/download/v{tag}/{nome_deb}.asc"
+    ));
 
     Ok(Some(Atualizacao {
         versao_atual: atual,
@@ -68,10 +72,15 @@ pub fn verificar() -> Result<Option<Atualizacao>, Erro> {
         url,
         asset_deb,
         asset_sha256,
+        asset_asc,
     }))
 }
 
-pub fn instalar_deb_verificado(url: &str, url_sha256: Option<&str>) -> Result<(), Erro> {
+pub fn instalar_deb_verificado_com_assinatura(
+    url: &str,
+    url_sha256: Option<&str>,
+    url_asc: Option<&str>,
+) -> Result<(), Erro> {
     let base = std::env::temp_dir().join(format!(
         "rusttube-update-{}-{}",
         std::process::id(),
@@ -82,8 +91,10 @@ pub fn instalar_deb_verificado(url: &str, url_sha256: Option<&str>) -> Result<()
     ));
     let destino = base.with_extension("deb");
     let destino_sha = base.with_extension("deb.sha256");
+    let destino_asc = base.with_extension("deb.asc");
     let destino_str = destino.to_string_lossy().to_string();
     let destino_sha_str = destino_sha.to_string_lossy().to_string();
+    let destino_asc_str = destino_asc.to_string_lossy().to_string();
 
     let resultado = (|| {
         comando::capturar("curl", &["-fL", "-o", &destino_str, url])?;
@@ -95,6 +106,14 @@ pub fn instalar_deb_verificado(url: &str, url_sha256: Option<&str>) -> Result<()
         comando::capturar("curl", &["-fL", "-o", &destino_sha_str, url_sha256])?;
         verificar_sha256(&destino_str, &destino_sha_str)?;
 
+        // Assinatura é opcional enquanto não houver chave publicada; se o
+        // asset .asc existir e o gpg estiver disponível, a verificação é feita.
+        if let Some(url_asc) = url_asc {
+            if comando::capturar("curl", &["-fL", "-o", &destino_asc_str, url_asc]).is_ok() {
+                verificar_assinatura_gpg(&destino_str, &destino_asc_str)?;
+            }
+        }
+
         // pkexec atualiza sem desinstalar manualmente.
         comando::capturar("pkexec", &["dpkg", "-i", &destino_str])?;
         Ok(())
@@ -102,6 +121,7 @@ pub fn instalar_deb_verificado(url: &str, url_sha256: Option<&str>) -> Result<()
 
     let _ = std::fs::remove_file(&destino);
     let _ = std::fs::remove_file(&destino_sha);
+    let _ = std::fs::remove_file(&destino_asc);
     resultado
 }
 
@@ -137,6 +157,33 @@ fn verificar_sha256(arquivo: &str, arquivo_sha256: &str) -> Result<(), Erro> {
         });
     }
     Ok(())
+}
+
+fn verificar_assinatura_gpg(arquivo: &str, assinatura: &str) -> Result<(), Erro> {
+    // Se gpg não estiver instalado, não bloqueia aqui (o checksum já foi validado).
+    let disponivel = comando::capturar("gpg", &["--version"]).is_ok();
+    if !disponivel {
+        return Ok(());
+    }
+
+    let status = std::process::Command::new("gpg")
+        .args(["--verify", assinatura, arquivo])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|fonte| Erro::FalhaAoExecutar {
+            programa: "gpg".to_string(),
+            fonte,
+        })?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Erro::RespostaInvalida {
+            programa: "atualização".to_string(),
+            motivo: "assinatura GPG inválida; pacote recusado".to_string(),
+        })
+    }
 }
 
 fn versao_mais_nova(nova: &str, atual: &str) -> bool {
