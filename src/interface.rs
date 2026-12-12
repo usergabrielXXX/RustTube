@@ -1245,7 +1245,14 @@ impl JanelaPrincipal {
                 Some(wid)
             }
             None => {
-                // Sem X11/embed disponível: cai para a janela externa do mpv.
+                // Sem X11/embed disponível (ex.: Wayland puro): cai para janela externa.
+                let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+                let motivo = if sessao.eq_ignore_ascii_case("wayland") {
+                    "Embed indisponível no Wayland; usando janela externa do mpv."
+                } else {
+                    "Embed indisponível; usando janela externa do mpv."
+                };
+                self.atualizar_estado(motivo, false);
                 self.revelador_video.set_reveal_child(false);
                 None
             }

@@ -152,25 +152,34 @@ pub fn garantir_mpv_embutido(wid: u64) -> Result<(), Erro> {
     garantir_mpv_com_wid(desejado)
 }
 
-/// Encerra processos `mpv` que ainda usem o socket IPC do RustTube.
+/// Encerra processo mpv órfão do RustTube (preferindo o PID salvo).
 fn encerrar_mpv_orfaos() {
-    let padrao = "rusttube-mpv.sock";
-    let _ = Command::new("pkill")
-        .args(["-f", padrao])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    let mut matou = false;
+
+    if let Some(pid) = pid_salvo() {
+        if processo_e_mpv_do_rusttube(pid) {
+            let _ = Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            matou = true;
+        }
+    }
+
+    // Fallback limitado: só procura processos mpv que referenciem nosso socket.
+    if !matou {
+        let padrao = caminho_socket().to_string_lossy().to_string();
+        let _ = Command::new("pkill")
+            .args(["-f", &padrao])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
 
     let limite = Instant::now() + Duration::from_secs(1);
     while Instant::now() < limite {
-        let vivo = Command::new("pgrep")
-            .args(["-f", padrao])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false);
-        if !vivo {
+        if !mpv_ativo() {
             break;
         }
         thread::sleep(Duration::from_millis(50));
@@ -178,6 +187,13 @@ fn encerrar_mpv_orfaos() {
 
     let _ = fs::remove_file(caminho_socket());
     let _ = fs::remove_file(caminho_wid());
+    let _ = fs::remove_file(caminho_pid());
+}
+
+fn processo_e_mpv_do_rusttube(pid: u32) -> bool {
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    let texto = String::from_utf8_lossy(&cmdline);
+    texto.contains("mpv") && texto.contains("rusttube-mpv.sock")
 }
 
 pub fn mpv_ativo() -> bool {
@@ -186,6 +202,10 @@ pub fn mpv_ativo() -> bool {
 
 fn caminho_wid() -> PathBuf {
     caminho_socket().with_extension("wid")
+}
+
+fn caminho_pid() -> PathBuf {
+    caminho_socket().with_extension("pid")
 }
 
 fn wid_salvo() -> Option<u64> {
@@ -205,6 +225,18 @@ fn salvar_wid(wid: Option<u64>) {
             let _ = fs::remove_file(caminho);
         }
     }
+}
+
+fn salvar_pid(pid: u32) {
+    let caminho = caminho_pid();
+    let _ = preparar_diretorio(&caminho);
+    let _ = fs::write(caminho, pid.to_string());
+}
+
+fn pid_salvo() -> Option<u32> {
+    fs::read_to_string(caminho_pid())
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
 }
 
 fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
@@ -281,7 +313,7 @@ fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
             .arg("--geometry=960x540");
     }
 
-    comando_mpv
+    let filho = comando_mpv
         .stdin(Stdio::null())
         .stdout(Stdio::from(saida))
         .stderr(Stdio::from(arquivo))
@@ -300,6 +332,7 @@ fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
                 }
             }
         })?;
+    salvar_pid(filho.id());
 
     let limite = Instant::now() + ESPERA_SOCKET;
     while Instant::now() < limite {
@@ -413,6 +446,7 @@ pub fn sair() -> Result<(), Erro> {
     // O mpv costuma deixar o arquivo do socket para trás.
     let _ = fs::remove_file(caminho_socket());
     let _ = fs::remove_file(caminho_wid());
+    let _ = fs::remove_file(caminho_pid());
     Ok(())
 }
 
