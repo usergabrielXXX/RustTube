@@ -134,6 +134,20 @@ Uma busca custa até **101 unidades** (busca + detalhes). Quando a API falha
 (cota, rede ou chave), a busca cai para o `yt-dlp`; tendências/categorias
 dependem da API.
 
+## Assinatura das releases (mantenedor)
+
+Chave pública do projeto: [`docs/rusttube-signing-public.asc`](docs/rusttube-signing-public.asc)  
+Fingerprint: `93AAD0AEED2EC40FEA3ACBE0011C767A8FAC5E71`
+
+Para gerar pacote assinado:
+
+```bash
+export RUSTTUBE_GPG_KEY=93AAD0AEED2EC40FEA3ACBE0011C767A8FAC5E71
+./scripts/empacotar.sh
+```
+
+Isso gera `.deb`, `.deb.sha256` e `.deb.asc` (quando a chave estiver disponível).
+
 ## Como usar a interface
 
 - A janela abre maximizada, com tema escuro.
