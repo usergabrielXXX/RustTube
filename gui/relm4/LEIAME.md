@@ -23,7 +23,7 @@ A janela abre maximizada, com decoração normal e tema escuro.
 - Abertura de canal por URL `/channel/UC...`.
 - Modo "assistindo": vídeo à esquerda, lista "A seguir"/resultados à direita.
 - Player embutido em X11 (`mpv --wid`) com barra própria (pausa, seek, volume, autoplay, SponsorBlock, tela cheia).
-- Fallback para janela externa do mpv quando o embed X11 não está disponível (ex.: Wayland).
+- Fallback para janela externa do mpv quando o embed X11 não está disponível.
 - Tela cheia da janela (F11/botão); `Esc` sai da tela cheia.
 - Histórico, inscrições RSS, preferências locais.
 - Menu com atualização, abrir configuração, voltar à posição da lista e sair.

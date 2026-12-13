@@ -559,8 +559,7 @@ cargo run -- diagnostico
   `~/.cache/rusttube/mpv.log` e mostra causa útil (anti-bot/403/ytdl_hook).
   Adicionado `ytdlp_raw_options` no `config.json` (ex.: cookies) e dica no
   diagnóstico; README atualizado.
-- **Wayland/mpv:** fallback explícito quando embed X11 não está disponível;
-  mpv órfão controlado por PID salvo (`rusttube-mpv.pid`) com validação do
+- **mpv:** órfão controlado por PID salvo (`rusttube-mpv.pid`) com validação do
   cmdline, `pkill -f` só como fallback limitado ao socket.
 - **Persistência/versão:** gravação atômica (`.tmp` + rename) para
   preferências/histórico/inscrições; comparação de versão aceita `v` prefix e
@@ -570,9 +569,6 @@ cargo run -- diagnostico
 ## O que falta fazer
 
 - [x] **Atualizador:** SHA-256 obrigatório, confirmação `--sim`, assinatura GPG verificada com chave pública embutida (`docs/rusttube-signing-public.asc`) e obrigatória por padrão (`RUSTTUBE_REQUIRE_SIGNATURE=0` desativa).
-- [ ] **Wayland:** embed nativo não existe; hoje cai para janela externa do
-  mpv com aviso. Avaliar integração compatível com GTK4/Wayland ou manter
-  fallback bem documentado.
 - [ ] **mpv/IPC:** revisar ciclo de vida completo (socket exclusivo por
   instância, timeout/recuperação, evitar conflitos entre múltiplas instâncias).
 - [ ] **yt-dlp:** diferenciar melhor erros (rede, vídeo indisponível, extração,
@@ -586,15 +582,9 @@ cargo run -- diagnostico
 - [ ] **UX/funcionalidades:** fila/histórico/inscrições mais completos na UI,
   página de canal, paginação/filtros avançados, legendas, qualidade selecionável.
 - [x] **Qualidade (base):** CI no GitHub Actions (`fmt`, `clippy -D warnings`, `test`, `build --release`).
-- [ ] **Qualidade (manual):** testes manuais X11/Wayland, casos de erro (sem API, sem yt-dlp/mpv, config inválida).
+- [ ] **Qualidade (manual):** testes manuais X11, casos de erro (sem API, sem yt-dlp/mpv, config inválida).
 - [ ] **Docs:** consolidar README/PROCESSO/PROGRESSO (estado real das
   funcionalidades e limitações).
-
-### 2026-12-12 23:45 -04 — fallback Wayland sem X11
-
-- `src/interface.rs`: em sessão Wayland sem `DISPLAY`, pula tentativa de embed X11 e usa mpv externo com mensagem clara.
-- Validado localmente em X11 (fmt/clippy/test/smoke); teste real em sessão Wayland ainda pendente.
-
 
 ### 2026-12-12 20:19 -04 — licença nos fontes
 
