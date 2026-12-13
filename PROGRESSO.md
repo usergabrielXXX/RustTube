@@ -590,6 +590,12 @@ cargo run -- diagnostico
 - [ ] **Docs:** consolidar README/PROCESSO/PROGRESSO (estado real das
   funcionalidades e limitações).
 
+### 2026-12-12 23:45 -04 — fallback Wayland sem X11
+
+- `src/interface.rs`: em sessão Wayland sem `DISPLAY`, pula tentativa de embed X11 e usa mpv externo com mensagem clara.
+- Validado localmente em X11 (fmt/clippy/test/smoke); teste real em sessão Wayland ainda pendente.
+
+
 ### 2026-12-12 20:19 -04 — licença nos fontes
 
 - Adicionado cabeçalho `SPDX-License-Identifier: MIT` em todos os `src/*.rs`.

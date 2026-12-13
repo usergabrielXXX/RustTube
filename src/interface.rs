@@ -1307,6 +1307,19 @@ impl JanelaPrincipal {
             return Some(video.id());
         }
 
+        let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+        let forcar_externo = sessao.eq_ignore_ascii_case("wayland")
+            && std::env::var("DISPLAY").unwrap_or_default().is_empty();
+
+        if forcar_externo {
+            self.atualizar_estado(
+                "Sessão Wayland sem X11: usando janela externa do mpv.",
+                false,
+            );
+            self.revelador_video.set_reveal_child(false);
+            return None;
+        }
+
         match crate::embutido::JanelaVideo::criar(&self.janela, &self.area_video) {
             Some(video) => {
                 let wid = video.id();
@@ -1314,8 +1327,7 @@ impl JanelaPrincipal {
                 Some(wid)
             }
             None => {
-                // Sem X11/embed disponível (ex.: Wayland puro): cai para janela externa.
-                let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+                // Sem X11/embed disponível: cai para janela externa.
                 let motivo = if sessao.eq_ignore_ascii_case("wayland") {
                     "Embed indisponível no Wayland; usando janela externa do mpv."
                 } else {
