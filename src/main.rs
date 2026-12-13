@@ -16,6 +16,8 @@ mod sponsorblock;
 mod sugestoes;
 mod video;
 mod youtube;
+#[allow(dead_code)]
+mod youtube_account;
 mod ytdlp;
 
 use std::process::ExitCode;
@@ -103,6 +105,7 @@ fn executar() -> Result<(), erro::Erro> {
                 .ok_or_else(|| erro::Erro::ArgumentoAusente("baixar <url>".to_string()))?;
             executar_baixar(&url)
         }
+        Some("conta") => executar_conta(argumentos.next().as_deref(), argumentos),
         Some(desconhecido) => Err(erro::Erro::ComandoDesconhecido(desconhecido.to_string())),
     }
 }
@@ -382,6 +385,64 @@ fn segundos_do_argumento(valor: Option<String>) -> Result<f64, erro::Erro> {
     }
 
     Ok(segundos)
+}
+
+fn executar_conta(
+    sub: Option<&str>,
+    mut resto: std::iter::Skip<std::env::Args>,
+) -> Result<(), erro::Erro> {
+    use youtube_account::{ContaYoutube, ESCOPO_GERENCIAMENTO, ESCOPO_LEITURA};
+    let conta = ContaYoutube::novo();
+    match sub {
+        Some("entrar") => {
+            // Escopo de gerenciamento cobre leitura+escrita (installed apps não suportam incremental).
+            let escopos = vec![ESCOPO_GERENCIAMENTO.to_string(), ESCOPO_LEITURA.to_string()];
+            conta.entrar(escopos).map_err(map_erro_conta)?;
+            match conta.conta_atual() {
+                Ok(Some(info)) => println!("Conta conectada: {} ({})", info.titulo, info.id_canal),
+                Ok(None) => println!("Login concluído, mas não foi possível ler o canal agora."),
+                Err(e) => println!("Login concluído. Aviso ao ler canal: {e}"),
+            }
+            Ok(())
+        }
+        Some("sair") => {
+            conta.sair().map_err(map_erro_conta)?;
+            println!("Sessão local removida. (A autorização no Google pode continuar ativa até você revogar.)");
+            Ok(())
+        }
+        Some("status") => match conta.conta_atual() {
+            Ok(Some(info)) => {
+                println!("Conectado: {} ({})", info.titulo, info.id_canal);
+                Ok(())
+            }
+            Ok(None) => {
+                println!("Sem conta conectada.");
+                Ok(())
+            }
+            Err(e) => Err(map_erro_conta(e)),
+        },
+        Some("inscricoes") => {
+            let pagina = resto.next();
+            let r = conta
+                .listar_inscricoes(pagina.as_deref())
+                .map_err(map_erro_conta)?;
+            for i in &r.itens {
+                println!("{}	{}	{}", i.titulo_canal, i.id_canal, i.id_inscricao);
+            }
+            if let Some(p) = r.proxima_pagina {
+                println!("(próxima página: {p})");
+            }
+            Ok(())
+        }
+        _ => {
+            println!("Uso: rusttube conta <entrar|sair|status|inscricoes>");
+            Ok(())
+        }
+    }
+}
+
+fn map_erro_conta(e: youtube_account::ErroConta) -> erro::Erro {
+    erro::Erro::ArgumentoInvalido(e.to_string())
 }
 
 fn imprimir_ajuda() {

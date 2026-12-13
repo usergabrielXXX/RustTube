@@ -631,6 +631,52 @@ dependências (`PATH` vazio) também validados.
 - Validação: `cargo fmt`, `cargo test` (42), `cargo clippy --all-targets -- -D warnings`
   e smoke X11 (`cargo run` com busca digitada/confirmada) sem panic no log.
 
+### 2026-03-14 — conta YouTube (Fase 0: inspeção e plano)
+
+- Inspeção do código real (sem mudanças de comportamento): deps mínimas (`serde_json`, `relm4`); HTTP só via `curl` (`comando::capturar/capturar_com_entrada`); concorrência por `std::thread` + `ComponentSender`; config local em `~/.config/rusttube/config.json` (chave API/`ytdlp_raw_options`); dados locais em `biblioteca.rs` com gravação atômica + `0600`; API YouTube atual em `youtube.rs` (GET com API key por header via stdin, paginação); UI monolítica em `interface.rs`.
+- Confirmado: não há OAuth/token/keyring/Authorization/conta no código; login deve ser opcional e sem fallback de segredo em texto puro.
+- Restrições mapeadas para implementação: `curl --fail` atual perde corpo de erro HTTP; `--header @-` (stdin) conflita com body em stdin (usar body por arquivo temporário `0600` quando houver POST); exemplo `async` do documento será adaptado para API síncrona + threads.
+- Saída da fase: plano de integração por etapas (módulo `youtube_account`, OAuth PKCE loopback, keyring, cliente autenticado, operações leitura/escrita, UI de conta, testes). Nenhum commit/push até todas as fases estarem OK (pedido do usuário).
+
+### 2026-03-14 — conta YouTube (Fase 1: fundação do módulo)
+
+- Criado `src/youtube_account/` com `erro.rs` (erros tipados, sem tokens/segredos), `modelos.rs` (ContaInfo, Inscricao, PaginaInscricoes, Comentario, PaginaComentarios, AvaliacaoVideo, EstadoSessao) e `mod.rs` (fachada `ContaYoutube` com API síncrona; métodos retornam `NaoImplementado`/estado vazio por enquanto).
+- Módulo ligado em `src/main.rs` (`#[allow(dead_code)]` temporário até integração nas fases seguintes).
+- Sem dependências novas, sem mudança de comportamento, sem fluxo OAuth/rede real.
+- Validação: `cargo fmt`, `cargo test -q` (42), `cargo clippy --all-targets -- -D warnings` limpos.
+
+### 2026-03-14 — conta YouTube (Fases 2 e 3: OAuth + sessão/keyring)
+
+- Confirmado na doc oficial Google (OAuth desktop/installed app): cliente tipo Desktop, loopback `http://127.0.0.1:porta`, Authorization Code + PKCE S256 + `state`, endpoints `accounts.google.com/o/oauth2/v2/auth` e `oauth2.googleapis.com/token`; escopos YouTube confirmados (`youtube.readonly` leitura; `youtube.force-ssl` cobre inscrições/avaliações/comentários).
+- `auth/pkce.rs`: geração de `state` e PKCE (RFC 7636, S256) com `getrandom` + `sha2`; testes do vetor RFC e validações.
+- `auth/oauth.rs`: fluxo de login (abre navegador, listener local 127.0.0.1, timeout 5 min, valida state/cancelamento, troca código por token via `curl` POST form-encoded sem expor segredo em argv) e refresh de token; parsing/erros (`invalid_grant` -> sessão expirada).
+- `auth/armazenamento_tokens.rs`: sessão (access/refresh/expiração/escopos) persistida no keyring (`keyring`, serviço `rusttube-youtube`); sem fallback em texto puro; Debug não vaza tokens.
+- `mod.rs`: fachada com `entrar(escopos)`, `sair()`, `sessao_valida()` (refresh com lock `Mutex`), `conta_atual()` (stub até fase 5). Constantes de escopo mínimo.
+- Dependências novas: `getrandom`, `sha2`, `keyring` (sync-secret-service). Sem HTTP crate novo.
+- Validação: `cargo fmt`, `cargo test -q` (55), `cargo clippy --all-targets -- -D warnings` limpos. Sem commit/push.
+
+### 2026-03-14 — conta YouTube (Fases 4, 5, 6: cliente API, operações e UI/CLI)
+
+- `api/cliente.rs`: cliente autenticado via `curl --config -` (Bearer por stdin/config, não argv), captura status+corpo (sem `--fail` cego), parsing de erro da API, 401 mapeado para sessão expirada; body JSON por arquivo temp `0600`.
+- `api/operacoes.rs`: `meu_canal` (channels.list mine=true), `listar_inscricoes` (paginação), `inscrever/cancelar_inscricao`, `avaliar_video`, `listar_comentarios` (paginação), `comentar`, `responder_comentario`; validações locais.
+- Fachada ligada às operações reais; `exigir_sessao()` retorna erro claro sem login.
+- CLI para teste real: `rusttube conta entrar|sair|status|inscricoes`.
+- UI mínima no menu: "Conectar conta Google", "Status da conta", "Desconectar conta" (thread + toast/estado, sem travar UI).
+- Validação: `cargo fmt`, `cargo test -q` (61), `cargo clippy --all-targets -- -D warnings` limpos. Sem commit/push.
+
+### 2026-03-14 — conta YouTube (Fase 7: teste real completo e docs)
+
+- Teste real (CLI) concluído com sucesso após ajuste no OAuth consent screen (e-mail adicionado como test user):
+  - `cargo run -- conta entrar`: OAuth/PKCE/loopback + troca de token + salvamento no keyring + leitura de canal autenticado. Conectado: **usuário da internet (UCXHzPVX-gQNKashCbGlIcVA)**.
+  - `cargo run -- conta status`: restaura sessão, exibe conta conectada.
+  - `cargo run -- conta inscricoes`: lista inscrições com `nextPageToken` (paginação OK).
+  - `cargo run -- conta sair`: remove sessão local do keyring.
+- UI no menu do avatar: seção “Conta do YouTube (opcional)” com botões Conectar/Status/Desconectar (fluxo em thread + toasts, sem travar UI).
+- Sem Ações de escrita testadas por escolha do usuário (não modificar conta sem confirmação).
+- Docs: `docs/OAUTH-CONTA-YOUTUBE.md`; README atualizado com comandos de conta.
+- Tudo validado: `cargo fmt`, `cargo test -q` (61), `cargo clippy --all-targets -- -D warnings`, `cargo build`.
+- Sem commit/push (aguardando confirmação do usuário).
+
 ## O que falta fazer
 
 - [x] **Atualizador:** SHA-256 obrigatório, confirmação `--sim`, assinatura GPG verificada com chave pública embutida (`docs/rusttube-signing-public.asc`) e obrigatória por padrão (`RUSTTUBE_REQUIRE_SIGNATURE=0` desativa).

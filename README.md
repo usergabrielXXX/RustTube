@@ -133,6 +133,20 @@ cargo run -- tocar "https://www.youtube.com/watch?v=VIDEO_ID"
 cargo run -- baixar "https://www.youtube.com/watch?v=VIDEO_ID"  # ~/Vídeos/RustTube
 ```
 
+### Conta Google/YouTube (opcional)
+
+Login opcional para recursos da conta (canal autenticado, inscrições, avaliação/comentários). Sem login, o app segue funcionando normalmente.
+
+```sh
+export RUSTTUBE_GOOGLE_CLIENT_ID="SEU_CLIENT_ID.apps.googleusercontent.com"
+cargo run -- conta entrar     # abre navegador (OAuth + PKCE, loopback local)
+cargo run -- conta status
+cargo run -- conta inscricoes
+cargo run -- conta sair
+```
+
+Configuração/detalhes: `docs/OAUTH-CONTA-YOUTUBE.md`. Tokens ficam no keyring do sistema (sem fallback em texto puro).
+
 ### Cota da API
 
 A cota padrão é de **10.000 unidades por dia**:

@@ -187,6 +187,11 @@ enum Mensagem {
     AceitarSugestao(String),
     /// Remove uma busca do histórico local.
     RemoverBuscaRecente(String),
+    /// Conta YouTube (OAuth).
+    ContaEntrar,
+    ContaSair,
+    ContaStatus,
+    ContaResultado(String),
     CarregarTendencias,
     Resultados {
         geracao: u64,
@@ -499,6 +504,60 @@ impl SimpleComponent for JanelaPrincipal {
                 self.entrada_busca.grab_focus();
             }
             Mensagem::CarregarTendencias => self.carregar_tendencias(&sender),
+            Mensagem::ContaEntrar => {
+                self.mostrar_toast("Autorizando: abrindo navegador para login do Google...");
+                let sender2 = sender.clone();
+                std::thread::spawn(move || {
+                    use crate::youtube_account::{
+                        ContaYoutube, ESCOPO_GERENCIAMENTO, ESCOPO_LEITURA,
+                    };
+                    let conta = ContaYoutube::novo();
+                    let escopos =
+                        vec![ESCOPO_GERENCIAMENTO.to_string(), ESCOPO_LEITURA.to_string()];
+                    let msg = match conta.entrar(escopos) {
+                        Ok(()) => match conta.conta_atual() {
+                            Ok(Some(info)) => format!("Conta conectada: {}", info.titulo),
+                            Ok(None) => "Login concluído (conta conectada).".to_string(),
+                            Err(e) => format!("Login concluído, mas falhou ao ler canal: {e}"),
+                        },
+                        Err(e) => format!("Falha no login: {e}"),
+                    };
+                    sender2.input(Mensagem::ContaResultado(msg));
+                });
+            }
+            Mensagem::ContaSair => {
+                self.mostrar_toast("Desconectando conta...");
+                let sender2 = sender.clone();
+                std::thread::spawn(move || {
+                    use crate::youtube_account::ContaYoutube;
+                    let conta = ContaYoutube::novo();
+                    let msg = match conta.sair() {
+                        Ok(()) => "Conta desconectada (sessão local removida).".to_string(),
+                        Err(e) => format!("Falha ao desconectar: {e}"),
+                    };
+                    sender2.input(Mensagem::ContaResultado(msg));
+                });
+            }
+            Mensagem::ContaStatus => {
+                let sender2 = sender.clone();
+                std::thread::spawn(move || {
+                    use crate::youtube_account::ContaYoutube;
+                    let conta = ContaYoutube::novo();
+                    let msg = match conta.conta_atual() {
+                        Ok(Some(info)) => format!("Conectado: {} ({})", info.titulo, info.id_canal),
+                        Ok(None) => "Nenhuma conta conectada.".to_string(),
+                        Err(e) => format!("Erro na conta: {e}"),
+                    };
+                    sender2.input(Mensagem::ContaResultado(msg));
+                });
+            }
+            Mensagem::ContaResultado(msg) => {
+                self.mostrar_toast(&msg);
+                self.atualizar_estado(
+                    &msg,
+                    msg.to_lowercase().contains("falha") || msg.to_lowercase().contains("erro"),
+                );
+            }
             Mensagem::Resultados {
                 geracao,
                 videos,
@@ -2158,6 +2217,26 @@ fn montar_topo(
     menu_caixa.append(&gerenciar);
     menu_caixa.append(&atualizar_app);
     menu_caixa.append(&abrir_config);
+
+    let conta_entrar = gtk::Button::with_label("Conectar conta Google");
+    conta_entrar.add_css_class("flat");
+    let sender_ce = sender.clone();
+    conta_entrar.connect_clicked(move |_| sender_ce.input(Mensagem::ContaEntrar));
+
+    let conta_status = gtk::Button::with_label("Status da conta");
+    conta_status.add_css_class("flat");
+    let sender_cs = sender.clone();
+    conta_status.connect_clicked(move |_| sender_cs.input(Mensagem::ContaStatus));
+
+    let conta_sair = gtk::Button::with_label("Desconectar conta");
+    conta_sair.add_css_class("flat");
+    let sender_cx = sender.clone();
+    conta_sair.connect_clicked(move |_| sender_cx.input(Mensagem::ContaSair));
+
+    menu_caixa.append(&conta_entrar);
+    menu_caixa.append(&conta_status);
+    menu_caixa.append(&conta_sair);
+
     menu_caixa.append(&voltar_lista);
     menu_caixa.append(&atalhos);
     menu_caixa.append(&sobre);
