@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
 use std::cell::Cell;
 use std::rc::Rc;
 use std::thread;

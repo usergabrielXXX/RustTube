@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
 #![allow(dead_code)]
 use std::cell::Cell;
 use std::ffi::c_void;

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
 use crate::erro::Erro;
 use crate::video::VideoResumo;
 use crate::{youtube, ytdlp};

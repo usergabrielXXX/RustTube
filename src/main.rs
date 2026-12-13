@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
 mod atualizacao;
 mod biblioteca;
 mod comando;

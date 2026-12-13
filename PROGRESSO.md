@@ -590,3 +590,9 @@ cargo run -- diagnostico
 - [ ] **Qualidade (manual):** testes manuais X11/Wayland, casos de erro (sem API, sem yt-dlp/mpv, config inválida).
 - [ ] **Docs:** consolidar README/PROCESSO/PROGRESSO (estado real das
   funcionalidades e limitações).
+
+### 2026-12-12 20:19 -04 — licença nos fontes
+
+- Adicionado cabeçalho `SPDX-License-Identifier: MIT` em todos os `src/*.rs`.
+- Markdown atualizados para refletir licença/estado atual.
+

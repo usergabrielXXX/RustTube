@@ -228,4 +228,4 @@ scripts/           empacotamento .deb
 
 ## Licença
 
-[MIT](LICENSE)
+[MIT](LICENSE). Os arquivos de código-fonte Rust (`src/*.rs`) incluem cabeçalho `SPDX-License-Identifier: MIT`.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
 use serde_json::Value;
 
 use crate::{comando, erro::Erro};

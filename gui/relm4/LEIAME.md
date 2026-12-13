@@ -38,3 +38,7 @@ A janela abre maximizada, com decoração normal e tema escuro.
 
 Medição de 2026-12-11 (build release, 12 miniaturas): app ~95 MB PSS em repouso;
 mpv ~149 MB tocando 720p H.264 VA-API. Os valores variam conforme sessão.
+
+## Licença
+
+Código sob [MIT](../../LICENSE) (cabeçalho SPDX nos `.rs`).

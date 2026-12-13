@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
 /// Dados de um vídeo que bastam para listar resultados e tocar depois.
 ///
 /// É o tipo comum das duas fontes de dados (`youtube` e `ytdlp`), para a

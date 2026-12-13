@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 

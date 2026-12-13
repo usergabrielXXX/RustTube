@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Formata a duração em segundos como `m:ss` ou `h:mm:ss`.

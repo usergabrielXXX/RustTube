@@ -146,3 +146,8 @@ build\Release\cpptube.exe
 - Código: não compilado nem testado.
 - Pendente de você: `client_id`, `client_secret` e, se quiser, `api_key` do Google Cloud Console.
 - Primeiro a verificar quando houver código: o `find_package` do Qt 6.5, o carregamento de `QtQuick.Effects` e o fluxo de login completo.
+
+
+---
+
+Licença atual do projeto RustTube: [MIT](../LICENSE).

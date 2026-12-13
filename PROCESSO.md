@@ -195,6 +195,7 @@ Cada fase termina com build limpo, teste manual e commit.
 
 ## 11. Pendências
 
+- Licença: MIT (SPDX nos arquivos `.rs`).
 - Assinatura GPG obrigatória por padrão (quando chave pública estiver embutida/distribuída).
 - Expor/editar `ytdlp_raw_options` na UI com cuidado (cookies sensíveis).
 - Embed nativo Wayland (avaliar `libmpv` render API) ou manter fallback.
