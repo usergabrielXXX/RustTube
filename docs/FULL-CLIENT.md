@@ -1,4 +1,6 @@
-# Plano estacionado — cliente completo (C++/Qt)
+# Plano estacionado — cliente completo (histórico)
+
+> Documento histórico/arquivado. Não descreve o estado atual do RustTube.
 
 > **Este documento não é o escopo atual.** Ele registra o plano original do
 > projeto, quando se chamava CppTube: cliente completo com Qt WebEngine,

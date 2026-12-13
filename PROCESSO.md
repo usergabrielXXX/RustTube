@@ -35,8 +35,8 @@ ou JavaScript do site rodando permanentemente.
 | Reprodução | `mpv` em processo separado, **online por streaming** |
 | Download | Só por comando explícito, em fase futura; nada é salvo por padrão |
 | Controle do player | IPC JSON em socket Unix (`--input-ipc-server`) |
-| Vídeo embutido | X11 `--wid` ativo; `--x11-bypass-compositor=no` evita o "buraco" do compositor; child oculto quando ocioso e fundo preto opaco (`0xFF000000` no visual RGBA) |
-| Configuração | XDG (`~/.config/rusttube`, `~/.cache/rusttube`) |
+| Vídeo embutido | X11 `--wid` ativo; `--x11-bypass-compositor=no` evita o "buraco" do compositor; child oculto quando ocioso e fundo preto opaco (`0xFF000000` no visual RGBA). Em sessão sem embed X11 (ex.: Wayland), cai para janela externa do mpv. |
+| Configuração | XDG (`~/.config/rusttube`, `~/.cache/rusttube`); `ytdlp_raw_options` opcional (cookies/anti-bot), validado. |
 | Nomes | Funções, variáveis, tipos e comentários em português |
 | Commits | Pequenos, por etapa concluída |
 | Segredos | Fora do git; `config.json` ignorado e, de preferência, fora da árvore |
@@ -173,14 +173,15 @@ Cada fase termina com build limpo, teste manual e commit.
 
 ## 9. Empacotamento e atualização
 
-- **Pacote:** distribuir `.deb` para Linux (binário + desktop entry + dependências).
-- **Sem instalação local:** o desenvolvimento/testes usam `cargo run`; o `.deb`
-  não é mais instalado no PC de desenvolvimento (decisão de 2026-12-12).
-- **Atualização (implementada - base):** `rusttube atualizar` e menu "Buscar atualização"
-  consultam a release mais recente no GitHub (`usergabrielXXX/RustTube`), comparam
-  versão e, se houver `.deb`, baixam e instalam via `pkexec dpkg -i` (sem
-  desinstalação manual). Falta: assinatura/hash, changelog na UI e atualização
-  automática em segundo plano.
+- **Pacote:** `.deb` para Linux (binário + desktop entry + dependências).
+  `scripts/empacotar.sh` gera `.deb` + `.sha256` e `.asc` quando
+  `RUSTTUBE_GPG_KEY` está definido.
+- **Sem instalação local:** o desenvolvimento/testes usam `cargo run`.
+- **Atualização:** `rusttube atualizar` verifica a release mais recente no
+  GitHub (redirect, sem API/rate limit), mostra versão/URLs e só instala com
+  `--sim`. O instalador exige SHA-256, usa temp file único, verifica `.asc`/GPG
+  quando disponível e suporta `RUSTTUBE_REQUIRE_SIGNATURE=1`. O menu "Buscar
+  atualização" apenas verifica/avisa.
 
 ## 10. Regras do projeto
 
@@ -194,8 +195,9 @@ Cada fase termina com build limpo, teste manual e commit.
 
 ## 11. Pendências
 
-- Licença do projeto.
-- Formato de preferências adicionais (a chave já usa JSON em XDG).
-- Inscrições: RSS dos canais (sem login) é suficiente?
+- Assinatura GPG obrigatória por padrão (quando chave pública estiver embutida/distribuída).
+- Expor/editar `ytdlp_raw_options` na UI com cuidado (cookies sensíveis).
+- Embed nativo Wayland (avaliar `libmpv` render API) ou manter fallback.
 - Cache curto de URLs resolvidas pelo `yt-dlp` para acelerar replay.
-- Atualização automática do yt-dlp ou apenas aviso?
+- Atualização automática do yt-dlp ou apenas aviso.
+- SQLite/migração quando histórico/biblioteca crescer.

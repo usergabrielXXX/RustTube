@@ -153,12 +153,12 @@ Isso gera `.deb`, `.deb.sha256` e `.deb.asc` (quando a chave estiver disponível
 - A janela abre maximizada, com tema escuro.
 - A tela inicial mostra as **tendências do Brasil**.
 - A busca no topo aceita termos; filtros de busca ficam logo abaixo.
+- Colar URL de vídeo (`watch`/`youtu.be`/`shorts`) ou playlist (`list=`) na busca abre o conteúdo.
 - Clicar em um cartão abre o vídeo no modo **assistindo**: player à esquerda,
   lista “A seguir”/resultados à direita.
 - Pesquisar enquanto assiste atualiza a coluna lateral sem parar o vídeo.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
-- O menu (avatar) dá acesso a histórico, inscrições RSS, atualização, download
-  do vídeo atual e sair.
+- O menu dá acesso a histórico, inscrições RSS, atualização, configuração e sair.
 
 ## Arquitetura
 
