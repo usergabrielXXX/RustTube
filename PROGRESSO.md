@@ -4,10 +4,10 @@
 > trazer **data, hora e fuso**. Antes de encerrar uma sessão, atualize este
 > arquivo e faça commit.
 >
-> **Última atualização:** 2026-12-12 20:13 -04
+> **Última atualização:** 2026-12-12 20:19 -04
 > **Branch:** `main`
 > **Remoto:** `git@github.com:usergabrielXXX/RustTube.git`
-> **Último commit:** `6f0d6d1` (docs: atualiza markdowns)
+> **Último commit:** `a05377b` (SPDX MIT nos fontes + docs)
 
 ## Estado em uma olhada
 
