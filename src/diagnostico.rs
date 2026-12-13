@@ -17,6 +17,13 @@ pub fn executar() -> Result<(), Erro> {
         "node (JS p/ yt-dlp)",
         versao_simples("node", &["--version"]),
     );
+    let qjs = comando::capturar("sh", &["-lc", "command -v qjs"])
+        .map(|p| format!("encontrado ({})", p.trim()))
+        .map_err(|_| Erro::ProgramaNaoEncontrado {
+            programa: "qjs".to_string(),
+            fonte: std::io::Error::new(std::io::ErrorKind::NotFound, "não encontrado"),
+        });
+    imprimir_dependencia("qjs (QuickJS p/ yt-dlp)", qjs);
 
     println!();
     imprimir_ambiente();
