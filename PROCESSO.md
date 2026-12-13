@@ -34,7 +34,10 @@ ou JavaScript do site rodando permanentemente.
 | Chamadas da API | `curl` com a chave no cabeçalho `X-Goog-Api-Key`, passada pela entrada padrão |
 | Reprodução | `mpv` em processo separado, **online por streaming** |
 | Download | Só por comando explícito, em fase futura; nada é salvo por padrão |
-| Controle do player | IPC JSON em socket Unix (`--input-ipc-server`) |
+| Controle do player | IPC JSON em socket Unix (`--input-ipc-server`); socket único por usuário para permitir comandos CLI (`pausar`, `tocar`) na mesma instância `mpv` |
+| Qualidade | Preferência `qualidade` em `preferencias.json` (`auto`, `720`, `480`, `360`, `1080`, `best`); mudar a qualidade reinicia o `mpv` na próxima reprodução |
+| Persistência | JSON com gravação atômica (`.tmp` + rename) e permissão `600`; `preferencias.json` tem campo `versao` |
+| Erros | Busca/reprodução classificam anti-bot, 403, vídeo indisponível, rede e extração, mostrando dica acionável |
 | Vídeo embutido | X11 `--wid` ativo; `--x11-bypass-compositor=no` evita o "buraco" do compositor; child oculto quando ocioso e fundo preto opaco (`0xFF000000` no visual RGBA). Sem embed X11 disponível, cai para janela externa do mpv. |
 | Configuração | XDG (`~/.config/rusttube`, `~/.cache/rusttube`); `ytdlp_raw_options` opcional (cookies/anti-bot), validado. |
 | Nomes | Funções, variáveis, tipos e comentários em português |
@@ -195,9 +198,8 @@ Cada fase termina com build limpo, teste manual e commit.
 
 ## 11. Pendências
 
-- Licença: MIT (SPDX nos arquivos `.rs`).
-- Assinatura GPG obrigatória por padrão (quando chave pública estiver embutida/distribuída).
 - Expor/editar `ytdlp_raw_options` na UI com cuidado (cookies sensíveis).
 - Cache curto de URLs resolvidas pelo `yt-dlp` para acelerar replay.
 - Atualização automática do yt-dlp ou apenas aviso.
-- SQLite/migração quando histórico/biblioteca crescer.
+- SQLite/migração quando histórico/biblioteca crescer (hoje JSON é suficiente).
+- Legendas e escolha de faixa de áudio na UI.

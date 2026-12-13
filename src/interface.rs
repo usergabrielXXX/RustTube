@@ -82,6 +82,10 @@ struct JanelaPrincipal {
     posicao_rolagem: f64,
     /// Avança sozinho para o próximo vídeo da fila ao terminar.
     autoplay_ativo: bool,
+    /// Qualidade preferida do vídeo (`auto`, `720`, `480`, `360`, `1080`, `best`).
+    qualidade: String,
+    /// Botão do menu que mostra/cicla a qualidade.
+    botao_qualidade: gtk::Button,
 }
 
 struct Widgets {
@@ -96,6 +100,7 @@ struct Widgets {
     coluna_direita: gtk::Box,
     titulo_lateral: gtk::Label,
     lista_lateral: gtk::Box,
+    botao_qualidade: gtk::Button,
 }
 
 /// Barra de reprodução na base da janela.
@@ -162,6 +167,11 @@ enum Mensagem {
     DefinirFiltroAoVivo(bool),
     TocarFila,
     AbrirCanal(String),
+    TituloCabecalho {
+        geracao: u64,
+        texto: String,
+    },
+    AlternarQualidade,
     AbrirCanalAtual,
     VoltarLista,
     BuscarAtualizacao,
@@ -203,8 +213,18 @@ impl SimpleComponent for JanelaPrincipal {
         let autoplay_ativo = prefs.autoplay.unwrap_or(true);
         let regiao = prefs.regiao.clone().unwrap_or_else(|| "BR".to_string());
         let idioma = prefs.idioma.clone().unwrap_or_else(|| "pt_BR".to_string());
+        let qualidade = normalizar_qualidade(
+            &prefs
+                .qualidade
+                .clone()
+                .unwrap_or_else(|| "auto".to_string()),
+        )
+        .to_string();
         barra.volume.set_value(volume_inicial);
         barra.autoplay.set_active(autoplay_ativo);
+        widgets
+            .botao_qualidade
+            .set_label(rotulo_qualidade(&qualidade));
 
         let model = JanelaPrincipal {
             cabecalho: "Em alta no Brasil".to_string(),
@@ -247,6 +267,8 @@ impl SimpleComponent for JanelaPrincipal {
             idioma,
             posicao_rolagem: 0.0,
             autoplay_ativo,
+            qualidade,
+            botao_qualidade: widgets.botao_qualidade,
         };
 
         // Mantém ícone e layout sincronizados com a tela cheia (inclusive F11).
@@ -523,16 +545,9 @@ impl SimpleComponent for JanelaPrincipal {
                     }
                 }
                 EventoPlayer::Falha(motivo) => {
-                    let dica = if motivo.to_lowercase().contains("bot")
-                        || motivo.to_lowercase().contains("cookies")
-                    {
-                        " Dica: configure ytdlp_raw_options (cookies) e atualize o yt-dlp."
-                    } else if motivo.contains("403") || motivo.to_lowercase().contains("expirad") {
-                        " Dica: tente abrir de novo ou atualize o yt-dlp."
-                    } else {
-                        " Veja ~/.cache/rusttube/mpv.log para detalhes."
-                    };
-                    self.atualizar_estado(&format!("Falha na reprodução: {motivo}.{dica}"), true);
+                    let dica = ytdlp::dica_para_texto(&motivo)
+                        .unwrap_or("Veja ~/.cache/rusttube/mpv.log para detalhes.");
+                    self.atualizar_estado(&format!("Falha na reprodução: {motivo}. {dica}"), true);
                     eprintln!("Falha na reprodução: {motivo}");
                 }
             },
@@ -620,21 +635,64 @@ impl SimpleComponent for JanelaPrincipal {
                 thread::spawn(move || {
                     let resultado = (|| {
                         let canais = youtube::canais_por_ids(std::slice::from_ref(&canal_id))?;
-                        let uploads = canais
-                            .first()
-                            .and_then(|c| c.uploads_playlist.clone())
-                            .ok_or_else(|| Erro::RespostaInvalida {
+                        let canal = canais.first().ok_or_else(|| Erro::RespostaInvalida {
+                            programa: "API do YouTube".to_string(),
+                            motivo: "canal não encontrado".to_string(),
+                        })?;
+                        let uploads = canal.uploads_playlist.clone().ok_or_else(|| {
+                            Erro::RespostaInvalida {
                                 programa: "API do YouTube".to_string(),
                                 motivo: "canal sem playlist de uploads".to_string(),
-                            })?;
-                        youtube::itens_playlist(&uploads, 50).map(|v| (v, None))
+                            }
+                        })?;
+                        let titulo = format!(
+                            "Canal: {} · {}",
+                            canal.titulo,
+                            formato::inscritos(canal.inscritos)
+                        );
+                        let videos = youtube::itens_playlist(&uploads, 50)?;
+                        Ok::<_, Erro>((titulo, videos))
                     })();
-                    sender.input(Mensagem::Resultados {
-                        geracao,
-                        videos: resultado,
-                        anexar: false,
-                    });
+                    match resultado {
+                        Ok((titulo, videos)) => {
+                            sender.input(Mensagem::TituloCabecalho {
+                                geracao,
+                                texto: titulo,
+                            });
+                            sender.input(Mensagem::Resultados {
+                                geracao,
+                                videos: Ok((videos, None)),
+                                anexar: false,
+                            });
+                        }
+                        Err(erro) => {
+                            sender.input(Mensagem::Resultados {
+                                geracao,
+                                videos: Err(erro),
+                                anexar: false,
+                            });
+                        }
+                    }
                 });
+            }
+            Mensagem::TituloCabecalho { geracao, texto } => {
+                if geracao == self.geracao {
+                    self.cabecalho = texto;
+                    self.atualizar_titulo_lateral();
+                }
+            }
+            Mensagem::AlternarQualidade => {
+                self.qualidade = proxima_qualidade(&self.qualidade).to_string();
+                self.botao_qualidade
+                    .set_label(rotulo_qualidade(&self.qualidade));
+                self.salvar_preferencias();
+                self.atualizar_estado(
+                    &format!(
+                        "Qualidade: {} (aplicada ao próximo vídeo).",
+                        rotulo_qualidade(&self.qualidade)
+                    ),
+                    false,
+                );
             }
             Mensagem::DefinirFiltroOrdem(v) => {
                 self.ordem_busca = v;
@@ -1011,7 +1069,12 @@ impl JanelaPrincipal {
     }
 
     fn mostrar_erro(&self, prefixo: &str, erro: &Erro) {
-        self.atualizar_estado(&format!("{prefixo}: {erro}"), true);
+        let mut texto = format!("{prefixo}: {erro}");
+        if let Some(dica) = ytdlp::dica_para_erro(erro) {
+            texto.push(' ');
+            texto.push_str(dica);
+        }
+        self.atualizar_estado(&texto, true);
         eprintln!("{prefixo}: {erro}");
     }
 
@@ -1246,6 +1309,7 @@ impl JanelaPrincipal {
             regiao: Some(self.regiao.clone()),
             idioma: Some(self.idioma.clone()),
             autoplay: Some(self.autoplay_ativo),
+            qualidade: Some(self.qualidade.clone()),
         });
     }
 
@@ -1333,6 +1397,39 @@ pub fn executar() -> Result<(), Erro> {
     Ok(())
 }
 
+fn normalizar_qualidade(valor: &str) -> &'static str {
+    match valor.trim() {
+        "360" => "360",
+        "480" => "480",
+        "720" => "720",
+        "1080" => "1080",
+        "best" => "best",
+        _ => "auto",
+    }
+}
+
+fn rotulo_qualidade(qualidade: &str) -> &'static str {
+    match qualidade {
+        "360" => "Qualidade: 360p",
+        "480" => "Qualidade: 480p",
+        "720" => "Qualidade: 720p",
+        "1080" => "Qualidade: 1080p",
+        "best" => "Qualidade: melhor disponível",
+        _ => "Qualidade: automática (H.264 ≤720p)",
+    }
+}
+
+fn proxima_qualidade(qualidade: &str) -> &'static str {
+    match qualidade {
+        "auto" => "720",
+        "720" => "480",
+        "480" => "360",
+        "360" => "1080",
+        "1080" => "best",
+        _ => "auto",
+    }
+}
+
 fn instalar_estilo() {
     let provedor = gtk::CssProvider::new();
     provedor.load_from_string(ESTILO);
@@ -1352,9 +1449,9 @@ fn montar(
 ) -> (Widgets, BarraPlayer) {
     let raiz = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
-    let topo = montar_topo(janela, sender);
+    let (topo, botao_qualidade) = montar_topo(janela, sender);
     let barra = montar_barra(sender);
-    let (corpo, widgets) = montar_corpo(sender, &barra.revelador, &topo);
+    let (corpo, widgets) = montar_corpo(sender, &barra.revelador, &topo, botao_qualidade);
 
     raiz.append(&topo);
     raiz.append(&corpo);
@@ -1429,7 +1526,7 @@ fn montar(
 fn montar_topo(
     janela: &gtk::ApplicationWindow,
     sender: &ComponentSender<JanelaPrincipal>,
-) -> gtk::CenterBox {
+) -> (gtk::CenterBox, gtk::Button) {
     let topo = gtk::CenterBox::new();
     topo.add_css_class("topo");
 
@@ -1553,6 +1650,11 @@ fn montar_topo(
     let sender_vl = sender.clone();
     voltar_lista.connect_clicked(move |_| sender_vl.input(Mensagem::VoltarLista));
 
+    let botao_qualidade = gtk::Button::with_label("Qualidade: automática (H.264 ≤720p)");
+    botao_qualidade.add_css_class("flat");
+    let sender_q = sender.clone();
+    botao_qualidade.connect_clicked(move |_| sender_q.input(Mensagem::AlternarQualidade));
+
     let dica = gtk::Label::new(Some(
         "Atalhos: Espaço/K pausa · J/L seek · M mudo · ↑/↓ volume · F11 tela cheia. Busca: regiao:BR ou idioma:pt_BR",
     ));
@@ -1572,6 +1674,7 @@ fn montar_topo(
     menu_caixa.append(&gerenciar);
     menu_caixa.append(&canal_atual);
     menu_caixa.append(&fila_btn);
+    menu_caixa.append(&botao_qualidade);
     menu_caixa.append(&atualizar_app);
     menu_caixa.append(&abrir_config);
     menu_caixa.append(&abrir_log);
@@ -1597,13 +1700,14 @@ fn montar_topo(
         sender_enter.input(Mensagem::Buscar(campo.text().to_string()));
     });
 
-    topo
+    (topo, botao_qualidade)
 }
 
 fn montar_corpo(
     sender: &ComponentSender<JanelaPrincipal>,
     barra: &gtk::Revealer,
     topo: &gtk::CenterBox,
+    botao_qualidade: gtk::Button,
 ) -> (gtk::Box, Widgets) {
     let corpo = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     corpo.set_vexpand(true);
@@ -1691,6 +1795,7 @@ fn montar_corpo(
             coluna_direita,
             titulo_lateral,
             lista_lateral,
+            botao_qualidade,
         },
     )
 }

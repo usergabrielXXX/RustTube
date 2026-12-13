@@ -65,10 +65,10 @@ fn normalizar_chave(chave: &str) -> Option<String> {
     }
 }
 
-/// Opções extras repassadas ao yt-dlp pelo mpv (`--ytdl-raw-options`).
+/// Política local de verificação de assinatura das atualizações.
 ///
-/// Exemplo no config.json:
-/// { "ytdlp_raw_options": "cookies-from-browser=firefox" }
+/// A assinatura é exigida por padrão; `RUSTTUBE_REQUIRE_SIGNATURE=0`
+/// desativa a exigência para instalações sem chave/`gpg` disponível.
 pub fn exigir_assinatura_atualizacao() -> bool {
     match std::env::var("RUSTTUBE_REQUIRE_SIGNATURE") {
         Ok(v) => !matches!(
@@ -79,6 +79,12 @@ pub fn exigir_assinatura_atualizacao() -> bool {
     }
 }
 
+/// Opções extras repassadas ao yt-dlp pelo mpv (`--ytdl-raw-options`).
+///
+/// Formato: lista separada por vírgulas, no formato aceito pelo mpv, por
+/// exemplo `cookies-from-browser=firefox` ou
+/// `js-runtimes=quickjs:/caminho/qjs,extractor-args=youtube:player_client=web`.
+/// Vírgulas dentro de valores podem ser escapadas com `\,`.
 pub fn ytdlp_raw_options() -> Option<String> {
     if let Ok(valor) = std::env::var("RUSTTUBE_YTDLP_RAW_OPTIONS") {
         let valor = valor.trim();
@@ -99,11 +105,20 @@ pub fn ytdlp_raw_options() -> Option<String> {
 }
 
 pub fn ytdlp_raw_options_status() -> String {
-    let valor = std::env::var("RUSTTUBE_YTDLP_RAW_OPTIONS")
+    if let Ok(valor) = std::env::var("RUSTTUBE_YTDLP_RAW_OPTIONS") {
+        let valor = valor.trim();
+        if !valor.is_empty() {
+            return match validar_ytdlp_raw_options(valor) {
+                Ok(_) => "configuradas via ambiente (valor oculto)".to_string(),
+                Err(e) => format!("inválidas no ambiente ({e})"),
+            };
+        }
+    }
+
+    let valor = fs::read_to_string(caminho_configuracao())
         .ok()
-        .or_else(|| {
-            let texto = fs::read_to_string(caminho_configuracao()).ok()?;
-            let configuracao: Value = serde_json::from_str(&texto).ok()?;
+        .and_then(|texto| serde_json::from_str::<Value>(&texto).ok())
+        .and_then(|configuracao| {
             configuracao
                 .get("ytdlp_raw_options")?
                 .as_str()
@@ -121,13 +136,61 @@ pub fn ytdlp_raw_options_status() -> String {
 }
 
 fn validar_ytdlp_raw_options(valor: &str) -> Result<String, String> {
-    if valor.contains('\n') || valor.contains('\r') {
-        return Err("não pode conter quebra de linha".to_string());
+    if valor.chars().any(char::is_control) {
+        return Err("não pode conter caracteres de controle ou quebra de linha".to_string());
     }
     if valor.len() > 500 {
         return Err("valor muito longo".to_string());
     }
+
+    for parte in dividir_opcoes(valor) {
+        let parte = parte.trim();
+        if parte.is_empty() {
+            return Err("contém opção vazia (vírgulas extras)".to_string());
+        }
+        if parte.starts_with('-') {
+            return Err(format!("opção inválida `{parte}`: não use `--`"));
+        }
+
+        let chave = parte
+            .split_once('=')
+            .map(|(chave, _)| chave)
+            .unwrap_or(parte)
+            .trim();
+        if chave.is_empty()
+            || !chave
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(format!("chave de opção inválida: `{chave}`"));
+        }
+    }
+
     Ok(valor.to_string())
+}
+
+/// Divide opções por vírgulas não escapadas (`\,`).
+fn dividir_opcoes(valor: &str) -> Vec<&str> {
+    let mut partes = Vec::new();
+    let mut inicio = 0;
+    let mut escapado = false;
+
+    for (indice, caractere) in valor.char_indices() {
+        if escapado {
+            escapado = false;
+            continue;
+        }
+        match caractere {
+            '\\' => escapado = true,
+            ',' => {
+                partes.push(&valor[inicio..indice]);
+                inicio = indice + 1;
+            }
+            _ => {}
+        }
+    }
+    partes.push(&valor[inicio..]);
+    partes
 }
 
 /// Verifica se o arquivo de configuração está legível só pelo dono.
@@ -165,5 +228,26 @@ mod testes {
     #[test]
     fn ignora_json_invalido() {
         assert_eq!(interpretar_chave("não é json"), None);
+    }
+
+    #[test]
+    fn aceita_opcoes_do_ytdlp() {
+        assert!(validar_ytdlp_raw_options("cookies-from-browser=firefox").is_ok());
+        assert!(validar_ytdlp_raw_options(
+            "js-runtimes=quickjs:/usr/bin/qjs,extractor-args=youtube:player_client=web"
+        )
+        .is_ok());
+        assert!(
+            validar_ytdlp_raw_options("extractor-args=youtube:key=valor\\,com-virgula").is_ok()
+        );
+    }
+
+    #[test]
+    fn rejeita_opcoes_do_ytdlp_invalidas() {
+        assert!(validar_ytdlp_raw_options("cookies-from-browser=firefox\n").is_err());
+        assert!(validar_ytdlp_raw_options("--cookies=arquivo").is_err());
+        assert!(validar_ytdlp_raw_options("a=1,").is_err());
+        assert!(validar_ytdlp_raw_options("chave com espaço=1").is_err());
+        assert!(validar_ytdlp_raw_options("=valor").is_err());
     }
 }

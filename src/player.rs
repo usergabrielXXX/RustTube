@@ -22,6 +22,37 @@ const NOME_SOCKET: &str = "rusttube-mpv.sock";
 const FORMATO_YTDLP: &str =
     "bv*[height<=720][vcodec^=avc1]+ba/b[height<=720][vcodec^=avc1]/bv*[height<=720]+ba/b[height<=720]/best";
 
+/// Qualidade configurada pelo usuário (`auto`, `720`, `480`, `360`, `1080`,
+/// `best`). Valores desconhecidos caem em `auto`.
+pub fn qualidade_atual() -> String {
+    let valor = crate::biblioteca::carregar_preferencias()
+        .qualidade
+        .unwrap_or_else(|| "auto".to_string());
+    normalizar_qualidade(&valor).to_string()
+}
+
+fn normalizar_qualidade(valor: &str) -> &'static str {
+    match valor.trim() {
+        "360" => "360",
+        "480" => "480",
+        "720" => "720",
+        "1080" => "1080",
+        "best" => "best",
+        _ => "auto",
+    }
+}
+
+fn formato_ytdlp(qualidade: &str) -> String {
+    match qualidade {
+        "360" => "bv*[height<=360][vcodec^=avc1]+ba/b[height<=360][vcodec^=avc1]/bv*[height<=360]+ba/b[height<=360]/best".to_string(),
+        "480" => "bv*[height<=480][vcodec^=avc1]+ba/b[height<=480][vcodec^=avc1]/bv*[height<=480]+ba/b[height<=480]/best".to_string(),
+        "1080" => "bv*[height<=1080][vcodec^=avc1]+ba/b[height<=1080][vcodec^=avc1]/bv*[height<=1080]+ba/b[height<=1080]/best".to_string(),
+        "best" => "bv*+ba/b".to_string(),
+        "720" => FORMATO_YTDLP.to_string(),
+        _ => FORMATO_YTDLP.to_string(),
+    }
+}
+
 const ESPERA_SOCKET: Duration = Duration::from_secs(5);
 const INTERVALO_ESPERA: Duration = Duration::from_millis(100);
 const TEMPO_LIMITE_IPC: Duration = Duration::from_secs(10);
@@ -128,31 +159,11 @@ pub fn garantir_mpv() -> Result<(), Erro> {
 
 /// Garante o mpv para reprodução embutida em uma janela X11 (wid).
 ///
-/// Se já existir um mpv rodando, ele é reiniciado para usar o `wid` informado,
-/// porque um mpv já aberto não pode ser "reembutido".
+/// Se já existir um mpv rodando com outra janela/qualidade, ele é reiniciado
+/// para usar a configuração atual (um mpv já aberto não pode ser
+/// "reembutido" nem trocar o formato sem reiniciar).
 pub fn garantir_mpv_embutido(wid: u64) -> Result<(), Erro> {
-    let desejado = Some(wid);
-    if mpv_ativo() && wid_salvo() == desejado {
-        return Ok(());
-    }
-
-    if mpv_ativo() {
-        let _ = sair();
-        // Dá um tempo para o processo fechar e liberar o socket.
-        let limite = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < limite {
-            if !mpv_ativo() {
-                break;
-            }
-            thread::sleep(Duration::from_millis(50));
-        }
-    }
-
-    // Ao trocar de janela/wid, um mpv antigo pode sobreviver como órfão e
-    // disputar o socket. Encerra qualquer instância que use o nosso socket.
-    encerrar_mpv_orfaos();
-
-    garantir_mpv_com_wid(desejado)
+    garantir_mpv_com_wid(Some(wid))
 }
 
 /// Encerra processo mpv órfão do RustTube (preferindo o PID salvo).
@@ -191,6 +202,7 @@ fn encerrar_mpv_orfaos() {
     let _ = fs::remove_file(caminho_socket());
     let _ = fs::remove_file(caminho_wid());
     let _ = fs::remove_file(caminho_pid());
+    let _ = fs::remove_file(caminho_qualidade());
 }
 
 fn processo_e_mpv_do_rusttube(pid: u32) -> bool {
@@ -209,6 +221,23 @@ fn caminho_wid() -> PathBuf {
 
 fn caminho_pid() -> PathBuf {
     caminho_socket().with_extension("pid")
+}
+
+fn caminho_qualidade() -> PathBuf {
+    caminho_socket().with_extension("qualidade")
+}
+
+fn qualidade_salva() -> Option<String> {
+    fs::read_to_string(caminho_qualidade())
+        .ok()
+        .map(|texto| texto.trim().to_string())
+        .filter(|texto| !texto.is_empty())
+}
+
+fn salvar_qualidade(qualidade: &str) {
+    let caminho = caminho_qualidade();
+    let _ = preparar_diretorio(&caminho);
+    let _ = fs::write(caminho, qualidade);
 }
 
 fn wid_salvo() -> Option<u64> {
@@ -244,17 +273,34 @@ fn pid_salvo() -> Option<u32> {
 
 fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
     let socket = caminho_socket();
+    let qualidade = qualidade_atual();
 
     if UnixStream::connect(&socket).is_ok() {
-        // Já existe um mpv. Se o chamador pediu wid específico, o caller já tratou.
-        // Para o modo normal, reutiliza.
-        if wid.is_none() {
+        let qualidade_ok = qualidade_salva().unwrap_or_else(|| "auto".to_string()) == qualidade;
+        let wid_ok = wid_salvo() == wid;
+        if qualidade_ok && wid_ok {
             return Ok(());
+        }
+
+        // O mpv em execução usa outra janela/qualidade. Como essas opções só
+        // valem na inicialização, encerra e recria com a configuração atual.
+        let _ = sair();
+        let limite = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < limite {
+            if !mpv_ativo() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        encerrar_mpv_orfaos();
+    } else {
+        // Socket órfão de uma instância que morreu: limpa antes de recriar.
+        let _ = fs::remove_file(&socket);
+        if pid_salvo().is_some() {
+            encerrar_mpv_orfaos();
         }
     }
 
-    // Socket órfão de uma instância que morreu: remove antes de recriar.
-    let _ = fs::remove_file(&socket);
     preparar_diretorio(&socket)?;
 
     let log = caminho_log();
@@ -290,7 +336,7 @@ fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
         .arg(format!("--input-ipc-server={}", socket.display()))
         .arg("--hwdec=vaapi")
         .arg("--vo=gpu")
-        .arg(format!("--ytdl-format={FORMATO_YTDLP}"));
+        .arg(format!("--ytdl-format={}", formato_ytdlp(&qualidade)));
 
     if let Some(opcoes) = crate::configuracao::ytdlp_raw_options() {
         comando_mpv.arg(format!("--ytdl-raw-options={opcoes}"));
@@ -341,6 +387,7 @@ fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
     while Instant::now() < limite {
         if UnixStream::connect(&socket).is_ok() {
             salvar_wid(wid);
+            salvar_qualidade(&qualidade);
             return Ok(());
         }
         std::thread::sleep(INTERVALO_ESPERA);
@@ -450,6 +497,7 @@ pub fn sair() -> Result<(), Erro> {
     let _ = fs::remove_file(caminho_socket());
     let _ = fs::remove_file(caminho_wid());
     let _ = fs::remove_file(caminho_pid());
+    let _ = fs::remove_file(caminho_qualidade());
     Ok(())
 }
 
@@ -977,5 +1025,16 @@ mod testes {
         let mensagem = json!({ "event": "algum-evento-novo", "data": 1 });
 
         assert_eq!(interpretar_mensagem(&mensagem, &mut estado), None);
+    }
+
+    #[test]
+    fn normaliza_e_converte_qualidade() {
+        assert_eq!(normalizar_qualidade("720"), "720");
+        assert_eq!(normalizar_qualidade("best"), "best");
+        assert_eq!(normalizar_qualidade("qualquer"), "auto");
+        assert!(formato_ytdlp("360").contains("height<=360"));
+        assert!(formato_ytdlp("1080").contains("height<=1080"));
+        assert_eq!(formato_ytdlp("best"), "bv*+ba/b");
+        assert_eq!(formato_ytdlp("auto"), FORMATO_YTDLP);
     }
 }

@@ -9,7 +9,19 @@ pub fn executar() -> Result<(), Erro> {
     println!("RustTube {}", env!("CARGO_PKG_VERSION"));
     println!();
 
-    imprimir_dependencia("yt-dlp", ytdlp::versao());
+    let versao_ytdlp = ytdlp::versao();
+    match &versao_ytdlp {
+        Ok(versao) => {
+            println!("yt-dlp: {versao}");
+            if let Some(aviso) = ytdlp::avaliar_versao(versao) {
+                println!("aviso: {aviso}");
+            }
+        }
+        Err(erro @ Erro::ProgramaNaoEncontrado { .. }) => {
+            println!("yt-dlp: não encontrado ({erro})");
+        }
+        Err(erro) => println!("yt-dlp: erro ({erro})"),
+    }
     imprimir_dependencia("mpv", player::versao());
     imprimir_dependencia("curl", versao_curl());
     imprimir_dependencia(
@@ -85,6 +97,7 @@ fn imprimir_ambiente() {
     if ytdlp_opts == "não configuradas" {
         println!("dica: se o YouTube pedir anti-bot, configure ytdlp_raw_options (ex.: cookies-from-browser=firefox)");
     }
+    println!("qualidade de vídeo: {}", player::qualidade_atual());
 
     let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "desconhecida".to_string());
     println!("sessão gráfica: {sessao}");

@@ -68,6 +68,18 @@ fn compacto(valor: u64, divisor: u64) -> String {
     }
 }
 
+/// Formata a contagem de inscritos de um canal (`1,2 mi de inscritos`).
+pub fn inscritos(total: Option<u64>) -> String {
+    match total {
+        None => "inscritos desconhecidos".to_string(),
+        Some(0) => "sem inscritos".to_string(),
+        Some(1) => "1 inscrito".to_string(),
+        Some(valor) if valor < 1_000 => format!("{valor} inscritos"),
+        Some(valor) if valor < 999_500 => format!("{} mil inscritos", compacto(valor, 1_000)),
+        Some(valor) => format!("{} mi de inscritos", compacto(valor, 1_000_000)),
+    }
+}
+
 /// Converte uma data RFC 3339 do YouTube em texto relativo (`há 5 h`).
 pub fn tempo_relativo(data: &str) -> Option<String> {
     let agora = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;

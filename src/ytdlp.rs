@@ -9,11 +9,148 @@ use crate::{comando, erro::Erro};
 /// Quantidade padrão de resultados devolvidos por busca.
 pub const LIMITE_PADRAO: usize = 10;
 
+/// Versão date-based mínima recomendada do yt-dlp.
+///
+/// O YouTube muda com frequência; versões antigas costumam falhar na
+/// extração. O diagnóstico apenas avisa, não bloqueia a reprodução.
+pub const VERSAO_MINIMA_RECOMENDADA: &str = "2025.06.01";
+
 /// Devolve a versão do yt-dlp instalado.
 pub fn versao() -> Result<String, Erro> {
     Ok(comando::capturar("yt-dlp", &["--version"])?
         .trim()
         .to_string())
+}
+
+/// Classifica uma mensagem de erro do yt-dlp/mpv e devolve uma dica curta.
+///
+/// A ideia é transformar erros técnicos (403, anti-bot, extração) em uma
+/// orientação acionável, mantendo o erro original visível na interface.
+pub fn dica_para_texto(texto: &str) -> Option<&'static str> {
+    let minusculo = texto.to_lowercase();
+    let contem = |padroes: &[&str]| padroes.iter().any(|padrao| minusculo.contains(padrao));
+
+    if contem(&[
+        "programa não encontrado: yt-dlp",
+        "programa nao encontrado: yt-dlp",
+    ]) {
+        return Some("Dica: instale o yt-dlp para a busca e a reprodução funcionarem.");
+    }
+
+    if contem(&[
+        "programa não encontrado: mpv",
+        "programa nao encontrado: mpv",
+    ]) {
+        return Some("Dica: instale o mpv para reproduzir os vídeos.");
+    }
+
+    if contem(&[
+        "programa não encontrado: gpg",
+        "programa nao encontrado: gpg",
+    ]) {
+        return Some("Dica: instale o gnupg para verificar a assinatura das atualizações.");
+    }
+
+    if contem(&[
+        "sign in to confirm",
+        "not a bot",
+        "confirm you're not a bot",
+        "confirm you’re not a bot",
+        "cookies",
+    ]) {
+        return Some(
+            "Dica: o YouTube pediu verificação anti-bot; atualize o yt-dlp e configure cookies em ytdlp_raw_options (ex.: cookies-from-browser=firefox).",
+        );
+    }
+
+    if contem(&["http error 403", "403: forbidden", "403 forbidden"]) {
+        return Some(
+            "Dica: o YouTube negou o stream (403); tente abrir de novo, atualize o yt-dlp ou configure cookies.",
+        );
+    }
+
+    if contem(&["http error 429", "too many requests", "rate limit"]) {
+        return Some(
+            "Dica: muitas requisições ao YouTube; aguarde alguns minutos ou configure cookies.",
+        );
+    }
+
+    if contem(&[
+        "private video",
+        "video unavailable",
+        "this video is not available",
+        "removed by the uploader",
+        "does not exist",
+        "conteúdo indisponível",
+    ]) {
+        return Some("Dica: o vídeo parece privado, removido ou bloqueado na sua região.");
+    }
+
+    if contem(&[
+        "unable to extract",
+        "no video formats",
+        "requested format is not available",
+        "unsupported url",
+        "failed to extract",
+    ]) {
+        return Some("Dica: falha de extração; atualize o yt-dlp e tente novamente.");
+    }
+
+    if contem(&[
+        "timed out",
+        "timeout",
+        "temporary failure",
+        "name or service not known",
+        "getaddrinfo",
+        "connection refused",
+        "network is unreachable",
+        "ssl",
+    ]) {
+        return Some("Dica: verifique a conexão com a internet e tente novamente.");
+    }
+
+    None
+}
+
+/// Aplica `dica_para_texto` à mensagem de um erro do aplicativo.
+pub fn dica_para_erro(erro: &Erro) -> Option<&'static str> {
+    dica_para_texto(&erro.to_string())
+}
+
+/// Avisa quando a versão do yt-dlp parece antiga para o YouTube atual.
+pub fn avaliar_versao(versao: &str) -> Option<String> {
+    fn partes(texto: &str) -> Option<Vec<u32>> {
+        let texto = texto.trim();
+        if texto.is_empty() {
+            return None;
+        }
+        texto
+            .split('.')
+            .map(|parte| parte.parse::<u32>().ok())
+            .collect()
+    }
+
+    let atual = partes(versao)?;
+    let minima = partes(VERSAO_MINIMA_RECOMENDADA)?;
+
+    let mut desatualizada = false;
+    for indice in 0..atual.len().max(minima.len()) {
+        let valor_atual = *atual.get(indice).unwrap_or(&0);
+        let valor_minimo = *minima.get(indice).unwrap_or(&0);
+        if valor_atual < valor_minimo {
+            desatualizada = true;
+            break;
+        }
+        if valor_atual > valor_minimo {
+            break;
+        }
+    }
+
+    desatualizada.then(|| {
+        format!(
+            "versão {versao} pode estar desatualizada (recomendado ≥ {VERSAO_MINIMA_RECOMENDADA})"
+        )
+    })
 }
 
 /// Busca vídeos no YouTube usando `ytsearch` do yt-dlp.
@@ -210,5 +347,24 @@ mod testes {
         let videos = interpretar_busca(r#"{"_type":"playlist","entries":[]}"#)
             .expect("playlist vazia é válida");
         assert!(videos.is_empty());
+    }
+
+    #[test]
+    fn reconhece_dicas_de_erro() {
+        assert!(dica_para_texto("ERROR: Sign in to confirm you're not a bot").is_some());
+        assert!(dica_para_texto("HTTP Error 403: Forbidden").is_some());
+        assert!(dica_para_texto("video unavailable").is_some());
+        assert!(dica_para_texto("Unable to extract player response").is_some());
+        assert!(dica_para_texto("temporary failure in name resolution").is_some());
+        assert!(dica_para_texto("programa não encontrado: yt-dlp").is_some());
+        assert!(dica_para_texto("erro qualquer sem classificação").is_none());
+    }
+
+    #[test]
+    fn avalia_versao_do_yt_dlp() {
+        assert!(avaliar_versao(VERSAO_MINIMA_RECOMENDADA).is_none());
+        assert!(avaliar_versao("2026.12.01").is_none());
+        assert!(avaliar_versao("2024.01.01").is_some());
+        assert!(avaliar_versao("nightly").is_none());
     }
 }

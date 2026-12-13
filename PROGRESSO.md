@@ -4,10 +4,10 @@
 > trazer **data, hora e fuso**. Antes de encerrar uma sessão, atualize este
 > arquivo e faça commit.
 >
-> **Última atualização:** 2026-12-12 20:19 -04
+> **Última atualização:** 2026-12-13 00:55 -04
 > **Branch:** `main`
 > **Remoto:** `git@github.com:usergabrielXXX/RustTube.git`
-> **Último commit:** `a05377b` (SPDX MIT nos fontes + docs)
+> **Último commit:** `a15e316` (remove referências a Wayland)
 
 ## Estado em uma olhada
 
@@ -566,25 +566,43 @@ cargo run -- diagnostico
   pré-release.
 - `fmt`, `clippy -D warnings`, `cargo test` e `cargo build --release` OK.
 
+### 2026-12-13 00:40 -04 — qualidade, erros e validação
+
+- Qualidade selecionável no menu (`auto`, 720p, 480p, 360p, 1080p, melhor);
+  preferência salva em `preferencias.json` e `mpv` recriado quando muda.
+- Erros de yt-dlp/mpv classificados com dicas acionáveis na UI; `diagnostico`
+  mostra qualidade atual e avisa se o `yt-dlp` está abaixo da versão recomendada.
+- `ytdlp_raw_options` com validação mais estrita; JSONs do usuário salvos com
+  permissão `600`; `preferencias.json` ganhou campo `versao`.
+- Cabeçalho de canal mostra nome e inscritos.
+- `fmt`, `clippy -D warnings`, `cargo test` (38 testes) e smoke test X11 OK.
+- Testado via CLI: `ytdl-format` com 360p/480p no cmdline do mpv e recriação
+do processo ao trocar a qualidade; config inválida e diagnóstico sem
+dependências (`PATH` vazio) também validados.
+
 ## O que falta fazer
 
 - [x] **Atualizador:** SHA-256 obrigatório, confirmação `--sim`, assinatura GPG verificada com chave pública embutida (`docs/rusttube-signing-public.asc`) e obrigatória por padrão (`RUSTTUBE_REQUIRE_SIGNATURE=0` desativa).
-- [ ] **mpv/IPC:** revisar ciclo de vida completo (socket exclusivo por
-  instância, timeout/recuperação, evitar conflitos entre múltiplas instâncias).
-- [ ] **yt-dlp:** diferenciar melhor erros (rede, vídeo indisponível, extração,
-  bot-check, versão antiga) na UI; definir versão mínima recomendada.
-- [ ] **Config/segurança:** validar formato de `ytdlp_raw_options`; documentar
-  opções suportadas; considerar permissões ao salvar config/cookies.
-- [ ] **Persistência:** migração/versionamento de JSON; avaliar SQLite quando
-  biblioteca/histórico crescer.
-- [ ] **Atualização:** comparação SemVer completa (se adotar semver crate),
-  changelog/confirmação antes de instalar, evitar reinstalar mesma versão.
-- [ ] **UX/funcionalidades:** fila/histórico/inscrições mais completos na UI,
-  página de canal, paginação/filtros avançados, legendas, qualidade selecionável.
+- [x] **mpv/IPC:** socket único por usuário por design (permite comandos CLI);
+  timeouts de IPC, reconexão do observador e recriação do `mpv` quando muda
+  `wid`/qualidade; órfãos controlados por PID validado.
+- [x] **yt-dlp:** erros classificados (anti-bot, 403, indisponível, rede,
+  extração) com dica na UI; diagnóstico avisa versão anterior à recomendada.
+- [x] **Config/segurança:** `ytdlp_raw_options` validado (pares `chave=valor`,
+  vírgulas escapadas, sem caracteres de controle); JSONs salvos com `600`.
+- [x] **Persistência:** gravação atômica + `versao` em `preferencias.json`;
+  SQLite fica adiado até a biblioteca crescer.
+- [x] **Atualização:** não reinstala a mesma versão; exige `--sim`; comparação
+  numérica com pré-release; SHA-256 + GPG por padrão.
+- [x] **UX (parcial):** qualidade selecionável no menu (aplica no próximo
+  vídeo), cabeçalho de canal com nome/inscritos.
+- [ ] **UX (restante):** legendas/faixa de áudio, página de canal dedicada,
+  fila/histórico/inscrições mais completos.
 - [x] **Qualidade (base):** CI no GitHub Actions (`fmt`, `clippy -D warnings`, `test`, `build --release`).
-- [ ] **Qualidade (manual):** testes manuais X11, casos de erro (sem API, sem yt-dlp/mpv, config inválida).
-- [ ] **Docs:** consolidar README/PROCESSO/PROGRESSO (estado real das
-  funcionalidades e limitações).
+- [x] **Qualidade (manual):** smoke test X11, diagnóstico sem dependências,
+  config inválida e erros de rede classificados.
+- [x] **Docs:** README/PROCESSO/PROGRESSO atualizados com qualidade, erros,
+  validação de opções e decisões de persistência.
 
 ### 2026-12-12 20:19 -04 — licença nos fontes
 

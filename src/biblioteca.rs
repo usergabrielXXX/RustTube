@@ -152,7 +152,12 @@ pub struct Preferencias {
     pub regiao: Option<String>,
     pub idioma: Option<String>,
     pub autoplay: Option<bool>,
+    /// Qualidade preferida (`auto`, `720`, `480`, `360`, `best`).
+    pub qualidade: Option<String>,
 }
+
+/// Versão do formato de `preferencias.json` (migrações incrementais).
+pub const VERSAO_PREFERENCIAS: u64 = 1;
 
 pub fn carregar_preferencias() -> Preferencias {
     let caminho = arquivo("preferencias.json");
@@ -166,12 +171,17 @@ pub fn carregar_preferencias() -> Preferencias {
         regiao: v.get("regiao").and_then(Value::as_str).map(str::to_string),
         idioma: v.get("idioma").and_then(Value::as_str).map(str::to_string),
         autoplay: v.get("autoplay").and_then(Value::as_bool),
+        qualidade: v
+            .get("qualidade")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     }
 }
 
 pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
     let caminho = arquivo("preferencias.json");
     let mut obj = serde_json::Map::new();
+    obj.insert("versao".to_string(), json!(VERSAO_PREFERENCIAS));
     if let Some(v) = prefs.volume {
         obj.insert("volume".to_string(), json!(v));
     }
@@ -186,6 +196,9 @@ pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
     }
     if let Some(v) = prefs.autoplay {
         obj.insert("autoplay".to_string(), json!(v));
+    }
+    if let Some(v) = &prefs.qualidade {
+        obj.insert("qualidade".to_string(), json!(v));
     }
     let corpo =
         serde_json::to_string_pretty(&Value::Object(obj)).map_err(|e| Erro::RespostaInvalida {
@@ -221,7 +234,17 @@ fn gravar_atomico(caminho: &PathBuf, corpo: &str, contexto: &str) -> Result<(), 
     fs::rename(&tmp, caminho).map_err(|fonte| Erro::Ambiente {
         descricao: format!("salvar {contexto} ({})", caminho.display()),
         fonte,
-    })
+    })?;
+
+    // Histórico/inscrições/preferências são dados do usuário: mantém leitura
+    // restrita ao dono, como a configuração.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(caminho, fs::Permissions::from_mode(0o600));
+    }
+
+    Ok(())
 }
 
 fn item_para_video(v: Value) -> Option<VideoResumo> {
