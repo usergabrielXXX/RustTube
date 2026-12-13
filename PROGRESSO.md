@@ -4,10 +4,10 @@
 > trazer **data, hora e fuso**. Antes de encerrar uma sessão, atualize este
 > arquivo e faça commit.
 >
-> **Última atualização:** 2026-12-13 04:10 -04
+> **Última atualização:** 2026-12-13 04:30 -04
 > **Branch:** `main`
 > **Remoto:** `git@github.com:usergabrielXXX/RustTube.git`
-> **Último commit:** `5da1731` (opções do player na engrenagem)
+> **Último commit:** `e1a7ec3` (sugestões de pesquisa no campo de busca)
 
 ## Estado em uma olhada
 
@@ -20,6 +20,8 @@
   externa do mpv. Download só por comando explícito, em fase futura.
 - **Busca/metadados:** **YouTube Data API v3** como fonte principal, com
   fallback automático para o `yt-dlp`. A chave fica fora do repositório.
+- **Autocomplete da busca:** dropdown com sugestões do YouTube e buscas
+  recentes locais (`buscas.json`); navegação por teclado e remoção de recentes.
 - **SponsorBlock:** integração via API do SponsorBlock (sem script do mpv);
   por padrão pula `sponsor`, `selfpromo` e `interaction` no fluxo da GUI.
 - **Parte 1 concluída:** renomeação, documentação, esqueleto Rust e diagnóstico.
@@ -591,6 +593,23 @@ dependências (`PATH` vazio) também validados.
 - Validado: `--speed=1.5` e `--loop-file=inf` no cmdline do mpv; `fmt`, `clippy
   -D warnings`, `cargo test` (38) e smoke X11 OK.
 
+### 2026-12-13 04:30 -04 — sugestões de pesquisa
+
+- Novo módulo `sugestoes.rs`: autocomplete pelo endpoint público
+  `suggestqueries.google.com` (não é API oficial), com limite de 10 itens,
+  deduplicação e falha silenciosa.
+- Dropdown ancorado à caixa de busca com ícone de histórico para recentes e
+  lupa para sugestões remotas; **×** remove uma busca recente.
+- Buscas reais são salvas em `~/.config/rusttube/buscas.json` (máx. 10, sem
+  diferenciar maiúsculas, gravação atômica e permissão `600`).
+- Teclado: **↑/↓** navega, **Enter** aceita, **Esc** fecha; clique fora também
+  fecha. Debounce de 200 ms e geração para descartar respostas antigas.
+- `autohide` do popover fica desligado (para não capturar o teclado); o
+  fechamento é manual por clique fora, perda de foco, Esc ou aceite.
+- Validado com XTEST/x11grab: recém-digitado, sugestões remotas, histórico,
+  aceite por teclado e mouse, remoção do histórico e fechamento ao clicar fora.
+  `fmt`, `clippy -D warnings` e 42 testes OK.
+
 ## O que falta fazer
 
 - [x] **Atualizador:** SHA-256 obrigatório, confirmação `--sim`, assinatura GPG verificada com chave pública embutida (`docs/rusttube-signing-public.asc`) e obrigatória por padrão (`RUSTTUBE_REQUIRE_SIGNATURE=0` desativa).
@@ -608,6 +627,8 @@ dependências (`PATH` vazio) também validados.
 - [x] **UX (parcial):** engrenagem do player com qualidade, velocidade,
   repetição, SponsorBlock, canal, fila, log e parar; cabeçalho de canal com
   nome/inscritos.
+- [x] **Busca:** autocomplete com sugestões do YouTube, histórico local de
+  buscas recentes, navegação por teclado e remoção individual.
 - [ ] **UX (restante):** legendas/faixa de áudio, página de canal dedicada,
   fila/histórico/inscrições mais completos, mini-player.
 - [x] **Qualidade (base):** CI no GitHub Actions (`fmt`, `clippy -D warnings`, `test`, `build --release`).

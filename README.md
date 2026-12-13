@@ -29,6 +29,9 @@ janela em X11. Sem WebEngine, sem Electron e sem login Google.
   do SponsorBlock (pode ser desligado).
 - **Biblioteca local:** histórico e inscrições por RSS (sem login), salvos em
   `~/.config/rusttube/`.
+- **Sugestões de busca:** dropdown com histórico local (ícone de relógio e
+  botão de remover) e sugestões do YouTube; navegação por teclado e debounce de
+  200 ms.
 - **Opções do player (engrenagem):** qualidade (automática/720p/480p/360p/
   1080p/melhor), velocidade (0,5x–2x), repetir vídeo, SponsorBlock, abrir canal,
   próximo da fila, log do mpv e parar a reprodução.
@@ -162,6 +165,9 @@ Isso gera `.deb`, `.deb.sha256` e `.deb.asc` (quando a chave estiver disponível
 - A janela abre maximizada, com tema escuro.
 - A tela inicial mostra as **tendências do Brasil**.
 - A busca no topo aceita termos; filtros de busca ficam logo abaixo.
+- O campo de busca sugere termos do YouTube e buscas recentes; use **↑/↓**
+  para navegar, **Enter** para aceitar e **Esc** para fechar. O **×** remove
+  uma busca recente.
 - Colar URL de vídeo (`watch`/`youtu.be`/`shorts`) ou playlist (`list=`) na busca abre o conteúdo.
 - Clicar em um cartão abre o vídeo no modo **assistindo**: player à esquerda,
   lista “A seguir”/resultados à direita.
@@ -220,6 +226,7 @@ src/
   interface.rs     janela Relm4/GTK4, player e interações
   player.rs        mpv, socket IPC, controles e observador
   sponsorblock.rs  consulta de segmentos SponsorBlock
+  sugestoes.rs     autocomplete público do YouTube
   video.rs         tipo comum `VideoResumo`
   youtube.rs       cliente da YouTube Data API v3
   ytdlp.rs         busca/download via yt-dlp

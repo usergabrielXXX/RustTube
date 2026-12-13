@@ -26,6 +26,8 @@ A janela abre maximizada, com decoração normal e tema escuro.
 - Fallback para janela externa do mpv quando o embed X11 não está disponível.
 - Tela cheia da janela (F11/botão); `Esc` sai da tela cheia.
 - Histórico, inscrições RSS, preferências locais.
+- Sugestões de busca no topo: histórico local (com remoção) e autocomplete do
+  YouTube; ↑/↓ navega, Enter aceita, Esc fecha e clique fora fecha.
 - Opções do player na engrenagem: qualidade (automática/720p/480p/360p/1080p/melhor),
   velocidade (0,5x–2x), repetir vídeo, SponsorBlock, abrir canal, próximo da fila,
   log do mpv e parar.

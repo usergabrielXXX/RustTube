@@ -37,6 +37,7 @@ ou JavaScript do site rodando permanentemente.
 | Controle do player | IPC JSON em socket Unix (`--input-ipc-server`); socket único por usuário para permitir comandos CLI (`pausar`, `tocar`) na mesma instância `mpv` |
 | Opções do player | Engrenagem na barra: qualidade (`auto`/720/480/360/1080/best), velocidade (0,5x–2x), repetir, SponsorBlock, canal, fila, log e parar |
 | Persistência | JSON com gravação atômica (`.tmp` + rename) e permissão `600`; `preferencias.json` tem campo `versao` |
+| Sugestões de busca | Endpoint público `suggestqueries.google.com` (não é API oficial); falha é silenciosa e cai para `buscas.json` (máx. 10) |
 | Erros | Busca/reprodução classificam anti-bot, 403, vídeo indisponível, rede e extração, mostrando dica acionável |
 | Vídeo embutido | X11 `--wid` ativo; `--x11-bypass-compositor=no` evita o "buraco" do compositor; child oculto quando ocioso e fundo preto opaco (`0xFF000000` no visual RGBA). Sem embed X11 disponível, cai para janela externa do mpv. |
 | Configuração | XDG (`~/.config/rusttube`, `~/.cache/rusttube`); `ytdlp_raw_options` opcional (cookies/anti-bot), validado. |
