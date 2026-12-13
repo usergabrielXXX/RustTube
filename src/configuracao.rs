@@ -70,15 +70,13 @@ fn normalizar_chave(chave: &str) -> Option<String> {
 /// Exemplo no config.json:
 /// { "ytdlp_raw_options": "cookies-from-browser=firefox" }
 pub fn exigir_assinatura_atualizacao() -> bool {
-    std::env::var("RUSTTUBE_REQUIRE_SIGNATURE")
-        .ok()
-        .map(|v| {
-            matches!(
-                v.trim().to_lowercase().as_str(),
-                "1" | "true" | "yes" | "sim"
-            )
-        })
-        .unwrap_or(false)
+    match std::env::var("RUSTTUBE_REQUIRE_SIGNATURE") {
+        Ok(v) => !matches!(
+            v.trim().to_lowercase().as_str(),
+            "0" | "false" | "no" | "nao" | "não"
+        ),
+        Err(_) => true,
+    }
 }
 
 pub fn ytdlp_raw_options() -> Option<String> {

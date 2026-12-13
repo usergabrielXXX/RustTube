@@ -146,7 +146,7 @@ export RUSTTUBE_GPG_KEY=93AAD0AEED2EC40FEA3ACBE0011C767A8FAC5E71
 ./scripts/empacotar.sh
 ```
 
-Isso gera `.deb`, `.deb.sha256` e `.deb.asc` (quando a chave estiver disponível).
+Isso gera `.deb`, `.deb.sha256` e `.deb.asc` (quando a chave estiver disponível). O app verifica SHA-256 e assinatura GPG (chave pública embutida) por padrão; para desativar exigência de assinatura: `RUSTTUBE_REQUIRE_SIGNATURE=0`.
 
 ## Como usar a interface
 

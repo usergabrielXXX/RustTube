@@ -569,8 +569,7 @@ cargo run -- diagnostico
 
 ## O que falta fazer
 
-- [x] **Atualizador (base):** SHA-256 obrigatório, confirmação `--sim`, `.asc`/GPG verificado quando presente, política `RUSTTUBE_REQUIRE_SIGNATURE=1` disponível.
-- [ ] **Atualizador (política):** tornar assinatura obrigatória por padrão quando a chave pública estiver embutida/distribuída no fluxo do app.
+- [x] **Atualizador:** SHA-256 obrigatório, confirmação `--sim`, assinatura GPG verificada com chave pública embutida (`docs/rusttube-signing-public.asc`) e obrigatória por padrão (`RUSTTUBE_REQUIRE_SIGNATURE=0` desativa).
 - [ ] **Wayland:** embed nativo não existe; hoje cai para janela externa do
   mpv com aviso. Avaliar integração compatível com GTK4/Wayland ou manter
   fallback bem documentado.

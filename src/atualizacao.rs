@@ -79,6 +79,8 @@ pub fn verificar() -> Result<Option<Atualizacao>, Erro> {
     }))
 }
 
+const CHAVE_PUBLICA_GPG: &str = include_str!("../docs/rusttube-signing-public.asc");
+
 pub fn instalar_deb_verificado_com_assinatura(
     url: &str,
     url_sha256: Option<&str>,
@@ -202,8 +204,25 @@ fn verificar_assinatura_gpg(
         };
     }
 
-    let status = std::process::Command::new("gpg")
-        .args(["--verify", assinatura, arquivo])
+    let base = std::env::temp_dir().join(format!("rusttube-gpg-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&base);
+    let chave = base.join("pubkey.asc");
+    std::fs::write(&chave, CHAVE_PUBLICA_GPG).map_err(|fonte| Erro::Ambiente {
+        descricao: "salvar chave pública GPG".to_string(),
+        fonte,
+    })?;
+
+    let importado = std::process::Command::new("gpg")
+        .args([
+            "--batch",
+            "--no-default-keyring",
+            "--keyring",
+            "rusttube-updater.kbx",
+            "--homedir",
+            &base.to_string_lossy(),
+            "--import",
+            &chave.to_string_lossy(),
+        ])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -212,7 +231,39 @@ fn verificar_assinatura_gpg(
             fonte,
         })?;
 
-    if status.success() {
+    if !importado.success() {
+        let _ = std::fs::remove_dir_all(&base);
+        return Err(Erro::RespostaInvalida {
+            programa: "atualização".to_string(),
+            motivo: "não foi possível importar a chave pública de assinatura".to_string(),
+        });
+    }
+
+    let verificado = std::process::Command::new("gpg")
+        .args([
+            "--batch",
+            "--no-default-keyring",
+            "--keyring",
+            "rusttube-updater.kbx",
+            "--homedir",
+            &base.to_string_lossy(),
+            "--trust-model",
+            "always",
+            "--verify",
+            assinatura,
+            arquivo,
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|fonte| Erro::FalhaAoExecutar {
+            programa: "gpg".to_string(),
+            fonte,
+        })?;
+
+    let _ = std::fs::remove_dir_all(&base);
+
+    if verificado.success() {
         Ok(())
     } else {
         Err(Erro::RespostaInvalida {
