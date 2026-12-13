@@ -348,7 +348,12 @@ fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
         .arg("--demuxer-readahead-secs=30")
         .arg("--keep-open=no")
         // Os controles ficam na barra do RustTube; sem OSC duplicado no mpv.
-        .arg("--osc=no");
+        .arg("--osc=no")
+        .arg(format!("--speed={}", velocidade_atual()));
+
+    if repetir_atual() {
+        comando_mpv.arg("--loop-file=inf");
+    }
 
     if let Some(wid) = wid {
         comando_mpv
@@ -444,6 +449,42 @@ pub fn alternar_pausa() -> Result<bool, Erro> {
 pub fn definir_volume(volume: u32) -> Result<(), Erro> {
     let mut conexao = Conexao::conectar()?;
     conexao.comando(&[json!("set_property"), json!("volume"), json!(volume)])?;
+    Ok(())
+}
+
+/// Velocidade de reprodução configurada (0,25x a 3x).
+pub fn velocidade_atual() -> f64 {
+    crate::biblioteca::carregar_preferencias()
+        .velocidade
+        .unwrap_or(1.0)
+        .clamp(0.25, 3.0)
+}
+
+/// Indica se o vídeo atual deve repetir ao terminar.
+pub fn repetir_atual() -> bool {
+    crate::biblioteca::carregar_preferencias()
+        .repetir
+        .unwrap_or(false)
+}
+
+/// Ajusta a velocidade de reprodução em tempo real.
+pub fn definir_velocidade(velocidade: f64) -> Result<(), Erro> {
+    if !velocidade.is_finite() || !(0.25..=3.0).contains(&velocidade) {
+        return Err(Erro::ArgumentoInvalido(format!(
+            "velocidade fora da faixa: {velocidade} (use 0,25x a 3x)"
+        )));
+    }
+
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("set_property"), json!("speed"), json!(velocidade)])?;
+    Ok(())
+}
+
+/// Liga/desliga a repetição do vídeo atual.
+pub fn definir_repeticao(ativa: bool) -> Result<(), Erro> {
+    let valor = if ativa { json!("inf") } else { json!("no") };
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("set_property"), json!("loop-file"), valor])?;
     Ok(())
 }
 

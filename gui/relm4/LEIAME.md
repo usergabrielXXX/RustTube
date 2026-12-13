@@ -26,8 +26,10 @@ A janela abre maximizada, com decoração normal e tema escuro.
 - Fallback para janela externa do mpv quando o embed X11 não está disponível.
 - Tela cheia da janela (F11/botão); `Esc` sai da tela cheia.
 - Histórico, inscrições RSS, preferências locais.
-- Qualidade selecionável no menu (automática/720p/480p/360p/1080p/melhor).
-- Menu com atualização, abrir configuração, abrir log do mpv, voltar à posição da lista e sair.
+- Opções do player na engrenagem: qualidade (automática/720p/480p/360p/1080p/melhor),
+  velocidade (0,5x–2x), repetir vídeo, SponsorBlock, abrir canal, próximo da fila,
+  log do mpv e parar.
+- Menu de perfil com atualização, abrir configuração, voltar à posição da lista e sair.
 - Erros de busca/reprodução com dica acionável (anti-bot, 403, rede, extração).
 
 ## Notas técnicas

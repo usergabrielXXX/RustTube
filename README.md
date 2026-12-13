@@ -29,8 +29,9 @@ janela em X11. Sem WebEngine, sem Electron e sem login Google.
   do SponsorBlock (pode ser desligado).
 - **Biblioteca local:** histórico e inscrições por RSS (sem login), salvos em
   `~/.config/rusttube/`.
-- **Qualidade selecionável:** menu alterna entre automática (H.264 ≤720p),
-  720p, 480p, 360p, 1080p e melhor disponível; aplica na próxima reprodução.
+- **Opções do player (engrenagem):** qualidade (automática/720p/480p/360p/
+  1080p/melhor), velocidade (0,5x–2x), repetir vídeo, SponsorBlock, abrir canal,
+  próximo da fila, log do mpv e parar a reprodução.
 - **Erros acionáveis:** falhas do yt-dlp/mpv mostram dica (anti-bot, 403,
   vídeo privado, rede, extração) e o log fica em `~/.cache/rusttube/mpv.log`.
 - **Download opcional:** só por comando explícito, em `~/Vídeos/RustTube/`.
@@ -167,8 +168,10 @@ Isso gera `.deb`, `.deb.sha256` e `.deb.asc` (quando a chave estiver disponível
 - Pesquisar enquanto assiste atualiza a coluna lateral sem parar o vídeo.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
 - O menu dá acesso a histórico, inscrições RSS, atualização, configuração e sair.
-- No menu, **Qualidade** cicla entre automática, 720p, 480p, 360p, 1080p e
-  melhor disponível; a troca vale para o próximo vídeo.
+- A **engrenagem** na barra do player abre as opções: qualidade, velocidade,
+  repetir vídeo, SponsorBlock, canal do vídeo, fila, log e parar.
+- A qualidade vale para o próximo vídeo; velocidade e repetição são aplicadas
+  na hora quando o mpv já está tocando.
 - Falhas de busca/reprodução mostram o erro original e uma dica de correção.
 
 ## Arquitetura

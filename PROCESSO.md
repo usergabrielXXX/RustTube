@@ -35,7 +35,7 @@ ou JavaScript do site rodando permanentemente.
 | Reprodução | `mpv` em processo separado, **online por streaming** |
 | Download | Só por comando explícito, em fase futura; nada é salvo por padrão |
 | Controle do player | IPC JSON em socket Unix (`--input-ipc-server`); socket único por usuário para permitir comandos CLI (`pausar`, `tocar`) na mesma instância `mpv` |
-| Qualidade | Preferência `qualidade` em `preferencias.json` (`auto`, `720`, `480`, `360`, `1080`, `best`); mudar a qualidade reinicia o `mpv` na próxima reprodução |
+| Opções do player | Engrenagem na barra: qualidade (`auto`/720/480/360/1080/best), velocidade (0,5x–2x), repetir, SponsorBlock, canal, fila, log e parar |
 | Persistência | JSON com gravação atômica (`.tmp` + rename) e permissão `600`; `preferencias.json` tem campo `versao` |
 | Erros | Busca/reprodução classificam anti-bot, 403, vídeo indisponível, rede e extração, mostrando dica acionável |
 | Vídeo embutido | X11 `--wid` ativo; `--x11-bypass-compositor=no` evita o "buraco" do compositor; child oculto quando ocioso e fundo preto opaco (`0xFF000000` no visual RGBA). Sem embed X11 disponível, cai para janela externa do mpv. |

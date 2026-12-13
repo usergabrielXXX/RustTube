@@ -4,7 +4,7 @@
 > trazer **data, hora e fuso**. Antes de encerrar uma sessão, atualize este
 > arquivo e faça commit.
 >
-> **Última atualização:** 2026-12-13 00:55 -04
+> **Última atualização:** 2026-12-13 04:10 -04
 > **Branch:** `main`
 > **Remoto:** `git@github.com:usergabrielXXX/RustTube.git`
 > **Último commit:** `2a1a783` (qualidade/erros/validação)
@@ -580,6 +580,17 @@ cargo run -- diagnostico
 do processo ao trocar a qualidade; config inválida e diagnóstico sem
 dependências (`PATH` vazio) também validados.
 
+### 2026-12-13 04:10 -04 — opções do player na engrenagem
+
+- Engrenagem da barra agora concentra opções de reprodução: qualidade,
+  velocidade (0,5x–2x), repetir vídeo, SponsorBlock, abrir canal do vídeo,
+  próximo da fila, abrir log do mpv e parar.
+- Qualidade, velocidade e repetição ficam em `preferencias.json`; velocidade e
+  repetição são aplicadas na hora via IPC, qualidade na próxima recriação do mpv.
+- Menu de perfil ficou só com tendências/histórico/inscrições/atualização/config.
+- Validado: `--speed=1.5` e `--loop-file=inf` no cmdline do mpv; `fmt`, `clippy
+  -D warnings`, `cargo test` (38) e smoke X11 OK.
+
 ## O que falta fazer
 
 - [x] **Atualizador:** SHA-256 obrigatório, confirmação `--sim`, assinatura GPG verificada com chave pública embutida (`docs/rusttube-signing-public.asc`) e obrigatória por padrão (`RUSTTUBE_REQUIRE_SIGNATURE=0` desativa).
@@ -594,10 +605,11 @@ dependências (`PATH` vazio) também validados.
   SQLite fica adiado até a biblioteca crescer.
 - [x] **Atualização:** não reinstala a mesma versão; exige `--sim`; comparação
   numérica com pré-release; SHA-256 + GPG por padrão.
-- [x] **UX (parcial):** qualidade selecionável no menu (aplica no próximo
-  vídeo), cabeçalho de canal com nome/inscritos.
+- [x] **UX (parcial):** engrenagem do player com qualidade, velocidade,
+  repetição, SponsorBlock, canal, fila, log e parar; cabeçalho de canal com
+  nome/inscritos.
 - [ ] **UX (restante):** legendas/faixa de áudio, página de canal dedicada,
-  fila/histórico/inscrições mais completos.
+  fila/histórico/inscrições mais completos, mini-player.
 - [x] **Qualidade (base):** CI no GitHub Actions (`fmt`, `clippy -D warnings`, `test`, `build --release`).
 - [x] **Qualidade (manual):** smoke test X11, diagnóstico sem dependências,
   config inválida e erros de rede classificados.

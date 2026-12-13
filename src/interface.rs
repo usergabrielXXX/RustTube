@@ -84,8 +84,10 @@ struct JanelaPrincipal {
     autoplay_ativo: bool,
     /// Qualidade preferida do vídeo (`auto`, `720`, `480`, `360`, `1080`, `best`).
     qualidade: String,
-    /// Botão do menu que mostra/cicla a qualidade.
-    botao_qualidade: gtk::Button,
+    /// Velocidade de reprodução (0,25x a 3x).
+    velocidade: f64,
+    /// Repetir o vídeo atual ao terminar.
+    repetir: bool,
 }
 
 struct Widgets {
@@ -100,7 +102,6 @@ struct Widgets {
     coluna_direita: gtk::Box,
     titulo_lateral: gtk::Label,
     lista_lateral: gtk::Box,
-    botao_qualidade: gtk::Button,
 }
 
 /// Barra de reprodução na base da janela.
@@ -171,7 +172,9 @@ enum Mensagem {
         geracao: u64,
         texto: String,
     },
-    AlternarQualidade,
+    DefinirQualidade(String),
+    DefinirVelocidade(f64),
+    AlternarRepeticao(bool),
     AbrirCanalAtual,
     VoltarLista,
     BuscarAtualizacao,
@@ -220,11 +223,10 @@ impl SimpleComponent for JanelaPrincipal {
                 .unwrap_or_else(|| "auto".to_string()),
         )
         .to_string();
+        let velocidade = prefs.velocidade.unwrap_or(1.0).clamp(0.25, 3.0);
+        let repetir = prefs.repetir.unwrap_or(false);
         barra.volume.set_value(volume_inicial);
         barra.autoplay.set_active(autoplay_ativo);
-        widgets
-            .botao_qualidade
-            .set_label(rotulo_qualidade(&qualidade));
 
         let model = JanelaPrincipal {
             cabecalho: "Em alta no Brasil".to_string(),
@@ -268,7 +270,8 @@ impl SimpleComponent for JanelaPrincipal {
             posicao_rolagem: 0.0,
             autoplay_ativo,
             qualidade,
-            botao_qualidade: widgets.botao_qualidade,
+            velocidade,
+            repetir,
         };
 
         // Mantém ícone e layout sincronizados com a tela cheia (inclusive F11).
@@ -681,16 +684,44 @@ impl SimpleComponent for JanelaPrincipal {
                     self.atualizar_titulo_lateral();
                 }
             }
-            Mensagem::AlternarQualidade => {
-                self.qualidade = proxima_qualidade(&self.qualidade).to_string();
-                self.botao_qualidade
-                    .set_label(rotulo_qualidade(&self.qualidade));
-                self.salvar_preferencias();
+            Mensagem::DefinirQualidade(valor) => {
+                let qualidade = normalizar_qualidade(&valor);
+                if self.qualidade != qualidade {
+                    self.qualidade = qualidade.to_string();
+                    self.salvar_preferencias();
+                }
                 self.atualizar_estado(
                     &format!(
                         "Qualidade: {} (aplicada ao próximo vídeo).",
-                        rotulo_qualidade(&self.qualidade)
+                        rotulo_qualidade(qualidade)
                     ),
+                    false,
+                );
+            }
+            Mensagem::DefinirVelocidade(velocidade) => {
+                let velocidade = velocidade.clamp(0.25, 3.0);
+                self.velocidade = velocidade;
+                self.salvar_preferencias();
+                if player::mpv_ativo() {
+                    self.executar_controle(&sender, move || player::definir_velocidade(velocidade));
+                }
+                self.atualizar_estado(
+                    &format!("Velocidade: {}.", rotulo_velocidade(velocidade)),
+                    false,
+                );
+            }
+            Mensagem::AlternarRepeticao(ativa) => {
+                self.repetir = ativa;
+                self.salvar_preferencias();
+                if player::mpv_ativo() {
+                    self.executar_controle(&sender, move || player::definir_repeticao(ativa));
+                }
+                self.atualizar_estado(
+                    if ativa {
+                        "Repetição ativada."
+                    } else {
+                        "Repetição desativada."
+                    },
                     false,
                 );
             }
@@ -1310,6 +1341,8 @@ impl JanelaPrincipal {
             idioma: Some(self.idioma.clone()),
             autoplay: Some(self.autoplay_ativo),
             qualidade: Some(self.qualidade.clone()),
+            velocidade: Some(self.velocidade),
+            repetir: Some(self.repetir),
         });
     }
 
@@ -1419,15 +1452,57 @@ fn rotulo_qualidade(qualidade: &str) -> &'static str {
     }
 }
 
-fn proxima_qualidade(qualidade: &str) -> &'static str {
+fn indice_qualidade(qualidade: &str) -> u32 {
     match qualidade {
-        "auto" => "720",
-        "720" => "480",
-        "480" => "360",
-        "360" => "1080",
-        "1080" => "best",
+        "720" => 1,
+        "480" => 2,
+        "360" => 3,
+        "1080" => 4,
+        "best" => 5,
+        _ => 0,
+    }
+}
+
+fn qualidade_do_indice(indice: u32) -> &'static str {
+    match indice {
+        1 => "720",
+        2 => "480",
+        3 => "360",
+        4 => "1080",
+        5 => "best",
         _ => "auto",
     }
+}
+
+const VELOCIDADES: [(f64, &str); 6] = [
+    (0.5, "0,5x"),
+    (0.75, "0,75x"),
+    (1.0, "1x"),
+    (1.25, "1,25x"),
+    (1.5, "1,5x"),
+    (2.0, "2x"),
+];
+
+fn rotulo_velocidade(velocidade: f64) -> &'static str {
+    VELOCIDADES
+        .iter()
+        .find(|(valor, _)| (velocidade - *valor).abs() < 0.01)
+        .map(|(_, rotulo)| *rotulo)
+        .unwrap_or("1x")
+}
+
+fn indice_velocidade(velocidade: f64) -> u32 {
+    VELOCIDADES
+        .iter()
+        .position(|(valor, _)| (velocidade - *valor).abs() < 0.01)
+        .unwrap_or(2) as u32
+}
+
+fn velocidade_do_indice(indice: u32) -> f64 {
+    VELOCIDADES
+        .get(indice as usize)
+        .map(|(velocidade, _)| *velocidade)
+        .unwrap_or(1.0)
 }
 
 fn instalar_estilo() {
@@ -1449,9 +1524,9 @@ fn montar(
 ) -> (Widgets, BarraPlayer) {
     let raiz = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
-    let (topo, botao_qualidade) = montar_topo(janela, sender);
+    let topo = montar_topo(janela, sender);
     let barra = montar_barra(sender);
-    let (corpo, widgets) = montar_corpo(sender, &barra.revelador, &topo, botao_qualidade);
+    let (corpo, widgets) = montar_corpo(sender, &barra.revelador, &topo);
 
     raiz.append(&topo);
     raiz.append(&corpo);
@@ -1526,7 +1601,7 @@ fn montar(
 fn montar_topo(
     janela: &gtk::ApplicationWindow,
     sender: &ComponentSender<JanelaPrincipal>,
-) -> (gtk::CenterBox, gtk::Button) {
+) -> gtk::CenterBox {
     let topo = gtk::CenterBox::new();
     topo.add_css_class("topo");
 
@@ -1605,20 +1680,10 @@ fn montar_topo(
     let sender_i = sender.clone();
     inscricoes.connect_clicked(move |_| sender_i.input(Mensagem::MostrarInscricoes));
 
-    let fila_btn = gtk::Button::with_label("Tocar próximo da fila");
-    fila_btn.add_css_class("flat");
-    let sender_f = sender.clone();
-    fila_btn.connect_clicked(move |_| sender_f.input(Mensagem::TocarFila));
-
     let gerenciar = gtk::Button::with_label("Gerenciar inscrições");
     gerenciar.add_css_class("flat");
     let sender_g = sender.clone();
     gerenciar.connect_clicked(move |_| sender_g.input(Mensagem::GerenciarInscricoes));
-
-    let canal_atual = gtk::Button::with_label("Abrir canal do vídeo");
-    canal_atual.add_css_class("flat");
-    let sender_canal = sender.clone();
-    canal_atual.connect_clicked(move |_| sender_canal.input(Mensagem::AbrirCanalAtual));
 
     let atualizar_app = gtk::Button::with_label("Buscar atualização");
     atualizar_app.add_css_class("flat");
@@ -1635,25 +1700,10 @@ fn montar_topo(
         }
     });
 
-    let abrir_log = gtk::Button::with_label("Abrir log do mpv");
-    abrir_log.add_css_class("flat");
-    abrir_log.connect_clicked(move |_| {
-        let caminho = crate::player::caminho_log();
-        if let Some(pai) = caminho.parent() {
-            let _ = std::fs::create_dir_all(pai);
-        }
-        let _ = std::process::Command::new("xdg-open").arg(caminho).spawn();
-    });
-
     let voltar_lista = gtk::Button::with_label("Voltar à posição da lista");
     voltar_lista.add_css_class("flat");
     let sender_vl = sender.clone();
     voltar_lista.connect_clicked(move |_| sender_vl.input(Mensagem::VoltarLista));
-
-    let botao_qualidade = gtk::Button::with_label("Qualidade: automática (H.264 ≤720p)");
-    botao_qualidade.add_css_class("flat");
-    let sender_q = sender.clone();
-    botao_qualidade.connect_clicked(move |_| sender_q.input(Mensagem::AlternarQualidade));
 
     let dica = gtk::Label::new(Some(
         "Atalhos: Espaço/K pausa · J/L seek · M mudo · ↑/↓ volume · F11 tela cheia. Busca: regiao:BR ou idioma:pt_BR",
@@ -1672,12 +1722,8 @@ fn montar_topo(
     menu_caixa.append(&historico);
     menu_caixa.append(&inscricoes);
     menu_caixa.append(&gerenciar);
-    menu_caixa.append(&canal_atual);
-    menu_caixa.append(&fila_btn);
-    menu_caixa.append(&botao_qualidade);
     menu_caixa.append(&atualizar_app);
     menu_caixa.append(&abrir_config);
-    menu_caixa.append(&abrir_log);
     menu_caixa.append(&voltar_lista);
     menu_caixa.append(&dica);
     menu_caixa.append(&sair);
@@ -1700,14 +1746,13 @@ fn montar_topo(
         sender_enter.input(Mensagem::Buscar(campo.text().to_string()));
     });
 
-    (topo, botao_qualidade)
+    topo
 }
 
 fn montar_corpo(
     sender: &ComponentSender<JanelaPrincipal>,
     barra: &gtk::Revealer,
     topo: &gtk::CenterBox,
-    botao_qualidade: gtk::Button,
 ) -> (gtk::Box, Widgets) {
     let corpo = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     corpo.set_vexpand(true);
@@ -1795,7 +1840,6 @@ fn montar_corpo(
             coluna_direita,
             titulo_lateral,
             lista_lateral,
-            botao_qualidade,
         },
     )
 }
@@ -2135,6 +2179,52 @@ fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPlayer {
     let menu_player_caixa = gtk::Box::new(gtk::Orientation::Vertical, 6);
     menu_player_caixa.set_margin_all(10);
 
+    let rotulo_qualidade_menu = gtk::Label::new(Some("Qualidade do vídeo"));
+    rotulo_qualidade_menu.add_css_class("meta");
+    rotulo_qualidade_menu.set_xalign(0.0);
+    menu_player_caixa.append(&rotulo_qualidade_menu);
+
+    let qualidade_menu = gtk::DropDown::from_strings(&[
+        "Automática (H.264 ≤720p)",
+        "720p",
+        "480p",
+        "360p",
+        "1080p",
+        "Melhor disponível",
+    ]);
+    qualidade_menu.set_selected(indice_qualidade(&player::qualidade_atual()));
+    let sender_qualidade_menu = sender.clone();
+    qualidade_menu.connect_selected_notify(move |menu| {
+        sender_qualidade_menu.input(Mensagem::DefinirQualidade(
+            qualidade_do_indice(menu.selected()).to_string(),
+        ));
+    });
+    menu_player_caixa.append(&qualidade_menu);
+
+    let rotulo_velocidade_menu = gtk::Label::new(Some("Velocidade"));
+    rotulo_velocidade_menu.add_css_class("meta");
+    rotulo_velocidade_menu.set_xalign(0.0);
+    menu_player_caixa.append(&rotulo_velocidade_menu);
+
+    let velocidade_menu =
+        gtk::DropDown::from_strings(&["0,5x", "0,75x", "1x", "1,25x", "1,5x", "2x"]);
+    velocidade_menu.set_selected(indice_velocidade(player::velocidade_atual()));
+    let sender_velocidade_menu = sender.clone();
+    velocidade_menu.connect_selected_notify(move |menu| {
+        sender_velocidade_menu.input(Mensagem::DefinirVelocidade(velocidade_do_indice(
+            menu.selected(),
+        )));
+    });
+    menu_player_caixa.append(&velocidade_menu);
+
+    let repetir = gtk::CheckButton::with_label("Repetir vídeo");
+    repetir.set_active(player::repetir_atual());
+    let sender_repetir = sender.clone();
+    repetir.connect_toggled(move |botao| {
+        sender_repetir.input(Mensagem::AlternarRepeticao(botao.is_active()));
+    });
+    menu_player_caixa.append(&repetir);
+
     let sponsor = gtk::CheckButton::with_label("Pular patrocinadores (SponsorBlock)");
     sponsor.set_active(
         biblioteca::carregar_preferencias()
@@ -2146,6 +2236,29 @@ fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPlayer {
         sender_sponsor.input(Mensagem::AlternarSponsorBlock);
     });
     menu_player_caixa.append(&sponsor);
+
+    let canal_atual = gtk::Button::with_label("Abrir canal do vídeo");
+    canal_atual.add_css_class("flat");
+    let sender_canal = sender.clone();
+    canal_atual.connect_clicked(move |_| sender_canal.input(Mensagem::AbrirCanalAtual));
+    menu_player_caixa.append(&canal_atual);
+
+    let fila_btn = gtk::Button::with_label("Tocar próximo da fila");
+    fila_btn.add_css_class("flat");
+    let sender_f = sender.clone();
+    fila_btn.connect_clicked(move |_| sender_f.input(Mensagem::TocarFila));
+    menu_player_caixa.append(&fila_btn);
+
+    let abrir_log = gtk::Button::with_label("Abrir log do mpv");
+    abrir_log.add_css_class("flat");
+    abrir_log.connect_clicked(move |_| {
+        let caminho = crate::player::caminho_log();
+        if let Some(pai) = caminho.parent() {
+            let _ = std::fs::create_dir_all(pai);
+        }
+        let _ = std::process::Command::new("xdg-open").arg(caminho).spawn();
+    });
+    menu_player_caixa.append(&abrir_log);
 
     let parar = gtk::Button::with_label("Parar reprodução");
     parar.add_css_class("flat");

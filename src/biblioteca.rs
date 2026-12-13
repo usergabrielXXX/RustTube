@@ -154,6 +154,10 @@ pub struct Preferencias {
     pub autoplay: Option<bool>,
     /// Qualidade preferida (`auto`, `720`, `480`, `360`, `best`).
     pub qualidade: Option<String>,
+    /// Velocidade de reprodução (0,25 a 3).
+    pub velocidade: Option<f64>,
+    /// Repetir o vídeo ao terminar.
+    pub repetir: Option<bool>,
 }
 
 /// Versão do formato de `preferencias.json` (migrações incrementais).
@@ -175,6 +179,8 @@ pub fn carregar_preferencias() -> Preferencias {
             .get("qualidade")
             .and_then(Value::as_str)
             .map(str::to_string),
+        velocidade: v.get("velocidade").and_then(Value::as_f64),
+        repetir: v.get("repetir").and_then(Value::as_bool),
     }
 }
 
@@ -199,6 +205,12 @@ pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
     }
     if let Some(v) = &prefs.qualidade {
         obj.insert("qualidade".to_string(), json!(v));
+    }
+    if let Some(v) = prefs.velocidade {
+        obj.insert("velocidade".to_string(), json!(v));
+    }
+    if let Some(v) = prefs.repetir {
+        obj.insert("repetir".to_string(), json!(v));
     }
     let corpo =
         serde_json::to_string_pretty(&Value::Object(obj)).map_err(|e| Erro::RespostaInvalida {
