@@ -49,6 +49,50 @@ pub fn listar_inscricoes() -> Vec<String> {
         .collect()
 }
 
+/// Quantidade máxima de buscas recentes guardadas para o autocomplete.
+pub const MAX_BUSCAS: usize = 10;
+
+/// Buscas recentes, da mais nova para a mais antiga.
+pub fn carregar_buscas() -> Vec<String> {
+    carregar_lista(&arquivo("buscas.json"))
+        .into_iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .map(|termo| termo.trim().to_string())
+        .filter(|termo| !termo.is_empty())
+        .take(MAX_BUSCAS)
+        .collect()
+}
+
+/// Registra uma busca no histórico local do autocomplete.
+///
+/// A comparação ignora maiúsculas/minúsculas, então repetir a mesma pesquisa
+/// apenas a move para o topo em vez de duplicar.
+pub fn registrar_busca(termo: &str) -> Result<(), Erro> {
+    let termo = termo.trim();
+    if termo.is_empty() || termo.chars().count() > 200 {
+        return Ok(());
+    }
+
+    let caminho = arquivo("buscas.json");
+    let mut itens = carregar_lista(&caminho);
+    itens.retain(|v| {
+        v.as_str()
+            .map(|existente| !existente.eq_ignore_ascii_case(termo))
+            .unwrap_or(true)
+    });
+    itens.insert(0, Value::String(termo.to_string()));
+    itens.truncate(MAX_BUSCAS);
+    salvar_lista(&caminho, &itens)
+}
+
+/// Remove uma busca do histórico local do autocomplete.
+pub fn remover_busca(termo: &str) -> Result<(), Erro> {
+    let caminho = arquivo("buscas.json");
+    let mut itens = carregar_lista(&caminho);
+    itens.retain(|v| v.as_str() != Some(termo));
+    salvar_lista(&caminho, &itens)
+}
+
 pub fn adicionar_inscricao(url: &str) -> Result<(), Erro> {
     let url = url.trim().to_string();
     if url.is_empty() {

@@ -13,6 +13,7 @@ mod formato;
 mod interface;
 mod player;
 mod sponsorblock;
+mod sugestoes;
 mod video;
 mod youtube;
 mod ytdlp;

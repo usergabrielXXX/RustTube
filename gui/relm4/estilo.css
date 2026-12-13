@@ -132,6 +132,66 @@ button.busca-acao:hover {
   background-color: #303030;
 }
 
+/* Dropdown de sugestões da busca */
+popover.sugestoes {
+  background-color: #212121;
+  border: 1px solid #303030;
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+popover.sugestoes > contents {
+  background-color: #212121;
+  border-radius: 12px;
+}
+
+.sugestoes-lista {
+  background-color: transparent;
+}
+
+.sugestoes-lista row {
+  background-color: transparent;
+  border-radius: 8px;
+  padding: 0;
+}
+
+.sugestoes-lista row:hover,
+.sugestoes-lista row:selected {
+  background-color: #303030;
+}
+
+.sugestoes-linha {
+  padding: 8px 10px;
+  min-height: 24px;
+}
+
+.sugestoes-linha image {
+  color: #aaaaaa;
+}
+
+.sugestoes-texto {
+  color: #f1f1f1;
+  font-size: 14px;
+}
+
+button.sugestoes-remover {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 14px;
+  color: #aaaaaa;
+}
+
+button.sugestoes-remover:hover {
+  background-color: #4a4a4a;
+  color: #f1f1f1;
+}
+
 button.mic {
   background-color: #181818;
   background-image: none;

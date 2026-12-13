@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 RustTube contributors
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
@@ -14,7 +14,9 @@ use relm4::prelude::*;
 use crate::erro::Erro;
 use crate::player::EventoPlayer;
 use crate::video::VideoResumo;
-use crate::{atualizacao, biblioteca, fonte, formato, player, sponsorblock, youtube, ytdlp};
+use crate::{
+    atualizacao, biblioteca, fonte, formato, player, sponsorblock, sugestoes, youtube, ytdlp,
+};
 
 const ESTILO: &str = include_str!("../gui/relm4/estilo.css");
 const COLUNAS: usize = 3;
@@ -23,6 +25,29 @@ const COLUNAS: usize = 3;
 enum Consulta {
     Tendencias,
     Busca(String),
+}
+
+/// Item exibido no dropdown de sugestões da busca.
+#[derive(Clone, Debug, PartialEq)]
+enum Sugestao {
+    Recente(String),
+    Remota(String),
+}
+
+impl Sugestao {
+    fn texto(&self) -> &str {
+        match self {
+            Sugestao::Recente(texto) | Sugestao::Remota(texto) => texto,
+        }
+    }
+}
+
+/// Widgets do dropdown de sugestões, criados junto com o topo.
+struct BuscaWidgets {
+    entrada: gtk::Entry,
+    popover: gtk::Popover,
+    lista: gtk::ListBox,
+    textos: Rc<RefCell<Vec<String>>>,
 }
 
 struct JanelaPrincipal {
@@ -88,6 +113,19 @@ struct JanelaPrincipal {
     velocidade: f64,
     /// Repetir o vídeo atual ao terminar.
     repetir: bool,
+    /// Campo de busca, usado para preencher a sugestão aceita.
+    entrada_busca: gtk::Entry,
+    /// Dropdown de sugestões ancorado à caixa de busca.
+    sugestoes_popover: gtk::Popover,
+    sugestoes_lista: gtk::ListBox,
+    /// Textos das linhas visíveis, compartilhados com o handler de teclado.
+    sugestoes_textos: Rc<RefCell<Vec<String>>>,
+    /// Itens atualmente exibidos no dropdown.
+    sugestoes: Vec<Sugestao>,
+    /// Descarta respostas antigas do autocomplete.
+    geracao_sugestoes: u64,
+    /// Texto sendo aplicado por uma sugestão aceita (suprime o `changed`).
+    texto_suprimido: Option<String>,
 }
 
 struct Widgets {
@@ -102,6 +140,10 @@ struct Widgets {
     coluna_direita: gtk::Box,
     titulo_lateral: gtk::Label,
     lista_lateral: gtk::Box,
+    entrada_busca: gtk::Entry,
+    sugestoes_popover: gtk::Popover,
+    sugestoes_lista: gtk::ListBox,
+    sugestoes_textos: Rc<RefCell<Vec<String>>>,
 }
 
 /// Barra de reprodução na base da janela.
@@ -122,6 +164,22 @@ struct BarraPlayer {
 #[derive(Debug)]
 enum Mensagem {
     Buscar(String),
+    /// Texto do campo de busca mudou (dispara o autocomplete).
+    TextoBusca(String),
+    /// Campo de busca ganhou foco: reabre o dropdown sem nova requisição.
+    MostrarSugestoes,
+    /// Fecha o dropdown (clique fora, perda de foco ou Esc).
+    FecharSugestoes,
+    /// Resposta do autocomplete remoto.
+    SugestoesRecebidas {
+        geracao: u64,
+        termo: String,
+        sugestoes: Result<Vec<String>, Erro>,
+    },
+    /// Uma sugestão foi escolhida (clique ou teclado).
+    AceitarSugestao(String),
+    /// Remove uma busca do histórico local.
+    RemoverBuscaRecente(String),
     CarregarTendencias,
     Resultados {
         geracao: u64,
@@ -272,7 +330,24 @@ impl SimpleComponent for JanelaPrincipal {
             qualidade,
             velocidade,
             repetir,
+            entrada_busca: widgets.entrada_busca,
+            sugestoes_popover: widgets.sugestoes_popover,
+            sugestoes_lista: widgets.sugestoes_lista,
+            sugestoes_textos: widgets.sugestoes_textos,
+            sugestoes: Vec::new(),
+            geracao_sugestoes: 0,
+            texto_suprimido: None,
         };
+
+        // Fecha as sugestões quando a janela perde o foco (autohide desligado).
+        let sender_ativo = sender.clone();
+        model
+            .janela
+            .connect_notify_local(Some("is-active"), move |janela, _| {
+                if !janela.is_active() {
+                    sender_ativo.input(Mensagem::FecharSugestoes);
+                }
+            });
 
         // Mantém ícone e layout sincronizados com a tela cheia (inclusive F11).
         let sender_fs = sender.clone();
@@ -309,6 +384,7 @@ impl SimpleComponent for JanelaPrincipal {
     fn update(&mut self, mensagem: Self::Input, sender: ComponentSender<Self>) {
         match mensagem {
             Mensagem::Buscar(termo) => {
+                self.limpar_sugestoes();
                 let termo = termo.trim().to_string();
 
                 if termo.is_empty() {
@@ -316,6 +392,95 @@ impl SimpleComponent for JanelaPrincipal {
                 } else {
                     self.carregar_busca(termo, &sender);
                 }
+            }
+            Mensagem::MostrarSugestoes => {
+                if !self.sugestoes.is_empty() {
+                    // A lista já corresponde ao texto atual: só reabre.
+                    self.sugestoes_popover.popup();
+                    return;
+                }
+                let termo = self.entrada_busca.text().trim().to_string();
+                self.solicitar_sugestoes(termo, &sender);
+            }
+            Mensagem::FecharSugestoes => self.sugestoes_popover.popdown(),
+            Mensagem::TextoBusca(texto) => {
+                // Ao aceitar uma sugestão, o `set_text` emite `changed` duas
+                // vezes (vazio e depois o texto final); suprime ambos.
+                if let Some(alvo) = self.texto_suprimido.clone() {
+                    if texto.trim().is_empty() {
+                        return;
+                    }
+                    self.texto_suprimido = None;
+                    if texto.trim() == alvo {
+                        return;
+                    }
+                }
+
+                let termo = texto.trim().to_string();
+                self.solicitar_sugestoes(termo, &sender);
+            }
+            Mensagem::SugestoesRecebidas {
+                geracao,
+                termo,
+                sugestoes,
+            } => {
+                if geracao != self.geracao_sugestoes {
+                    return;
+                }
+                if self.entrada_busca.text().trim() != termo {
+                    return;
+                }
+
+                // Falha do endpoint público é silenciosa: mantém os recentes
+                // que já estão na tela.
+                let Ok(remotas) = sugestoes else {
+                    return;
+                };
+
+                let mut itens = buscas_compativeis(&termo)
+                    .into_iter()
+                    .take(3)
+                    .map(Sugestao::Recente)
+                    .collect::<Vec<_>>();
+                let mut vistos = itens
+                    .iter()
+                    .map(|item| item.texto().to_lowercase())
+                    .collect::<Vec<_>>();
+
+                for remota in remotas {
+                    let chave = remota.to_lowercase();
+                    if vistos.contains(&chave) {
+                        continue;
+                    }
+                    vistos.push(chave);
+                    itens.push(Sugestao::Remota(remota));
+                }
+                itens.truncate(sugestoes::LIMITE_EXIBICAO);
+
+                self.definir_sugestoes(itens, &sender);
+            }
+            Mensagem::AceitarSugestao(texto) => {
+                self.geracao_sugestoes += 1;
+                self.limpar_sugestoes();
+
+                if self.entrada_busca.text() != texto {
+                    self.texto_suprimido = Some(texto.clone());
+                    self.entrada_busca.set_text(&texto);
+                    self.entrada_busca.set_position(-1);
+                }
+                self.carregar_busca(texto, &sender);
+            }
+            Mensagem::RemoverBuscaRecente(texto) => {
+                if let Err(erro) = biblioteca::remover_busca(&texto) {
+                    self.mostrar_erro("Falha ao remover busca", &erro);
+                    return;
+                }
+
+                self.sugestoes
+                    .retain(|item| !matches!(item, Sugestao::Recente(t) if t == &texto));
+                let itens = self.sugestoes.clone();
+                self.definir_sugestoes(itens, &sender);
+                self.entrada_busca.grab_focus();
             }
             Mensagem::CarregarTendencias => self.carregar_tendencias(&sender),
             Mensagem::Resultados {
@@ -902,7 +1067,8 @@ impl JanelaPrincipal {
                 return;
             }
         }
-        self.consulta = Consulta::Busca(termo);
+        self.consulta = Consulta::Busca(termo.clone());
+        let _ = biblioteca::registrar_busca(&termo);
         self.carregar_consulta(false, sender);
     }
 
@@ -1107,6 +1273,82 @@ impl JanelaPrincipal {
         }
         self.atualizar_estado(&texto, true);
         eprintln!("{prefixo}: {erro}");
+    }
+
+    /// Mostra recentes e dispara o autocomplete remoto com debounce.
+    fn solicitar_sugestoes(&mut self, termo: String, sender: &ComponentSender<Self>) {
+        self.geracao_sugestoes += 1;
+        let geracao = self.geracao_sugestoes;
+
+        if termo.is_empty() {
+            let recentes = biblioteca::carregar_buscas()
+                .into_iter()
+                .map(Sugestao::Recente)
+                .collect();
+            self.definir_sugestoes(recentes, sender);
+            return;
+        }
+
+        // Mostra já os recentes que combinam com o prefixo; a resposta remota
+        // substitui/completa quando chegar.
+        let recentes = buscas_compativeis(&termo)
+            .into_iter()
+            .map(Sugestao::Recente)
+            .collect();
+        self.definir_sugestoes(recentes, sender);
+
+        let sender_sugestoes = sender.clone();
+        let termo_thread = termo.clone();
+        thread::spawn(move || {
+            // Debounce curto: evita uma requisição por tecla.
+            thread::sleep(Duration::from_millis(200));
+            let resultado = sugestoes::buscar(&termo_thread);
+            sender_sugestoes.input(Mensagem::SugestoesRecebidas {
+                geracao,
+                termo: termo_thread,
+                sugestoes: resultado,
+            });
+        });
+    }
+
+    /// Fecha e esvazia o dropdown de sugestões.
+    fn limpar_sugestoes(&mut self) {
+        self.sugestoes_popover.popdown();
+        while let Some(filho) = self.sugestoes_lista.first_child() {
+            self.sugestoes_lista.remove(&filho);
+        }
+        self.sugestoes.clear();
+        self.sugestoes_textos.borrow_mut().clear();
+    }
+
+    /// Redesenha o dropdown de sugestões e o abre se houver itens.
+    fn definir_sugestoes(&mut self, itens: Vec<Sugestao>, sender: &ComponentSender<Self>) {
+        while let Some(filho) = self.sugestoes_lista.first_child() {
+            self.sugestoes_lista.remove(&filho);
+        }
+
+        {
+            let mut textos = self.sugestoes_textos.borrow_mut();
+            textos.clear();
+            textos.extend(itens.iter().map(|item| item.texto().to_string()));
+        }
+        self.sugestoes = itens;
+
+        for item in &self.sugestoes {
+            let linha = montar_linha_sugestao(item, sender);
+            self.sugestoes_lista.append(&linha);
+        }
+
+        if self.sugestoes.is_empty() {
+            self.sugestoes_popover.popdown();
+            return;
+        }
+
+        // Deixa a primeira linha pronta para o Enter.
+        if let Some(primeira) = self.sugestoes_lista.row_at_index(0) {
+            self.sugestoes_lista.select_row(Some(&primeira));
+        }
+        self.sugestoes_popover.popup();
     }
 
     /// Entra no layout de "assistindo": vídeo à esquerda, recomendações à direita.
@@ -1420,6 +1662,19 @@ impl JanelaPrincipal {
     }
 }
 
+/// Buscas recentes que começam com o termo digitado (sem diferenciar caixa).
+fn buscas_compativeis(termo: &str) -> Vec<String> {
+    let prefixo = termo.trim().to_lowercase();
+    if prefixo.is_empty() {
+        return biblioteca::carregar_buscas();
+    }
+
+    biblioteca::carregar_buscas()
+        .into_iter()
+        .filter(|busca| busca.to_lowercase().starts_with(&prefixo))
+        .collect()
+}
+
 /// Abre a janela principal do RustTube.
 pub fn executar() -> Result<(), Erro> {
     let programa = std::env::args()
@@ -1524,9 +1779,9 @@ fn montar(
 ) -> (Widgets, BarraPlayer) {
     let raiz = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
-    let topo = montar_topo(janela, sender);
+    let (topo, busca) = montar_topo(janela, sender);
     let barra = montar_barra(sender);
-    let (corpo, widgets) = montar_corpo(sender, &barra.revelador, &topo);
+    let (corpo, widgets) = montar_corpo(sender, &barra.revelador, &topo, busca);
 
     raiz.append(&topo);
     raiz.append(&corpo);
@@ -1601,7 +1856,7 @@ fn montar(
 fn montar_topo(
     janela: &gtk::ApplicationWindow,
     sender: &ComponentSender<JanelaPrincipal>,
-) -> gtk::CenterBox {
+) -> (gtk::CenterBox, BuscaWidgets) {
     let topo = gtk::CenterBox::new();
     topo.add_css_class("topo");
 
@@ -1650,6 +1905,144 @@ fn montar_topo(
     caixa_busca.append(&acao);
 
     topo.set_center_widget(Some(&caixa_busca));
+
+    // Dropdown de sugestões ancorado à caixa de busca. Não recebe foco para
+    // que o usuário continue digitando enquanto ele está aberto.
+    let sugestoes_popover = gtk::Popover::new();
+    sugestoes_popover.set_parent(&caixa_busca);
+    sugestoes_popover.set_position(gtk::PositionType::Bottom);
+    sugestoes_popover.set_has_arrow(false);
+    sugestoes_popover.add_css_class("sugestoes");
+    sugestoes_popover.set_size_request(537, -1);
+    sugestoes_popover.set_can_focus(false);
+    sugestoes_popover.set_focus_on_click(false);
+    sugestoes_popover.set_autohide(false);
+
+    let sugestoes_lista = gtk::ListBox::new();
+    sugestoes_lista.add_css_class("sugestoes-lista");
+    sugestoes_lista.set_selection_mode(gtk::SelectionMode::Single);
+    sugestoes_lista.set_activate_on_single_click(true);
+    sugestoes_lista.set_can_focus(false);
+    sugestoes_popover.set_child(Some(&sugestoes_lista));
+
+    let sugestoes_textos: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+
+    let sender_texto = sender.clone();
+    entrada.connect_changed(move |campo| {
+        sender_texto.input(Mensagem::TextoBusca(campo.text().to_string()));
+    });
+
+    // Ao focar, mostra o histórico (ou as sugestões do texto atual).
+    let foco = gtk::EventControllerFocus::new();
+    let sender_foco = sender.clone();
+    foco.connect_enter(move |_| {
+        sender_foco.input(Mensagem::MostrarSugestoes);
+    });
+    let sender_sem_foco = sender.clone();
+    foco.connect_leave(move |_| {
+        sender_sem_foco.input(Mensagem::FecharSugestoes);
+    });
+    entrada.add_controller(foco);
+
+    // Clicar no campo (mesmo já focado) reabre o dropdown.
+    let clique_entrada = gtk::GestureClick::new();
+    clique_entrada.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let sender_clique_entrada = sender.clone();
+    clique_entrada.connect_released(move |_, _, _, _| {
+        sender_clique_entrada.input(Mensagem::MostrarSugestoes);
+    });
+    entrada.add_controller(clique_entrada);
+
+    let textos_ativos = sugestoes_textos.clone();
+    let sender_ativos = sender.clone();
+    sugestoes_lista.connect_row_activated(move |_, linha| {
+        let indice = linha.index() as usize;
+        if let Some(texto) = textos_ativos.borrow().get(indice).cloned() {
+            sender_ativos.input(Mensagem::AceitarSugestao(texto));
+        }
+    });
+
+    // Setas navegam, Enter aceita a linha selecionada e Esc fecha.
+    let teclado = gtk::EventControllerKey::new();
+    teclado.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let popover_teclado = sugestoes_popover.clone();
+    let lista_teclado = sugestoes_lista.clone();
+    let textos_teclado = sugestoes_textos.clone();
+    let sender_teclado = sender.clone();
+    teclado.connect_key_pressed(move |_, tecla, _, _| {
+        if !popover_teclado.is_visible() {
+            return gtk::glib::Propagation::Proceed;
+        }
+
+        match tecla {
+            gtk::gdk::Key::Down | gtk::gdk::Key::Up => {
+                let total = textos_teclado.borrow().len() as i32;
+                if total == 0 {
+                    return gtk::glib::Propagation::Proceed;
+                }
+                let atual = lista_teclado
+                    .selected_row()
+                    .map(|linha| linha.index())
+                    .unwrap_or(-1);
+                let proximo = if tecla == gtk::gdk::Key::Down {
+                    if atual + 1 >= total {
+                        0
+                    } else {
+                        atual + 1
+                    }
+                } else if atual <= 0 {
+                    total - 1
+                } else {
+                    atual - 1
+                };
+                if let Some(linha) = lista_teclado.row_at_index(proximo) {
+                    lista_teclado.select_row(Some(&linha));
+                }
+                gtk::glib::Propagation::Stop
+            }
+            gtk::gdk::Key::Escape => {
+                popover_teclado.popdown();
+                gtk::glib::Propagation::Stop
+            }
+            gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter => {
+                let selecionada = lista_teclado
+                    .selected_row()
+                    .map(|linha| linha.index() as usize);
+                let texto =
+                    selecionada.and_then(|indice| textos_teclado.borrow().get(indice).cloned());
+                match texto {
+                    Some(texto) => {
+                        sender_teclado.input(Mensagem::AceitarSugestao(texto));
+                        gtk::glib::Propagation::Stop
+                    }
+                    None => gtk::glib::Propagation::Proceed,
+                }
+            }
+            _ => gtk::glib::Propagation::Proceed,
+        }
+    });
+    caixa_busca.add_controller(teclado);
+
+    // Com autohide desligado (para não capturar o teclado), fechar ao clicar
+    // fora da caixa de busca.
+    let clique_fora = gtk::GestureClick::new();
+    clique_fora.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let caixa_clique = caixa_busca.clone();
+    let janela_clique = janela.clone();
+    let sender_clique = sender.clone();
+    clique_fora.connect_pressed(move |_, _, x, y| {
+        let dentro = caixa_clique
+            .compute_bounds(&janela_clique)
+            .map(|limites| {
+                let ponto = gtk::graphene::Point::new(x as f32, y as f32);
+                limites.contains_point(&ponto)
+            })
+            .unwrap_or(false);
+        if !dentro {
+            sender_clique.input(Mensagem::FecharSugestoes);
+        }
+    });
+    janela.add_controller(clique_fora);
 
     let avatar = gtk::MenuButton::new();
     avatar.add_css_class("avatar-botao");
@@ -1746,13 +2139,22 @@ fn montar_topo(
         sender_enter.input(Mensagem::Buscar(campo.text().to_string()));
     });
 
-    topo
+    (
+        topo,
+        BuscaWidgets {
+            entrada,
+            popover: sugestoes_popover,
+            lista: sugestoes_lista,
+            textos: sugestoes_textos,
+        },
+    )
 }
 
 fn montar_corpo(
     sender: &ComponentSender<JanelaPrincipal>,
     barra: &gtk::Revealer,
     topo: &gtk::CenterBox,
+    busca: BuscaWidgets,
 ) -> (gtk::Box, Widgets) {
     let corpo = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     corpo.set_vexpand(true);
@@ -1840,6 +2242,10 @@ fn montar_corpo(
             coluna_direita,
             titulo_lateral,
             lista_lateral,
+            entrada_busca: busca.entrada,
+            sugestoes_popover: busca.popover,
+            sugestoes_lista: busca.lista,
+            sugestoes_textos: busca.textos,
         },
     )
 }
@@ -2484,4 +2890,59 @@ fn botao_icone(icone: &str, tamanho: i32) -> gtk::Button {
     botao.set_child(Some(&imagem));
 
     botao
+}
+
+/// Monta uma linha do dropdown de sugestões.
+///
+/// Buscas recentes ganham ícone de histórico e um botão para removê-las;
+/// sugestões remotas ganham o ícone de pesquisa.
+fn montar_linha_sugestao(
+    item: &Sugestao,
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> gtk::ListBoxRow {
+    let (texto, icone) = match item {
+        Sugestao::Recente(texto) => (texto, "document-open-recent-symbolic"),
+        Sugestao::Remota(texto) => (texto, "system-search-symbolic"),
+    };
+
+    let linha = gtk::ListBoxRow::new();
+    linha.set_activatable(true);
+    linha.set_can_focus(false);
+    linha.set_focus_on_click(false);
+
+    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    caixa.add_css_class("sugestoes-linha");
+
+    let imagem = gtk::Image::from_icon_name(icone);
+    imagem.set_pixel_size(16);
+    imagem.set_valign(gtk::Align::Center);
+    caixa.append(&imagem);
+
+    let rotulo = gtk::Label::new(Some(texto));
+    rotulo.add_css_class("sugestoes-texto");
+    rotulo.set_xalign(0.0);
+    rotulo.set_hexpand(true);
+    rotulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    caixa.append(&rotulo);
+
+    if matches!(item, Sugestao::Recente(_)) {
+        let remover = gtk::Button::new();
+        remover.add_css_class("sugestoes-remover");
+        remover.set_tooltip_text(Some("Remover do histórico de buscas"));
+        remover.set_focus_on_click(false);
+
+        let icone_remover = gtk::Image::from_icon_name("window-close-symbolic");
+        icone_remover.set_pixel_size(14);
+        remover.set_child(Some(&icone_remover));
+
+        let termo = texto.clone();
+        let sender_remover = sender.clone();
+        remover.connect_clicked(move |_| {
+            sender_remover.input(Mensagem::RemoverBuscaRecente(termo.clone()));
+        });
+        caixa.append(&remover);
+    }
+
+    linha.set_child(Some(&caixa));
+    linha
 }
