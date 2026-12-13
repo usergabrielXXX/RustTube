@@ -7,7 +7,7 @@
 > **Última atualização:** 2026-12-12 20:13 -04
 > **Branch:** `main`
 > **Remoto:** `git@github.com:usergabrielXXX/RustTube.git`
-> **Último commit:** (atualizar após commit)
+> **Último commit:** `6f0d6d1` (docs: atualiza markdowns)
 
 ## Estado em uma olhada
 
