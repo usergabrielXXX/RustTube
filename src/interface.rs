@@ -43,6 +43,8 @@ struct JanelaPrincipal {
     barra: BarraPlayer,
     /// ID do vídeo atual, usado pelo SponsorBlock.
     video_atual: Option<String>,
+    /// Canal do vídeo atual.
+    canal_atual: Option<String>,
     /// Segmentos SponsorBlock do vídeo atual.
     segmentos: Vec<sponsorblock::Segmento>,
     /// Posição do último salto automático, para evitar laço de seek.
@@ -160,6 +162,7 @@ enum Mensagem {
     DefinirFiltroAoVivo(bool),
     TocarFila,
     AbrirCanal(String),
+    AbrirCanalAtual,
     VoltarLista,
     BuscarAtualizacao,
     ResultadoAtualizacao(Result<Option<String>, Erro>),
@@ -217,6 +220,7 @@ impl SimpleComponent for JanelaPrincipal {
             modo_player: false,
             barra,
             video_atual: None,
+            canal_atual: None,
             segmentos: Vec::new(),
             ultimo_salto: None,
             janela: root.clone(),
@@ -323,11 +327,16 @@ impl SimpleComponent for JanelaPrincipal {
                 self.segmentos.clear();
                 self.ultimo_salto = None;
                 self.video_atual = sponsorblock::id_de_url(&url);
+                self.canal_atual = self
+                    .videos
+                    .iter()
+                    .find(|v| v.url == url)
+                    .and_then(|v| v.canal_id.clone());
                 let _ = biblioteca::registrar_historico(&VideoResumo {
                     id: self.video_atual.clone().unwrap_or_else(|| url.clone()),
                     titulo: titulo.clone(),
                     canal: canal.clone(),
-                    canal_id: None,
+                    canal_id: self.canal_atual.clone(),
                     duracao_segundos: None,
                     visualizacoes: None,
                     publicado_em: None,
@@ -658,6 +667,13 @@ impl SimpleComponent for JanelaPrincipal {
                     });
                 } else {
                     self.atualizar_estado("Fila vazia.", false);
+                }
+            }
+            Mensagem::AbrirCanalAtual => {
+                if let Some(canal_id) = self.canal_atual.clone() {
+                    sender.input(Mensagem::AbrirCanal(canal_id));
+                } else {
+                    self.atualizar_estado("Canal do vídeo atual indisponível.", false);
                 }
             }
             Mensagem::VoltarLista => {
@@ -1508,6 +1524,11 @@ fn montar_topo(
     let sender_g = sender.clone();
     gerenciar.connect_clicked(move |_| sender_g.input(Mensagem::GerenciarInscricoes));
 
+    let canal_atual = gtk::Button::with_label("Abrir canal do vídeo");
+    canal_atual.add_css_class("flat");
+    let sender_canal = sender.clone();
+    canal_atual.connect_clicked(move |_| sender_canal.input(Mensagem::AbrirCanalAtual));
+
     let atualizar_app = gtk::Button::with_label("Buscar atualização");
     atualizar_app.add_css_class("flat");
     let sender_u = sender.clone();
@@ -1555,6 +1576,7 @@ fn montar_topo(
     menu_caixa.append(&historico);
     menu_caixa.append(&inscricoes);
     menu_caixa.append(&gerenciar);
+    menu_caixa.append(&canal_atual);
     menu_caixa.append(&fila_btn);
     menu_caixa.append(&atualizar_app);
     menu_caixa.append(&abrir_config);
