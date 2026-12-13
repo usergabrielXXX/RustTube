@@ -9,6 +9,14 @@ pub fn executar() -> Result<(), Erro> {
     imprimir_dependencia("yt-dlp", ytdlp::versao());
     imprimir_dependencia("mpv", player::versao());
     imprimir_dependencia("curl", versao_curl());
+    imprimir_dependencia(
+        "deno (JS p/ yt-dlp)",
+        versao_simples("deno", &["--version"]),
+    );
+    imprimir_dependencia(
+        "node (JS p/ yt-dlp)",
+        versao_simples("node", &["--version"]),
+    );
 
     println!();
     imprimir_ambiente();
@@ -27,7 +35,11 @@ fn imprimir_dependencia(nome: &str, resultado: Result<String, Erro>) {
 }
 
 fn versao_curl() -> Result<String, Erro> {
-    let saida = comando::capturar("curl", &["--version"])?;
+    versao_simples("curl", &["--version"])
+}
+
+fn versao_simples(programa: &str, args: &[&str]) -> Result<String, Erro> {
+    let saida = comando::capturar(programa, args)?;
     Ok(saida
         .lines()
         .next()
