@@ -7,7 +7,7 @@
 > **Última atualização:** 2026-12-13 04:10 -04
 > **Branch:** `main`
 > **Remoto:** `git@github.com:usergabrielXXX/RustTube.git`
-> **Último commit:** `2a1a783` (qualidade/erros/validação)
+> **Último commit:** `5da1731` (opções do player na engrenagem)
 
 ## Estado em uma olhada
 
