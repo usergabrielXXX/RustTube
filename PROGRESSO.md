@@ -569,10 +569,8 @@ cargo run -- diagnostico
 
 ## O que falta fazer
 
-- [ ] **Crítico (atualizador):** assinatura real das releases (GPG/minisign),
-  chave pública documentada/distribuída e política de bloquear instalação se a
-  assinatura estiver ausente/inválida (hoje SHA-256 é obrigatório; GPG é
-  verificado só quando `.asc` existe e `gpg` está disponível).
+- [x] **Atualizador (base):** SHA-256 obrigatório, confirmação `--sim`, `.asc`/GPG verificado quando presente, política `RUSTTUBE_REQUIRE_SIGNATURE=1` disponível.
+- [ ] **Atualizador (política):** tornar assinatura obrigatória por padrão quando a chave pública estiver embutida/distribuída no fluxo do app.
 - [ ] **Wayland:** embed nativo não existe; hoje cai para janela externa do
   mpv com aviso. Avaliar integração compatível com GTK4/Wayland ou manter
   fallback bem documentado.
