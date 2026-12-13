@@ -610,6 +610,27 @@ dependências (`PATH` vazio) também validados.
   aceite por teclado e mouse, remoção do histórico e fechamento ao clicar fora.
   `fmt`, `clippy -D warnings` e 42 testes OK.
 
+### 2026-12-13 — modernização da interface GTK
+
+- Grade de vídeos migrada de `GtkGrid` manual para `GtkGridView` + `gio::ListStore`
+  + `SignalListItemFactory` + `gtk::SingleSelection` (2–5 colunas responsivas,
+  células virtualizadas).
+- Miniaturas com proporção 16:9 (`AspectFrame` + `GtkPicture` com medida
+  altura-para-largura); a grade usa `vscroll-policy: natural` para não colapsar
+  a altura das linhas.
+- Clique no cartão pelo sinal `activate` do `GridView`; gesto manual removido.
+- Debounce do autocomplete movido para `glib::timeout_add_local_once` (sem thread
+  dormindo por tecla), com geração para descartar respostas antigas; correção de
+  cancelamento com `Rc<Cell<Option<SourceId>>>` (limpa a célula ao disparar,
+  evitando `SourceId::remove` em fonte já concluída).
+- `AdwToastOverlay` para confirmações curtas (região/idioma, autoplay,
+  SponsorBlock, parada/fim e remoção de busca); erros continuam no label de estado.
+- Menu com “Atalhos do teclado” (`GtkShortcutsWindow`) e “Sobre o RustTube”
+  (`AdwAboutWindow`).
+- CSS modernizado: hover/transições de cartões, estilo de canal, scrollbar.
+- Validação: `cargo fmt`, `cargo test` (42), `cargo clippy --all-targets -- -D warnings`
+  e smoke X11 (`cargo run` com busca digitada/confirmada) sem panic no log.
+
 ## O que falta fazer
 
 - [x] **Atualizador:** SHA-256 obrigatório, confirmação `--sim`, assinatura GPG verificada com chave pública embutida (`docs/rusttube-signing-public.asc`) e obrigatória por padrão (`RUSTTUBE_REQUIRE_SIGNATURE=0` desativa).

@@ -32,6 +32,9 @@ janela em X11. Sem WebEngine, sem Electron e sem login Google.
 - **Sugestões de busca:** dropdown com histórico local (ícone de relógio e
   botão de remover) e sugestões do YouTube; navegação por teclado e debounce de
   200 ms.
+- **Interface polida:** grade virtualizada (`GtkGridView`) com colunas
+  responsivas (2–5) e miniaturas 16:9, toasts do libadwaita para ações rápidas,
+  e janelas nativas de “Atalhos do teclado” e “Sobre o RustTube”.
 - **Opções do player (engrenagem):** qualidade (automática/720p/480p/360p/
   1080p/melhor), velocidade (0,5x–2x), repetir vídeo, SponsorBlock, abrir canal,
   próximo da fila, log do mpv e parar a reprodução.

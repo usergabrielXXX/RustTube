@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use relm4::adw;
 use relm4::gtk;
+use relm4::gtk::gio;
+use relm4::gtk::gio::prelude::*;
 use relm4::gtk::prelude::*;
 use relm4::prelude::*;
 
@@ -19,7 +21,6 @@ use crate::{
 };
 
 const ESTILO: &str = include_str!("../gui/relm4/estilo.css");
-const COLUNAS: usize = 3;
 
 #[derive(Clone, Debug)]
 enum Consulta {
@@ -56,7 +57,8 @@ struct JanelaPrincipal {
     /// Evita que uma resposta antiga sobrescreva uma busca mais recente.
     geracao: u64,
     topo: gtk::CenterBox,
-    grade: gtk::Grid,
+    /// Modelo por trás da grade (itens são `BoxedAnyObject` com `VideoResumo`).
+    modelo: gio::ListStore,
     rolagem: gtk::ScrolledWindow,
     estado: gtk::Label,
     filtros: gtk::Box,
@@ -126,11 +128,15 @@ struct JanelaPrincipal {
     geracao_sugestoes: u64,
     /// Texto sendo aplicado por uma sugestão aceita (suprime o `changed`).
     texto_suprimido: Option<String>,
+    /// Requisição de autocomplete agendada no loop principal.
+    debounce_sugestoes: Rc<Cell<Option<gtk::glib::SourceId>>>,
+    /// Camada de toasts do libadwaita para avisos curtos.
+    toasts: adw::ToastOverlay,
 }
 
 struct Widgets {
     topo: gtk::CenterBox,
-    grade: gtk::Grid,
+    modelo: gio::ListStore,
     rolagem: gtk::ScrolledWindow,
     estado: gtk::Label,
     filtros: gtk::Box,
@@ -144,6 +150,7 @@ struct Widgets {
     sugestoes_popover: gtk::Popover,
     sugestoes_lista: gtk::ListBox,
     sugestoes_textos: Rc<RefCell<Vec<String>>>,
+    toasts: adw::ToastOverlay,
 }
 
 /// Barra de reprodução na base da janela.
@@ -290,7 +297,7 @@ impl SimpleComponent for JanelaPrincipal {
             cabecalho: "Em alta no Brasil".to_string(),
             geracao: 0,
             topo: widgets.topo,
-            grade: widgets.grade,
+            modelo: widgets.modelo,
             rolagem: widgets.rolagem,
             estado: widgets.estado,
             filtros: widgets.filtros,
@@ -337,6 +344,8 @@ impl SimpleComponent for JanelaPrincipal {
             sugestoes: Vec::new(),
             geracao_sugestoes: 0,
             texto_suprimido: None,
+            debounce_sugestoes: Rc::new(Cell::new(None)),
+            toasts: widgets.toasts,
         };
 
         // Fecha as sugestões quando a janela perde o foco (autohide desligado).
@@ -402,7 +411,13 @@ impl SimpleComponent for JanelaPrincipal {
                 let termo = self.entrada_busca.text().trim().to_string();
                 self.solicitar_sugestoes(termo, &sender);
             }
-            Mensagem::FecharSugestoes => self.sugestoes_popover.popdown(),
+            Mensagem::FecharSugestoes => {
+                // Cancela um autocomplete pendente para o dropdown não reabrir
+                // sozinho depois de o usuário fechar ou trocar o foco.
+                self.cancelar_debounce();
+                self.geracao_sugestoes += 1;
+                self.sugestoes_popover.popdown();
+            }
             Mensagem::TextoBusca(texto) => {
                 // Ao aceitar uma sugestão, o `set_text` emite `changed` duas
                 // vezes (vazio e depois o texto final); suprime ambos.
@@ -480,6 +495,7 @@ impl SimpleComponent for JanelaPrincipal {
                     .retain(|item| !matches!(item, Sugestao::Recente(t) if t == &texto));
                 let itens = self.sugestoes.clone();
                 self.definir_sugestoes(itens, &sender);
+                self.mostrar_toast("Busca removida do histórico.");
                 self.entrada_busca.grab_focus();
             }
             Mensagem::CarregarTendencias => self.carregar_tendencias(&sender),
@@ -588,14 +604,11 @@ impl SimpleComponent for JanelaPrincipal {
             Mensagem::AlternarAutoplay(ativo) => {
                 self.autoplay_ativo = ativo;
                 self.salvar_preferencias();
-                self.atualizar_estado(
-                    if ativo {
-                        "Reprodução automática ativada."
-                    } else {
-                        "Reprodução automática desativada."
-                    },
-                    false,
-                );
+                self.mostrar_toast(if ativo {
+                    "Reprodução automática ativada."
+                } else {
+                    "Reprodução automática desativada."
+                });
             }
             Mensagem::AlternarTelaCheia => {
                 self.alternar_tela_cheia();
@@ -673,7 +686,7 @@ impl SimpleComponent for JanelaPrincipal {
                         video.ocultar();
                     }
                     self.sair_modo_player();
-                    self.atualizar_estado("Reprodução parada.", false);
+                    self.mostrar_toast("Reprodução parada.");
                 }
                 Err(erro) => self.mostrar_erro("Falha ao parar", &erro),
             },
@@ -709,7 +722,7 @@ impl SimpleComponent for JanelaPrincipal {
                         }
                         self.barra.revelador.set_reveal_child(false);
                         self.sair_modo_player();
-                        self.atualizar_estado("Vídeo concluído.", false);
+                        self.mostrar_toast("Vídeo concluído.");
                     }
                 }
                 EventoPlayer::Falha(motivo) => {
@@ -747,7 +760,7 @@ impl SimpleComponent for JanelaPrincipal {
                     "SponsorBlock desativado."
                 };
                 self.salvar_preferencias();
-                self.atualizar_estado(texto, false);
+                self.mostrar_toast(texto);
             }
             Mensagem::MostrarHistorico => {
                 self.geracao += 1;
@@ -1001,7 +1014,7 @@ impl JanelaPrincipal {
             if r.len() == 2 {
                 self.regiao = r.clone();
                 self.salvar_preferencias();
-                self.atualizar_estado(&format!("Região definida para {r}."), false);
+                self.mostrar_toast(&format!("Região definida para {r}."));
                 return;
             }
         }
@@ -1010,7 +1023,7 @@ impl JanelaPrincipal {
             if !i.is_empty() {
                 self.idioma = i.clone();
                 self.salvar_preferencias();
-                self.atualizar_estado(&format!("Idioma definido para {i}."), false);
+                self.mostrar_toast(&format!("Idioma definido para {i}."));
                 return;
             }
         }
@@ -1217,16 +1230,12 @@ impl JanelaPrincipal {
             return;
         }
 
-        for (indice, video) in self.videos.iter().enumerate().skip(inicio) {
-            let cartao = montar_cartao(video, indice, sender);
-            self.grade.attach(
-                &cartao,
-                (indice % COLUNAS) as i32,
-                (indice / COLUNAS) as i32,
-                1,
-                1,
-            );
-        }
+        let novos_itens: Vec<gtk::glib::BoxedAnyObject> = self.videos[inicio..]
+            .iter()
+            .cloned()
+            .map(gtk::glib::BoxedAnyObject::new)
+            .collect();
+        self.modelo.splice(inicio as u32, 0, &novos_itens);
 
         let total = self.videos.len();
         let texto = if total == 1 {
@@ -1237,7 +1246,6 @@ impl JanelaPrincipal {
         self.atualizar_estado(&texto, false);
         self.botao_mais.set_visible(self.proxima_pagina.is_some());
 
-        self.grade.queue_resize();
         if self.modo_player {
             self.atualizar_lateral(sender);
         }
@@ -1250,9 +1258,7 @@ impl JanelaPrincipal {
     }
 
     fn limpar_grade(&self) {
-        while let Some(filho) = self.grade.first_child() {
-            self.grade.remove(&filho);
-        }
+        self.modelo.remove_all();
     }
 
     fn atualizar_estado(&self, texto: &str, erro: bool) {
@@ -1275,10 +1281,22 @@ impl JanelaPrincipal {
         eprintln!("{prefixo}: {erro}");
     }
 
-    /// Mostra recentes e dispara o autocomplete remoto com debounce.
+    /// Mostra um aviso curto sobre a interface sem sobrescrever o estado da lista.
+    fn mostrar_toast(&self, texto: &str) {
+        let toast = adw::Toast::new(texto);
+        toast.set_timeout(3);
+        self.toasts.add_toast(toast);
+    }
+
+    /// Mostra recentes e agenda o autocomplete remoto com debounce.
+    ///
+    /// O atraso roda no loop principal (`glib`), sem uma thread dormindo por
+    /// tecla; a requisição só nasce quando o usuário para de digitar.
     fn solicitar_sugestoes(&mut self, termo: String, sender: &ComponentSender<Self>) {
         self.geracao_sugestoes += 1;
         let geracao = self.geracao_sugestoes;
+
+        self.cancelar_debounce();
 
         if termo.is_empty() {
             let recentes = biblioteca::carregar_buscas()
@@ -1299,20 +1317,33 @@ impl JanelaPrincipal {
 
         let sender_sugestoes = sender.clone();
         let termo_thread = termo.clone();
-        thread::spawn(move || {
-            // Debounce curto: evita uma requisição por tecla.
-            thread::sleep(Duration::from_millis(200));
-            let resultado = sugestoes::buscar(&termo_thread);
-            sender_sugestoes.input(Mensagem::SugestoesRecebidas {
-                geracao,
-                termo: termo_thread,
-                sugestoes: resultado,
+        let debounce = Rc::clone(&self.debounce_sugestoes);
+        let fonte = gtk::glib::timeout_add_local_once(Duration::from_millis(200), move || {
+            // A fonte já disparou: limpa a célula para que um cancelamento
+            // posterior não tente remover um id que não existe mais.
+            debounce.set(None);
+            thread::spawn(move || {
+                let resultado = sugestoes::buscar(&termo_thread);
+                sender_sugestoes.input(Mensagem::SugestoesRecebidas {
+                    geracao,
+                    termo: termo_thread,
+                    sugestoes: resultado,
+                });
             });
         });
+        self.debounce_sugestoes.set(Some(fonte));
+    }
+
+    /// Cancela a requisição de autocomplete agendada, se houver.
+    fn cancelar_debounce(&self) {
+        if let Some(fonte) = self.debounce_sugestoes.take() {
+            fonte.remove();
+        }
     }
 
     /// Fecha e esvazia o dropdown de sugestões.
     fn limpar_sugestoes(&mut self) {
+        self.cancelar_debounce();
         self.sugestoes_popover.popdown();
         while let Some(filho) = self.sugestoes_lista.first_child() {
             self.sugestoes_lista.remove(&filho);
@@ -1418,22 +1449,20 @@ impl JanelaPrincipal {
     }
 
     /// Redesenha grade e coluna lateral depois que as miniaturas chegaram.
+    ///
+    /// Recria os itens do modelo para forçar o `bind` da fábrica; a grade
+    /// reconstrói apenas as células visíveis.
     fn redesenhar_cartoes(&mut self, sender: &ComponentSender<Self>) {
         let posicao = self.rolagem.vadjustment().value();
-        self.limpar_grade();
+        let itens: Vec<gtk::glib::BoxedAnyObject> = self
+            .videos
+            .iter()
+            .cloned()
+            .map(gtk::glib::BoxedAnyObject::new)
+            .collect();
+        let total = self.modelo.n_items();
+        self.modelo.splice(0, total, &itens);
 
-        for (indice, video) in self.videos.iter().enumerate() {
-            let cartao = montar_cartao(video, indice, sender);
-            self.grade.attach(
-                &cartao,
-                (indice % COLUNAS) as i32,
-                (indice / COLUNAS) as i32,
-                1,
-                1,
-            );
-        }
-
-        self.grade.queue_resize();
         if self.modo_player {
             self.atualizar_lateral(sender);
         } else {
@@ -1786,7 +1815,9 @@ fn montar(
     raiz.append(&topo);
     raiz.append(&corpo);
 
-    janela.set_child(Some(&raiz));
+    // ToastOverlay fica acima de tudo para avisos curtos do libadwaita.
+    widgets.toasts.set_child(Some(&raiz));
+    janela.set_child(Some(&widgets.toasts));
 
     let tecla = gtk::EventControllerKey::new();
     let janela_tecla = janela.clone();
@@ -2083,6 +2114,16 @@ fn montar_topo(
     let sender_u = sender.clone();
     atualizar_app.connect_clicked(move |_| sender_u.input(Mensagem::BuscarAtualizacao));
 
+    let atalhos = gtk::Button::with_label("Atalhos do teclado");
+    atalhos.add_css_class("flat");
+    let janela_atalhos = janela.clone();
+    atalhos.connect_clicked(move |_| mostrar_atalhos(&janela_atalhos));
+
+    let sobre = gtk::Button::with_label("Sobre o RustTube");
+    sobre.add_css_class("flat");
+    let janela_sobre = janela.clone();
+    sobre.connect_clicked(move |_| mostrar_sobre(&janela_sobre));
+
     let abrir_config = gtk::Button::with_label("Abrir configuração");
     abrir_config.add_css_class("flat");
     abrir_config.connect_clicked(move |_| {
@@ -2118,6 +2159,8 @@ fn montar_topo(
     menu_caixa.append(&atualizar_app);
     menu_caixa.append(&abrir_config);
     menu_caixa.append(&voltar_lista);
+    menu_caixa.append(&atalhos);
+    menu_caixa.append(&sobre);
     menu_caixa.append(&dica);
     menu_caixa.append(&sair);
     menu.set_child(Some(&menu_caixa));
@@ -2174,6 +2217,7 @@ fn montar_corpo(
     let conteudo = gtk::Box::new(gtk::Orientation::Vertical, 0);
     conteudo.add_css_class("conteudo");
     conteudo.set_hexpand(true);
+    conteudo.set_vexpand(true);
     conteudo.set_margin_start(32);
     conteudo.set_margin_end(50);
     conteudo.set_margin_top(20);
@@ -2186,30 +2230,87 @@ fn montar_corpo(
     estado.set_margin_bottom(14);
     conteudo.append(&estado);
 
-    let grade = gtk::Grid::new();
-    grade.set_column_spacing(16);
-    grade.set_row_spacing(8);
-    grade.set_column_homogeneous(true);
-    grade.set_halign(gtk::Align::Fill);
+    // Grade virtualizada: só as células visíveis viram widgets, as colunas se
+    // adaptam à largura da janela e o bind é refeito quando as miniaturas
+    // terminam de baixar.
+    let modelo = gio::ListStore::new::<gtk::glib::BoxedAnyObject>();
+    let grade = gtk::GridView::builder()
+        .min_columns(2)
+        .max_columns(5)
+        .single_click_activate(true)
+        .build();
+    grade.add_css_class("grade-videos");
     grade.set_hexpand(true);
-    grade.set_valign(gtk::Align::Start);
-    conteudo.append(&grade);
+    grade.set_vexpand(true);
+    // A altura das linhas vem do tamanho natural das células, não do mínimo,
+    // para a miniatura 16:9 (altura-para-largura) não colapsar.
+    grade.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
 
-    let botao_mais = gtk::Button::with_label("Carregar mais");
-    botao_mais.add_css_class("botao-mais");
-    botao_mais.set_halign(gtk::Align::Center);
-    botao_mais.set_margin_top(16);
-    botao_mais.set_margin_bottom(8);
-    botao_mais.set_visible(false);
-    let sender_mais = sender.clone();
-    botao_mais.connect_clicked(move |_| sender_mais.input(Mensagem::CarregarMais));
-    conteudo.append(&botao_mais);
+    let selecao = gtk::SingleSelection::new(Some(modelo.clone()));
+    selecao.set_autoselect(false);
+    selecao.set_can_unselect(true);
+    grade.set_model(Some(&selecao));
+
+    let fabrica = gtk::SignalListItemFactory::new();
+    fabrica.connect_setup(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        item.set_activatable(true);
+        item.set_focusable(false);
+    });
+
+    let sender_bind = sender.clone();
+    fabrica.connect_bind(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let Some(objeto) = item.item().and_downcast::<gtk::glib::BoxedAnyObject>() else {
+            return;
+        };
+        let Ok(video) = objeto.try_borrow::<VideoResumo>() else {
+            return;
+        };
+        let cartao = montar_cartao(&video, item.position() as usize, &sender_bind);
+        item.set_child(Some(&cartao));
+    });
+    grade.set_factory(Some(&fabrica));
+
+    let selecao_ativar = selecao.clone();
+    let sender_ativar = sender.clone();
+    grade.connect_activate(move |_, posicao| {
+        let Some(objeto) = selecao_ativar.item(posicao) else {
+            return;
+        };
+        let Ok(objeto) = objeto.downcast::<gtk::glib::BoxedAnyObject>() else {
+            return;
+        };
+        let Ok(video) = objeto.try_borrow::<VideoResumo>() else {
+            return;
+        };
+        sender_ativar.input(Mensagem::AbrirVideo {
+            url: video.url.clone(),
+            titulo: video.titulo.clone(),
+            canal: video.canal.clone(),
+        });
+    });
 
     let rolagem = gtk::ScrolledWindow::new();
     rolagem.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     rolagem.set_hexpand(true);
     rolagem.set_vexpand(true);
-    rolagem.set_child(Some(&conteudo));
+    rolagem.set_child(Some(&grade));
+    conteudo.append(&rolagem);
+
+    let botao_mais = gtk::Button::with_label("Carregar mais");
+    botao_mais.add_css_class("botao-mais");
+    botao_mais.set_halign(gtk::Align::Center);
+    botao_mais.set_margin_top(12);
+    botao_mais.set_margin_bottom(8);
+    botao_mais.set_visible(false);
+    let sender_mais = sender.clone();
+    botao_mais.connect_clicked(move |_| sender_mais.input(Mensagem::CarregarMais));
+    conteudo.append(&botao_mais);
 
     let sender_scroll = sender.clone();
     rolagem.vadjustment().connect_value_changed(move |adj| {
@@ -2219,12 +2320,13 @@ fn montar_corpo(
         }
     });
 
-    principal.append(&rolagem);
+    let toasts = adw::ToastOverlay::new();
 
     // Coluna de recomendações do modo "assistindo" (oculta fora dele).
     let (coluna_direita, titulo_lateral, lista_lateral) = montar_coluna_direita(sender);
     coluna_direita.set_visible(false);
 
+    principal.append(&conteudo);
     corpo.append(&principal);
     corpo.append(&coluna_direita);
 
@@ -2232,7 +2334,7 @@ fn montar_corpo(
         corpo,
         Widgets {
             topo: topo.clone(),
-            grade,
+            modelo,
             rolagem,
             estado,
             filtros,
@@ -2246,6 +2348,7 @@ fn montar_corpo(
             sugestoes_popover: busca.popover,
             sugestoes_lista: busca.lista,
             sugestoes_textos: busca.textos,
+            toasts,
         },
     )
 }
@@ -2731,15 +2834,19 @@ fn montar_cartao(
     sender: &ComponentSender<JanelaPrincipal>,
 ) -> gtk::Box {
     let cartao = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    cartao.add_css_class("cartao");
     cartao.set_hexpand(true);
     cartao.set_width_request(0);
     cartao.set_cursor_from_name(Some("pointer"));
 
-    let miniatura = gtk::Overlay::new();
+    // `GtkOverlay` mede com tamanho constante, então o `AspectFrame` não
+    // recebe altura-para-largura e a miniatura colapsa dentro da grade. Um
+    // `GtkGrid` com o mesmo filho na única célula propaga a medida do
+    // `GtkPicture` (altura-para-largura) e permite sobrepor a etiqueta.
+    let miniatura = gtk::Grid::new();
     miniatura.add_css_class("miniatura");
     miniatura.set_overflow(gtk::Overflow::Hidden);
     miniatura.set_hexpand(true);
-    miniatura.set_size_request(-1, 202);
 
     let caminho = youtube::caminho_miniatura(&video.id);
 
@@ -2751,7 +2858,7 @@ fn montar_cartao(
         foto.set_hexpand(true);
         foto.set_halign(gtk::Align::Fill);
         foto.set_valign(gtk::Align::Fill);
-        miniatura.set_child(Some(&foto));
+        miniatura.attach(&foto, 0, 0, 1, 1);
     } else {
         let fundo = gtk::Box::new(gtk::Orientation::Vertical, 0);
         fundo.set_halign(gtk::Align::Center);
@@ -2759,19 +2866,27 @@ fn montar_cartao(
         let texto = gtk::Label::new(Some("RustTube"));
         texto.add_css_class("logo-nome");
         fundo.append(&texto);
-        miniatura.set_child(Some(&fundo));
+        miniatura.attach(&fundo, 0, 0, 1, 1);
     }
 
     if video.ao_vivo {
         let etiqueta = etiqueta_miniatura("AO VIVO");
         etiqueta.add_css_class("ao-vivo");
-        miniatura.add_overlay(&etiqueta);
+        miniatura.attach(&etiqueta, 0, 0, 1, 1);
     } else if let Some(segundos) = video.duracao_segundos {
         let etiqueta = etiqueta_miniatura(&formato::duracao(Some(segundos)));
-        miniatura.add_overlay(&etiqueta);
+        miniatura.attach(&etiqueta, 0, 0, 1, 1);
     }
 
-    cartao.append(&miniatura);
+    // A moldura 16:9 mantém a miniatura proporcional em qualquer largura de
+    // coluna (2 a 5 colunas na grade responsiva).
+    let moldura = gtk::AspectFrame::new(0.5, 0.5, 16.0 / 9.0, false);
+    moldura.add_css_class("miniatura-moldura");
+    moldura.set_hexpand(true);
+    moldura.set_overflow(gtk::Overflow::Hidden);
+    moldura.set_child(Some(&miniatura));
+
+    cartao.append(&moldura);
 
     let info = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     info.set_margin_top(12);
@@ -2834,21 +2949,6 @@ fn montar_cartao(
     info.append(&textos);
 
     cartao.append(&info);
-
-    let clique = gtk::GestureClick::new();
-    clique.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let sender_clique = sender.clone();
-    let url = video.url.clone();
-    let titulo_clique = video.titulo.clone();
-    let canal_clique = video.canal.clone();
-    clique.connect_released(move |_, _, _, _| {
-        sender_clique.input(Mensagem::AbrirVideo {
-            url: url.clone(),
-            titulo: titulo_clique.clone(),
-            canal: canal_clique.clone(),
-        });
-    });
-    cartao.add_controller(clique);
 
     cartao
 }
@@ -2945,4 +3045,66 @@ fn montar_linha_sugestao(
 
     linha.set_child(Some(&caixa));
     linha
+}
+
+/// Adiciona um atalho à janela nativa de atalhos do GTK.
+fn adicionar_atalho(grupo: &gtk::ShortcutsGroup, titulo: &str, acelerador: &str) {
+    let atalho = gtk::ShortcutsShortcut::builder()
+        .title(titulo)
+        .accelerator(acelerador)
+        .build();
+    grupo.append(&atalho);
+}
+
+/// Mostra a janela nativa de atalhos do GTK4.
+fn mostrar_atalhos(janela: &gtk::ApplicationWindow) {
+    let janela_atalhos = gtk::ShortcutsWindow::builder()
+        .transient_for(janela)
+        .modal(true)
+        .title("Atalhos do RustTube")
+        .build();
+
+    let reproducao = gtk::ShortcutsSection::builder().title("Reprodução").build();
+    let grupo = gtk::ShortcutsGroup::builder().title("Player").build();
+    adicionar_atalho(&grupo, "Pausar ou continuar", "space");
+    adicionar_atalho(&grupo, "Voltar 10 s", "j");
+    adicionar_atalho(&grupo, "Avançar 10 s", "l");
+    adicionar_atalho(&grupo, "Ativar ou desativar mudo", "m");
+    adicionar_atalho(&grupo, "Aumentar volume", "Up");
+    adicionar_atalho(&grupo, "Diminuir volume", "Down");
+    adicionar_atalho(&grupo, "Tela cheia", "F11");
+    adicionar_atalho(&grupo, "Sair da tela cheia", "Escape");
+    reproducao.append(&grupo);
+    janela_atalhos.add_section(&reproducao);
+
+    let busca = gtk::ShortcutsSection::builder().title("Busca").build();
+    let grupo = gtk::ShortcutsGroup::builder()
+        .title("Campo de busca")
+        .build();
+    adicionar_atalho(&grupo, "Pesquisar", "Return");
+    adicionar_atalho(&grupo, "Escolher sugestão", "Down");
+    adicionar_atalho(&grupo, "Fechar sugestões", "Escape");
+    busca.append(&grupo);
+    janela_atalhos.add_section(&busca);
+
+    janela_atalhos.present();
+}
+
+/// Mostra a janela "Sobre" nativa do libadwaita.
+fn mostrar_sobre(janela: &gtk::ApplicationWindow) {
+    let sobre = adw::AboutWindow::builder()
+        .transient_for(janela)
+        .modal(true)
+        .application_name("RustTube")
+        .application_icon("rusttube")
+        .version(env!("CARGO_PKG_VERSION"))
+        .developer_name("RustTube contributors")
+        .developers(vec!["Gabriel"])
+        .comments("Player de YouTube leve para Linux")
+        .copyright("© 2026 RustTube contributors")
+        .website("https://github.com/usergabrielXXX/RustTube")
+        .issue_url("https://github.com/usergabrielXXX/RustTube/issues")
+        .license_type(gtk::License::MitX11)
+        .build();
+    sobre.present();
 }

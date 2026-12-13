@@ -316,6 +316,36 @@ button.botao-mais:hover {
   background-color: #0f0f0f;
 }
 
+/* Grade responsiva de vídeos (GtkGridView). */
+.grade-videos {
+  background-color: transparent;
+}
+
+.grade-videos row,
+.grade-videos > child {
+  background-color: transparent;
+}
+
+.cartao {
+  margin: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  transition: background-color 150ms ease-out;
+}
+
+.cartao:hover {
+  background-color: #1a1a1a;
+}
+
+.cartao:hover .miniatura {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.miniatura-moldura {
+  border-radius: 12px;
+  transition: box-shadow 150ms ease-out;
+}
+
 .miniatura {
   background-color: #1f1f1f;
   border-radius: 12px;
@@ -351,9 +381,21 @@ button.botao-mais:hover {
   font-weight: 600;
 }
 
-.canal {
+button.canal {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  min-height: 0;
   color: #aaaaaa;
   font-size: 12px;
+  transition: color 120ms ease-out;
+}
+
+button.canal:hover {
+  background-color: transparent;
+  color: #f1f1f1;
 }
 
 .meta {
@@ -550,4 +592,26 @@ button.cartao-lateral:hover {
 
 button.cartao-lateral .titulo-video {
   font-size: 13px;
+}
+
+/* Transições suaves em botões, linhas e cartões. */
+button,
+menubutton,
+row {
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+scrollbar slider {
+  background-color: #4a4a4a;
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 3px;
+}
+
+scrollbar slider:hover {
+  background-color: #6a6a6a;
+}
+
+scrollbar slider:active {
+  background-color: #8a8a8a;
 }
