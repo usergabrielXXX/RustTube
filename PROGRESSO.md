@@ -7,7 +7,7 @@
 > **Última atualização:** 2026-12-13 00:55 -04
 > **Branch:** `main`
 > **Remoto:** `git@github.com:usergabrielXXX/RustTube.git`
-> **Último commit:** `a15e316` (remove referências a Wayland)
+> **Último commit:** `2a1a783` (qualidade/erros/validação)
 
 ## Estado em uma olhada
 
