@@ -1,0 +1,12 @@
+.obj/
+*.o
+*.a
+*.dSYM/
+qjs
+qjs-debug
+qjsc
+run-test262
+run-test262-debug
+unicode_gen
+hello
+test_fib

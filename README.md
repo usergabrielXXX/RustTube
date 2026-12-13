@@ -221,6 +221,11 @@ scripts/           empacotamento .deb
 - [`PROGRESSO.md`](PROGRESSO.md): diário de bordo com data, hora e fuso.
 - [`docs/FULL-CLIENT.md`](docs/FULL-CLIENT.md): planejamento inicial arquivado.
 
+## Componentes de terceiros
+
+- **QuickJS** (Fabrice Bellard): https://bellard.org/quickjs/  
+  Código em `third_party/quickjs/` (licença em `third_party/quickjs/LICENSE`). Pode ser usado como runtime JS leve para o `yt-dlp`.
+
 ## Licença
 
 [MIT](LICENSE)
