@@ -39,6 +39,14 @@ impl ContaYoutube {
         Self
     }
 
+    /// Valida a configuração OAuth antes de abrir o navegador.
+    ///
+    /// Permite à interface avisar sobre credenciais ausentes sem exibir o
+    /// toast de "abrindo navegador" e sem iniciar uma thread inútil.
+    pub fn verificar_configuracao(&self, escopos: Vec<String>) -> Result<(), ErroConta> {
+        auth::oauth::ConfigOAuth::carregar(escopos).map(|_| ())
+    }
+
     /// Inicia o fluxo de login (OAuth 2.0 + PKCE) e persiste a sessão no keyring.
     pub fn entrar(&self, escopos: Vec<String>) -> Result<(), ErroConta> {
         let config = auth::oauth::ConfigOAuth::carregar(escopos)?;

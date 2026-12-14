@@ -1,0 +1,417 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
+use super::*;
+
+pub(super) fn montar_cartao_lateral(
+    video: &VideoResumo,
+    indice: usize,
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> gtk::Button {
+    let botao = gtk::Button::new();
+    botao.add_css_class("cartao-lateral");
+    botao.set_hexpand(true);
+    botao.set_cursor_from_name(Some("pointer"));
+
+    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    caixa.set_margin_all(6);
+
+    let miniatura = gtk::Overlay::new();
+    miniatura.add_css_class("miniatura-lateral");
+    miniatura.set_overflow(gtk::Overflow::Hidden);
+    miniatura.set_size_request(168, 94);
+    miniatura.set_halign(gtk::Align::Start);
+
+    let caminho = youtube::caminho_miniatura(&video.id);
+    if caminho.is_file() {
+        let foto = gtk::Picture::new();
+        foto.set_filename(Some(&caminho));
+        foto.set_content_fit(gtk::ContentFit::Cover);
+        foto.set_can_shrink(true);
+        foto.set_halign(gtk::Align::Fill);
+        foto.set_valign(gtk::Align::Fill);
+        miniatura.set_child(Some(&foto));
+    } else {
+        let fundo = gtk::Label::new(Some("RustTube"));
+        fundo.add_css_class("logo-nome");
+        fundo.set_halign(gtk::Align::Center);
+        fundo.set_valign(gtk::Align::Center);
+        miniatura.set_child(Some(&fundo));
+    }
+
+    if video.ao_vivo {
+        let etiqueta = etiqueta_miniatura("AO VIVO");
+        etiqueta.add_css_class("ao-vivo");
+        miniatura.add_overlay(&etiqueta);
+    } else if let Some(segundos) = video.duracao_segundos {
+        let etiqueta = etiqueta_miniatura(&formato::duracao(Some(segundos)));
+        miniatura.add_overlay(&etiqueta);
+    }
+
+    let textos = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    textos.set_hexpand(true);
+    textos.set_valign(gtk::Align::Start);
+
+    let titulo = gtk::Label::new(Some(&video.titulo));
+    titulo.add_css_class("titulo-video");
+    titulo.set_wrap(true);
+    titulo.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    titulo.set_lines(2);
+    titulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    titulo.set_xalign(0.0);
+    titulo.set_halign(gtk::Align::Fill);
+    titulo.set_hexpand(true);
+
+    let canal = video.canal.as_deref().unwrap_or("canal desconhecido");
+    let canal_rotulo = gtk::Label::new(Some(canal));
+    canal_rotulo.add_css_class("meta");
+    canal_rotulo.set_xalign(0.0);
+    canal_rotulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+
+    let mut partes = vec![formato::visualizacoes_compactas(video.visualizacoes)];
+    if let Some(publicado) = video
+        .publicado_em
+        .as_deref()
+        .and_then(formato::tempo_relativo)
+    {
+        partes.push(publicado);
+    }
+    let meta = gtk::Label::new(Some(&partes.join(" • ")));
+    meta.add_css_class("meta");
+    meta.set_xalign(0.0);
+    meta.set_ellipsize(gtk::pango::EllipsizeMode::End);
+
+    textos.append(&titulo);
+    textos.append(&canal_rotulo);
+    textos.append(&meta);
+
+    caixa.append(&miniatura);
+    caixa.append(&textos);
+    botao.set_child(Some(&caixa));
+
+    let _ = indice;
+
+    let sender_clique = sender.clone();
+    let url = video.url.clone();
+    let titulo_clique = video.titulo.clone();
+    let canal_clique = video.canal.clone();
+    botao.connect_clicked(move |_| {
+        enviar(
+            &sender_clique,
+            Mensagem::AbrirVideo {
+                url: url.clone(),
+                titulo: titulo_clique.clone(),
+                canal: canal_clique.clone(),
+            },
+        );
+    });
+
+    botao
+}
+
+pub(super) fn montar_cartao(
+    video: &VideoResumo,
+    indice: usize,
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> (gtk::Box, gtk::Grid) {
+    let cartao = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    cartao.add_css_class("cartao");
+    cartao.set_hexpand(true);
+    cartao.set_width_request(0);
+    cartao.set_cursor_from_name(Some("pointer"));
+
+    // `GtkOverlay` mede com tamanho constante, então o `AspectFrame` não
+    // recebe altura-para-largura e a miniatura colapsa dentro da grade. Um
+    // `GtkGrid` com o mesmo filho na única célula propaga a medida do
+    // `GtkPicture` (altura-para-largura) e permite sobrepor a etiqueta.
+    let miniatura = gtk::Grid::new();
+    miniatura.add_css_class("miniatura");
+    miniatura.set_overflow(gtk::Overflow::Hidden);
+    miniatura.set_hexpand(true);
+
+    let caminho = youtube::caminho_miniatura(&video.id);
+
+    if caminho.is_file() {
+        let foto = gtk::Picture::new();
+        foto.set_filename(Some(&caminho));
+        foto.set_content_fit(gtk::ContentFit::Cover);
+        foto.set_can_shrink(true);
+        foto.set_hexpand(true);
+        foto.set_halign(gtk::Align::Fill);
+        foto.set_valign(gtk::Align::Fill);
+        miniatura.attach(&foto, 0, 0, 1, 1);
+    } else {
+        let fundo = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        fundo.set_halign(gtk::Align::Center);
+        fundo.set_valign(gtk::Align::Center);
+        let texto = gtk::Label::new(Some("RustTube"));
+        texto.add_css_class("logo-nome");
+        fundo.append(&texto);
+        miniatura.attach(&fundo, 0, 0, 1, 1);
+    }
+
+    if video.ao_vivo {
+        let etiqueta = etiqueta_miniatura("AO VIVO");
+        etiqueta.add_css_class("ao-vivo");
+        miniatura.attach(&etiqueta, 0, 0, 1, 1);
+    } else if let Some(segundos) = video.duracao_segundos {
+        let etiqueta = etiqueta_miniatura(&formato::duracao(Some(segundos)));
+        miniatura.attach(&etiqueta, 0, 0, 1, 1);
+    }
+
+    // A moldura 16:9 mantém a miniatura proporcional em qualquer largura de
+    // coluna (2 a 5 colunas na grade responsiva).
+    let moldura = gtk::AspectFrame::new(0.5, 0.5, 16.0 / 9.0, false);
+    moldura.add_css_class("miniatura-moldura");
+    moldura.set_hexpand(true);
+    moldura.set_overflow(gtk::Overflow::Hidden);
+    moldura.set_child(Some(&miniatura));
+
+    cartao.append(&moldura);
+
+    let info = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    info.set_margin_top(12);
+    info.set_hexpand(true);
+
+    let canal = video.canal.as_deref().unwrap_or("canal desconhecido");
+
+    let avatar = gtk::Label::new(Some(&inicial(canal)));
+    avatar.add_css_class("avatar-canal");
+    avatar.add_css_class(classe_avatar(indice));
+    avatar.set_size_request(36, 36);
+    avatar.set_halign(gtk::Align::Center);
+    avatar.set_valign(gtk::Align::Start);
+
+    let textos = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    textos.set_hexpand(true);
+    textos.set_valign(gtk::Align::Start);
+
+    let titulo = gtk::Label::new(Some(&video.titulo));
+    titulo.add_css_class("titulo-video");
+    titulo.set_wrap(true);
+    titulo.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    titulo.set_lines(2);
+    titulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    titulo.set_xalign(0.0);
+    titulo.set_halign(gtk::Align::Fill);
+    titulo.set_hexpand(true);
+
+    let canal_rotulo = gtk::Button::with_label(canal);
+    canal_rotulo.add_css_class("flat");
+    canal_rotulo.add_css_class("canal");
+    canal_rotulo.set_halign(gtk::Align::Start);
+    if let Some(canal_id) = video.canal_id.clone() {
+        let sender_canal = sender.clone();
+        canal_rotulo.connect_clicked(move |_| {
+            let _ = sender_canal
+                .input_sender()
+                .send(Mensagem::AbrirCanal(canal_id.clone()));
+        });
+    }
+
+    let mut partes = vec![formato::visualizacoes_compactas(video.visualizacoes)];
+
+    if let Some(publicado) = video
+        .publicado_em
+        .as_deref()
+        .and_then(formato::tempo_relativo)
+    {
+        partes.push(publicado);
+    }
+
+    let meta = gtk::Label::new(Some(&partes.join(" • ")));
+    meta.add_css_class("meta");
+    meta.set_xalign(0.0);
+    meta.set_ellipsize(gtk::pango::EllipsizeMode::End);
+
+    textos.append(&titulo);
+    textos.append(&canal_rotulo);
+    textos.append(&meta);
+
+    info.append(&avatar);
+    info.append(&textos);
+
+    cartao.append(&info);
+
+    let clique = gtk::GestureClick::new();
+    let sender_clique = sender.clone();
+    let url = video.url.clone();
+    let titulo_clique = video.titulo.clone();
+    let canal_clique = video.canal.clone();
+    clique.connect_released(move |_, _, _, _| {
+        let _ = sender_clique.input_sender().send(Mensagem::AbrirVideo {
+            url: url.clone(),
+            titulo: titulo_clique.clone(),
+            canal: canal_clique.clone(),
+        });
+    });
+    cartao.add_controller(clique);
+
+    (cartao, miniatura)
+}
+
+/// Coloca a foto na miniatura de um cartão já montado, sem recriar a grade.
+///
+/// Retorna `true` quando uma imagem foi anexada. Mantém as etiquetas de
+/// duração/ao vivo por cima da foto e remove o espaço reservado "RustTube".
+pub(super) fn preencher_miniatura(miniatura: &gtk::Grid, id: &str) -> bool {
+    let mut filho = miniatura.first_child();
+    while let Some(widget) = filho {
+        if widget.downcast_ref::<gtk::Picture>().is_some() {
+            return false;
+        }
+        filho = widget.next_sibling();
+    }
+
+    let caminho = youtube::caminho_miniatura(id);
+    if !caminho.is_file() {
+        return false;
+    }
+
+    // Separa as etiquetas para recolocá-las por cima da foto.
+    let mut etiquetas = Vec::new();
+    let mut filho = miniatura.first_child();
+    while let Some(widget) = filho {
+        let proximo = widget.next_sibling();
+        if let Some(etiqueta) = widget.downcast_ref::<gtk::Label>() {
+            etiquetas.push(etiqueta.clone());
+        }
+        miniatura.remove(&widget);
+        filho = proximo;
+    }
+
+    let foto = gtk::Picture::new();
+    foto.set_filename(Some(&caminho));
+    foto.set_content_fit(gtk::ContentFit::Cover);
+    foto.set_can_shrink(true);
+    foto.set_hexpand(true);
+    foto.set_halign(gtk::Align::Fill);
+    foto.set_valign(gtk::Align::Fill);
+    miniatura.attach(&foto, 0, 0, 1, 1);
+
+    for etiqueta in etiquetas {
+        miniatura.attach(&etiqueta, 0, 0, 1, 1);
+    }
+
+    true
+}
+
+pub(super) fn etiqueta_miniatura(texto: &str) -> gtk::Label {
+    let etiqueta = gtk::Label::new(Some(texto));
+    etiqueta.add_css_class("duracao");
+    etiqueta.set_halign(gtk::Align::End);
+    etiqueta.set_valign(gtk::Align::End);
+    etiqueta.set_margin_end(8);
+    etiqueta.set_margin_bottom(8);
+    etiqueta
+}
+
+pub(super) fn inicial(canal: &str) -> String {
+    canal
+        .trim()
+        .chars()
+        .next()
+        .map(|caractere| caractere.to_uppercase().collect())
+        .unwrap_or_else(|| "?".to_string())
+}
+
+pub(super) fn classe_avatar(indice: usize) -> &'static str {
+    const CLASSES: [&str; 6] = [
+        "avatar-1", "avatar-2", "avatar-3", "avatar-4", "avatar-5", "avatar-6",
+    ];
+
+    CLASSES[indice % CLASSES.len()]
+}
+
+pub(super) fn botao_icone(icone: &str, tamanho: i32) -> gtk::Button {
+    let botao = gtk::Button::new();
+    botao.add_css_class("icone");
+    botao.set_cursor_from_name(Some("pointer"));
+
+    let imagem = gtk::Image::from_icon_name(icone);
+    imagem.set_pixel_size(tamanho);
+    botao.set_child(Some(&imagem));
+
+    botao
+}
+
+/// Monta uma linha do dropdown de sugestões.
+///
+/// Buscas recentes ganham ícone de histórico e um botão para removê-las;
+/// sugestões remotas ganham o ícone de pesquisa.
+pub(super) fn montar_linha_sugestao(
+    item: &Sugestao,
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> gtk::ListBoxRow {
+    let (texto, icone) = match item {
+        Sugestao::Recente(texto) => (texto, "document-open-recent-symbolic"),
+        Sugestao::Remota(texto) => (texto, "system-search-symbolic"),
+    };
+
+    let linha = gtk::ListBoxRow::new();
+    linha.set_activatable(true);
+    linha.set_can_focus(false);
+    linha.set_focus_on_click(false);
+
+    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    caixa.add_css_class("sugestoes-linha");
+
+    let imagem = gtk::Image::from_icon_name(icone);
+    imagem.set_pixel_size(16);
+    imagem.set_valign(gtk::Align::Center);
+    caixa.append(&imagem);
+
+    let rotulo = gtk::Label::new(Some(texto));
+    rotulo.add_css_class("sugestoes-texto");
+    rotulo.set_xalign(0.0);
+    rotulo.set_hexpand(true);
+    rotulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    caixa.append(&rotulo);
+
+    if matches!(item, Sugestao::Recente(_)) {
+        let remover = gtk::Button::new();
+        remover.add_css_class("sugestoes-remover");
+        remover.set_tooltip_text(Some("Remover do histórico de buscas"));
+        remover.set_focus_on_click(false);
+
+        let icone_remover = gtk::Image::from_icon_name("window-close-symbolic");
+        icone_remover.set_pixel_size(14);
+        remover.set_child(Some(&icone_remover));
+
+        let termo = texto.clone();
+        let sender_remover = sender.clone();
+        remover.connect_clicked(move |_| {
+            let _ = sender_remover
+                .input_sender()
+                .send(Mensagem::RemoverBuscaRecente(termo.clone()));
+        });
+        caixa.append(&remover);
+    }
+
+    linha.set_child(Some(&caixa));
+    linha
+}
+
+pub(super) fn extrair_parametro_url(texto: &str, nome: &str) -> Option<String> {
+    let texto = texto.trim();
+    let consulta = texto.split_once('?').map(|(_, q)| q).unwrap_or(texto);
+    for par in consulta.split('&') {
+        let mut partes = par.splitn(2, '=');
+        let chave = partes.next().unwrap_or_default();
+        let valor = partes.next().unwrap_or_default();
+        if chave == nome && !valor.is_empty() {
+            return Some(valor.to_string());
+        }
+    }
+    // aceita colar só o ID da playlist
+    if nome == "list"
+        && (texto.starts_with("PL")
+            || texto.starts_with("UU")
+            || texto.starts_with("OL")
+            || texto.starts_with("RD"))
+        && !texto.contains(' ')
+    {
+        return Some(texto.to_string());
+    }
+    None
+}

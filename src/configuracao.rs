@@ -9,6 +9,10 @@ use serde_json::Value;
 /// Variável de ambiente que tem prioridade sobre o arquivo de configuração.
 pub const VARIAVEL_CHAVE: &str = "RUSTTUBE_YOUTUBE_API_KEY";
 
+/// Variáveis de ambiente do cliente OAuth (vencem o arquivo de configuração).
+pub const VARIAVEL_CLIENT_ID: &str = "RUSTTUBE_GOOGLE_CLIENT_ID";
+pub const VARIAVEL_CLIENT_SECRET: &str = "RUSTTUBE_GOOGLE_CLIENT_SECRET";
+
 /// Caminho do arquivo de configuração, seguindo o padrão XDG.
 ///
 /// Fica fora do repositório de propósito: a chave da API não deve ser
@@ -63,6 +67,42 @@ fn normalizar_chave(chave: &str) -> Option<String> {
     } else {
         Some(chave.to_string())
     }
+}
+
+/// Client ID do OAuth Desktop configurado (ambiente ou `config.json`).
+///
+/// A variável `RUSTTUBE_GOOGLE_CLIENT_ID` vence a chave `google_client_id`
+/// (ou `client_id`) do arquivo. O valor não é logado.
+pub fn oauth_client_id() -> Option<String> {
+    normalizar_credencial(std::env::var(VARIAVEL_CLIENT_ID).ok())
+        .or_else(|| credencial_do_arquivo("google_client_id"))
+        .or_else(|| credencial_do_arquivo("client_id"))
+}
+
+/// Client secret do OAuth Desktop, quando configurado.
+///
+/// O Google exige o segredo mesmo no fluxo PKCE de cliente desktop; ele não é
+/// um segredo real, mas o arquivo deve continuar com permissão `600`.
+pub fn oauth_client_secret() -> Option<String> {
+    normalizar_credencial(std::env::var(VARIAVEL_CLIENT_SECRET).ok())
+        .or_else(|| credencial_do_arquivo("google_client_secret"))
+        .or_else(|| credencial_do_arquivo("client_secret"))
+}
+
+fn credencial_do_arquivo(chave: &str) -> Option<String> {
+    let texto = fs::read_to_string(caminho_configuracao()).ok()?;
+    interpretar_credencial(&texto, chave)
+}
+
+fn interpretar_credencial(texto: &str, chave: &str) -> Option<String> {
+    let configuracao: Value = serde_json::from_str(texto).ok()?;
+    normalizar_credencial(Some(configuracao.get(chave)?.as_str()?.to_string()))
+}
+
+fn normalizar_credencial(valor: Option<String>) -> Option<String> {
+    valor
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 /// Política local de verificação de assinatura das atualizações.
@@ -228,6 +268,27 @@ mod testes {
     #[test]
     fn ignora_json_invalido() {
         assert_eq!(interpretar_chave("não é json"), None);
+    }
+
+    #[test]
+    fn le_credenciais_oauth_do_json() {
+        let texto = r#"{"google_client_id":"  id-de-teste  ","google_client_secret":" segredo "}"#;
+        assert_eq!(
+            interpretar_credencial(texto, "google_client_id").as_deref(),
+            Some("id-de-teste")
+        );
+        assert_eq!(
+            interpretar_credencial(texto, "google_client_secret").as_deref(),
+            Some("segredo")
+        );
+        assert_eq!(
+            interpretar_credencial(texto, "google_client_id_vazio"),
+            None
+        );
+        assert_eq!(
+            interpretar_credencial(r#"{"google_client_id":"   "}"#, "google_client_id"),
+            None
+        );
     }
 
     #[test]

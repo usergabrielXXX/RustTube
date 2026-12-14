@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
+use std::collections::HashMap;
+use std::fs;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde_json::Value;
+
+use crate::comando;
+use crate::configuracao;
+use crate::erro::Erro;
+use crate::video::VideoResumo;
+
+/// Região usada nas buscas e tendências quando nenhuma é informada.
+pub const REGIAO_PADRAO: &str = "BR";
+
+/// A API devolve no máximo 50 itens por página.
+const LIMITE_MAXIMO: usize = 50;
+
+const BASE_API: &str = "https://www.googleapis.com/youtube/v3";
+
+mod http;
+mod miniaturas;
+mod parsers;
+#[cfg(test)]
+mod testes;
+
+pub(crate) use self::http::*;
+pub(crate) use self::miniaturas::*;
+pub(crate) use self::parsers::*;
+
+/// Indica se a API pode ser usada (chave configurada).
+pub fn configurada() -> bool {
+    configuracao::tem_chave_youtube()
+}
+
+/// Vídeos em alta na região, opcionalmente filtrados por categoria.
+///
+/// Custa 1 unidade de cota por chamada, independentemente do limite.
+pub fn em_alta(
+    regiao: &str,
+    categoria: Option<&str>,
+    limite: usize,
+) -> Result<Vec<VideoResumo>, Erro> {
+    Ok(em_alta_pagina(regiao, categoria, limite, None)?.videos)
+}
+
+/// Tendências com suporte a paginação.
+pub fn em_alta_pagina(
+    regiao: &str,
+    categoria: Option<&str>,
+    limite: usize,
+    pagina: Option<&str>,
+) -> Result<PaginaVideos, Erro> {
+    let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let mut parametros = vec![
+        ("part", "snippet,contentDetails,statistics"),
+        ("chart", "mostPopular"),
+        ("regionCode", regiao),
+        ("maxResults", limite.as_str()),
+    ];
+
+    if let Some(categoria) = categoria {
+        parametros.push(("videoCategoryId", categoria));
+    }
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+
+    let resposta = requisitar("videos", &parametros)?;
+    let videos = interpretar_lista(&resposta)?;
+    let proxima_pagina = texto_opcional(&resposta, "nextPageToken");
+    Ok(PaginaVideos {
+        videos,
+        proxima_pagina,
+    })
+}
+
+/// Página de resultados da API.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaginaVideos {
+    pub videos: Vec<VideoResumo>,
+    pub proxima_pagina: Option<String>,
+}
+
+/// Busca vídeos pela API oficial.
+///
+/// A busca custa 100 unidades; os detalhes (duração, views e ao vivo) custam
+/// mais 1 unidade por até 50 vídeos. Se os detalhes falharem, a lista básica da
+/// busca ainda é devolvida.
+pub fn buscar(termo: &str, limite: usize) -> Result<Vec<VideoResumo>, Erro> {
+    Ok(buscar_pagina(termo, limite, None)?.videos)
+}
+
+/// Busca vídeos com suporte a paginação.
+pub fn buscar_pagina(
+    termo: &str,
+    limite: usize,
+    pagina: Option<&str>,
+) -> Result<PaginaVideos, Erro> {
+    let termo = termo.trim();
+
+    if termo.is_empty() {
+        return Ok(PaginaVideos {
+            videos: Vec::new(),
+            proxima_pagina: None,
+        });
+    }
+
+    let limite = limite.clamp(1, LIMITE_MAXIMO);
+    let limite_texto = limite.to_string();
+    let mut parametros: Vec<(&str, &str)> = vec![
+        ("part", "snippet"),
+        ("type", "video"),
+        ("q", termo),
+        ("regionCode", REGIAO_PADRAO),
+        ("order", "relevance"),
+        ("safeSearch", "moderate"),
+        ("maxResults", limite_texto.as_str()),
+    ];
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+
+    let resposta = requisitar("search", &parametros)?;
+
+    let basicos = interpretar_busca(&resposta)?;
+    let proxima_pagina = texto_opcional(&resposta, "nextPageToken");
+
+    if basicos.is_empty() {
+        return Ok(PaginaVideos {
+            videos: basicos,
+            proxima_pagina,
+        });
+    }
+
+    let ids: Vec<String> = basicos.iter().map(|video| video.id.clone()).collect();
+
+    let videos = match detalhes(&ids) {
+        Ok(detalhados) => reordenar(detalhados, &ids),
+        Err(_) => basicos,
+    };
+    Ok(PaginaVideos {
+        videos,
+        proxima_pagina,
+    })
+}
+
+/// Completa os dados de vídeos a partir dos identificadores.
+pub fn detalhes(ids: &[String]) -> Result<Vec<VideoResumo>, Erro> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let lista = ids
+        .iter()
+        .take(LIMITE_MAXIMO)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(",");
+
+    let resposta = requisitar(
+        "videos",
+        &[
+            ("part", "snippet,contentDetails,statistics"),
+            ("id", lista.as_str()),
+            ("maxResults", "50"),
+        ],
+    )?;
+
+    interpretar_lista(&resposta)
+}
+
+/// Lista categorias de vídeo disponíveis para a região.
+pub fn categorias_video(regiao: &str) -> Result<Vec<CategoriaVideo>, Erro> {
+    let resposta = requisitar(
+        "videoCategories",
+        &[("part", "snippet"), ("regionCode", regiao), ("hl", "pt_BR")],
+    )?;
+    Ok(interpretar_categorias(&resposta))
+}
+
+/// Obtém dados públicos de canais por ID.
+#[allow(dead_code)]
+pub fn canais_por_ids(ids: &[String]) -> Result<Vec<CanalResumo>, Erro> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let lista = ids
+        .iter()
+        .take(LIMITE_MAXIMO)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(",");
+
+    let resposta = requisitar(
+        "channels",
+        &[
+            ("part", "snippet,statistics,contentDetails"),
+            ("id", lista.as_str()),
+            ("maxResults", "50"),
+        ],
+    )?;
+    Ok(interpretar_canais(&resposta))
+}
+
+/// Lista playlists públicas de um canal.
+#[allow(dead_code)]
+pub fn playlists_do_canal(id_canal: &str, limite: usize) -> Result<Vec<PlaylistResumo>, Erro> {
+    let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let resposta = requisitar(
+        "playlists",
+        &[
+            ("part", "snippet,contentDetails"),
+            ("channelId", id_canal),
+            ("maxResults", limite.as_str()),
+        ],
+    )?;
+    Ok(interpretar_playlists(&resposta))
+}
+
+/// Lista vídeos de uma playlist (inclusive uploads do canal).
+#[allow(dead_code)]
+pub fn itens_playlist(id_playlist: &str, limite: usize) -> Result<Vec<VideoResumo>, Erro> {
+    let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let resposta = requisitar(
+        "playlistItems",
+        &[
+            ("part", "snippet,contentDetails"),
+            ("playlistId", id_playlist),
+            ("maxResults", limite.as_str()),
+        ],
+    )?;
+    let basicos = interpretar_itens_playlist(&resposta)?;
+    if basicos.is_empty() {
+        return Ok(basicos);
+    }
+    let ids: Vec<String> = basicos.iter().map(|v| v.id.clone()).collect();
+    match detalhes(&ids) {
+        Ok(detalhados) => Ok(reordenar(detalhados, &ids)),
+        Err(_) => Ok(basicos),
+    }
+}
+
+/// Regiões suportadas pela API (para configuração).
+#[allow(dead_code)]
+pub fn regioes() -> Result<Vec<ItemI18n>, Erro> {
+    let resposta = requisitar("i18nRegions", &[("part", "snippet"), ("hl", "pt_BR")])?;
+    Ok(interpretar_i18n(&resposta, "gl"))
+}
+
+/// Idiomas suportados pela API (para configuração).
+#[allow(dead_code)]
+pub fn idiomas() -> Result<Vec<ItemI18n>, Erro> {
+    let resposta = requisitar("i18nLanguages", &[("part", "snippet"), ("hl", "pt_BR")])?;
+    Ok(interpretar_i18n(&resposta, "hl"))
+}
+
+/// Busca com filtros extras.
+#[allow(dead_code)]
+pub fn buscar_avancado(opcoes: &BuscaAvancada) -> Result<Vec<VideoResumo>, Erro> {
+    Ok(buscar_avancado_pagina(opcoes, None)?.videos)
+}
+
+/// Busca com filtros extras e paginação.
+pub fn buscar_avancado_pagina(
+    opcoes: &BuscaAvancada,
+    pagina: Option<&str>,
+) -> Result<PaginaVideos, Erro> {
+    let termo = opcoes.termo.trim();
+    if termo.is_empty() && opcoes.canal_id.is_none() && opcoes.relacionado_a.is_none() {
+        return Ok(PaginaVideos {
+            videos: Vec::new(),
+            proxima_pagina: None,
+        });
+    }
+
+    let limite = opcoes.limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let mut parametros: Vec<(&str, &str)> = vec![
+        ("part", "snippet"),
+        ("type", opcoes.tipo.as_deref().unwrap_or("video")),
+        ("maxResults", limite.as_str()),
+        ("safeSearch", "moderate"),
+    ];
+    if !termo.is_empty() {
+        parametros.push(("q", termo));
+    }
+    let regiao = opcoes.regiao.as_deref().unwrap_or(REGIAO_PADRAO);
+    parametros.push(("regionCode", regiao));
+    if let Some(ordem) = opcoes.ordem.as_deref() {
+        parametros.push(("order", ordem));
+    }
+    if let Some(canal) = opcoes.canal_id.as_deref() {
+        parametros.push(("channelId", canal));
+    }
+    if let Some(evento) = opcoes.evento_ao_vivo.as_deref() {
+        parametros.push(("eventType", evento));
+    }
+    if let Some(duracao) = opcoes.duracao.as_deref() {
+        parametros.push(("videoDuration", duracao));
+    }
+    if let Some(publicado_apos) = opcoes.publicado_apos.as_deref() {
+        parametros.push(("publishedAfter", publicado_apos));
+    }
+    if let Some(relacionado) = opcoes.relacionado_a.as_deref() {
+        parametros.push(("relatedToVideoId", relacionado));
+    }
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+
+    let resposta = requisitar("search", &parametros)?;
+    let basicos = interpretar_busca(&resposta)?;
+    let proxima_pagina = texto_opcional(&resposta, "nextPageToken");
+    if basicos.is_empty() {
+        return Ok(PaginaVideos {
+            videos: basicos,
+            proxima_pagina,
+        });
+    }
+    let ids: Vec<String> = basicos.iter().map(|video| video.id.clone()).collect();
+    let videos = match detalhes(&ids) {
+        Ok(detalhados) => reordenar(detalhados, &ids),
+        Err(_) => basicos,
+    };
+    Ok(PaginaVideos {
+        videos,
+        proxima_pagina,
+    })
+}
+
+#[derive(Debug, Clone, Default)]
+#[allow(dead_code)]
+pub struct BuscaAvancada {
+    pub termo: String,
+    pub limite: usize,
+    pub regiao: Option<String>,
+    pub ordem: Option<String>, // date, rating, relevance, title, viewCount
+    pub canal_id: Option<String>,
+    pub evento_ao_vivo: Option<String>, // live, completed, upcoming
+    pub duracao: Option<String>,        // short, medium, long
+    pub publicado_apos: Option<String>, // RFC3339
+    pub relacionado_a: Option<String>,
+    pub tipo: Option<String>, // video, channel, playlist
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaVideo {
+    pub id: String,
+    pub titulo: String,
+    pub atribuivel: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
+pub struct CanalResumo {
+    pub id: String,
+    pub titulo: String,
+    pub descricao: Option<String>,
+    pub miniatura: Option<String>,
+    pub inscritos: Option<u64>,
+    pub uploads_playlist: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
+pub struct PlaylistResumo {
+    pub id: String,
+    pub titulo: String,
+    pub canal: Option<String>,
+    pub quantidade_videos: Option<u64>,
+    pub miniatura: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
+pub struct ItemI18n {
+    pub codigo: String,
+    pub nome: String,
+}

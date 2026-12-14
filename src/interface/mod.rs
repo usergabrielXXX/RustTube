@@ -1,0 +1,438 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
+use crate::erro::Erro;
+use crate::player::EventoPlayer;
+use crate::video::VideoResumo;
+use crate::{
+    atualizacao, biblioteca, fonte, formato, player, sponsorblock, sugestoes, youtube, ytdlp,
+};
+use relm4::adw;
+use relm4::gtk;
+use relm4::gtk::gio::prelude::*;
+use relm4::gtk::prelude::*;
+use relm4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::thread;
+use std::time::Duration;
+
+/// Número de colunas da grade de vídeos (layout estável).
+const COLUNAS: usize = 3;
+
+#[derive(Clone, Debug)]
+enum Consulta {
+    Tendencias,
+    Busca(String),
+}
+
+/// Item exibido no dropdown de sugestões da busca.
+#[derive(Clone, Debug, PartialEq)]
+enum Sugestao {
+    Recente(String),
+    Remota(String),
+}
+
+impl Sugestao {
+    fn texto(&self) -> &str {
+        match self {
+            Sugestao::Recente(texto) | Sugestao::Remota(texto) => texto,
+        }
+    }
+}
+
+/// Widgets do dropdown de sugestões, criados junto com o topo.
+struct BuscaWidgets {
+    entrada: gtk::Entry,
+    popover: gtk::Popover,
+    lista: gtk::ListBox,
+    textos: Rc<RefCell<Vec<String>>>,
+}
+
+struct JanelaPrincipal {
+    /// Texto que descreve a lista atual (tendências ou busca).
+    cabecalho: String,
+    /// Evita que uma resposta antiga sobrescreva uma busca mais recente.
+    geracao: u64,
+    topo: gtk::CenterBox,
+    /// Grade manual de cartões (fallback estável; sem GridView).
+    grade: gtk::Grid,
+    rolagem: gtk::ScrolledWindow,
+    estado: gtk::Label,
+    filtros: gtk::Box,
+    coluna_direita: gtk::Box,
+    titulo_lateral: gtk::Label,
+    lista_lateral: gtk::Box,
+    /// Layout de "assistindo": player à esquerda e lista à direita.
+    modo_player: bool,
+    barra: BarraPlayer,
+    /// ID do vídeo atual, usado pelo SponsorBlock.
+    video_atual: Option<String>,
+    /// Canal do vídeo atual.
+    canal_atual: Option<String>,
+    /// Segmentos SponsorBlock do vídeo atual.
+    segmentos: Vec<sponsorblock::Segmento>,
+    /// Posição do último salto automático, para evitar laço de seek.
+    ultimo_salto: Option<f64>,
+    /// Janela principal (necessária para calcular geometria do embed).
+    janela: gtk::ApplicationWindow,
+    /// Área onde o mpv é embutido (X11).
+    area_video: gtk::DrawingArea,
+    /// Revelador do vídeo embutido.
+    revelador_video: gtk::Revealer,
+    /// Janela X11 filha usada pelo mpv.
+    video_embutido: Option<crate::embutido::JanelaVideo>,
+    /// Volume atual conhecido (0-100).
+    volume_atual: f64,
+    /// Volume para restaurar ao sair do mudo.
+    volume_antes_mudo: f64,
+    /// Habilita o pulo automático de trechos SponsorBlock.
+    sponsorblock_ativo: bool,
+    /// Consulta atual (para paginação).
+    consulta: Consulta,
+    /// Token da próxima página da API, quando houver.
+    proxima_pagina: Option<String>,
+    /// Vídeos já carregados na lista atual.
+    videos: Vec<VideoResumo>,
+    /// Grades de miniatura dos cartões, na mesma ordem de `videos`, para
+    /// receber as fotos no lugar sem remontar a grade.
+    miniaturas: Vec<gtk::Grid>,
+    /// Botão "Carregar mais".
+    botao_mais: gtk::Button,
+    /// Evita disparar várias cargas por rolagem.
+    carregando_mais: bool,
+    ordem_busca: String,
+    duracao_busca: String,
+    ao_vivo_busca: bool,
+    fila: Vec<VideoResumo>,
+    regiao: String,
+    idioma: String,
+    posicao_rolagem: f64,
+    /// Avança sozinho para o próximo vídeo da fila ao terminar.
+    autoplay_ativo: bool,
+    /// Qualidade preferida do vídeo (`auto`, `720`, `480`, `360`, `1080`, `best`).
+    qualidade: String,
+    /// Velocidade de reprodução (0,25x a 3x).
+    velocidade: f64,
+    /// Repetir o vídeo atual ao terminar.
+    repetir: bool,
+    /// Campo de busca, usado para preencher a sugestão aceita.
+    entrada_busca: gtk::Entry,
+    /// Dropdown de sugestões ancorado à caixa de busca.
+    sugestoes_popover: gtk::Popover,
+    sugestoes_lista: gtk::ListBox,
+    /// Textos das linhas visíveis, compartilhados com o handler de teclado.
+    sugestoes_textos: Rc<RefCell<Vec<String>>>,
+    /// Itens atualmente exibidos no dropdown.
+    sugestoes: Vec<Sugestao>,
+    /// Descarta respostas antigas do autocomplete.
+    geracao_sugestoes: u64,
+    /// Texto sendo aplicado por uma sugestão aceita (suprime o `changed`).
+    texto_suprimido: Option<String>,
+    /// Requisição de autocomplete agendada no loop principal.
+    debounce_sugestoes: Rc<Cell<Option<gtk::glib::SourceId>>>,
+    /// Camada de toasts do libadwaita para avisos curtos.
+    toasts: adw::ToastOverlay,
+}
+
+struct Widgets {
+    topo: gtk::CenterBox,
+    grade: gtk::Grid,
+    rolagem: gtk::ScrolledWindow,
+    estado: gtk::Label,
+    filtros: gtk::Box,
+    area_video: gtk::DrawingArea,
+    revelador_video: gtk::Revealer,
+    botao_mais: gtk::Button,
+    coluna_direita: gtk::Box,
+    titulo_lateral: gtk::Label,
+    lista_lateral: gtk::Box,
+    entrada_busca: gtk::Entry,
+    sugestoes_popover: gtk::Popover,
+    sugestoes_lista: gtk::ListBox,
+    sugestoes_textos: Rc<RefCell<Vec<String>>>,
+    toasts: adw::ToastOverlay,
+}
+
+/// Barra de reprodução na base da janela.
+struct BarraPlayer {
+    revelador: gtk::Revealer,
+    icone_pausa: gtk::Image,
+    escala: gtk::Scale,
+    tempo: gtk::Label,
+    volume: gtk::Scale,
+    icone_volume: gtk::Image,
+    autoplay: gtk::ToggleButton,
+    icone_tela_cheia: gtk::Image,
+    /// Verdadeiro enquanto o usuário arrasta a barra de posição; nesse
+    /// intervalo os eventos do mpv não reposicionam o controle.
+    ajustando: Rc<Cell<bool>>,
+}
+
+#[derive(Debug)]
+enum Mensagem {
+    Buscar(String),
+    /// Texto do campo de busca mudou (dispara o autocomplete).
+    TextoBusca(String),
+    /// Campo de busca ganhou foco: reabre o dropdown sem nova requisição.
+    MostrarSugestoes,
+    /// Fecha o dropdown (clique fora, perda de foco ou Esc).
+    FecharSugestoes,
+    /// Resposta do autocomplete remoto.
+    SugestoesRecebidas {
+        geracao: u64,
+        termo: String,
+        sugestoes: Result<Vec<String>, Erro>,
+    },
+    /// Uma sugestão foi escolhida (clique ou teclado).
+    AceitarSugestao(String),
+    /// Remove uma busca do histórico local.
+    RemoverBuscaRecente(String),
+    /// Conta YouTube (OAuth).
+    ContaEntrar,
+    ContaSair,
+    ContaStatus,
+    ContaResultado(String),
+    CarregarTendencias,
+    Resultados {
+        geracao: u64,
+        videos: Result<(Vec<VideoResumo>, Option<String>), Erro>,
+        anexar: bool,
+    },
+    MiniaturasProntas {
+        geracao: u64,
+    },
+    CarregarMais,
+    AbrirVideo {
+        url: String,
+        titulo: String,
+        canal: Option<String>,
+    },
+    Reproducao {
+        titulo: String,
+        resultado: Result<(), Erro>,
+    },
+    AlternarPausa,
+    AlternarMudo,
+    AlternarAutoplay(bool),
+    AlternarTelaCheia,
+    AtualizarTelaCheia,
+    AjustarVideo,
+    AjustarVolume(f64),
+    Mover(f64),
+    IrPara(f64),
+    Volume(f64),
+    Parar,
+    Controle(Result<(), Erro>),
+    Parada(Result<(), Erro>),
+    Evento(EventoPlayer),
+    SponsorBlock {
+        video_id: String,
+        segmentos: Vec<sponsorblock::Segmento>,
+    },
+    AlternarSponsorBlock,
+    MostrarHistorico,
+    MostrarInscricoes,
+    GerenciarInscricoes,
+    DefinirFiltroOrdem(String),
+    DefinirFiltroDuracao(String),
+    DefinirFiltroAoVivo(bool),
+    TocarFila,
+    AbrirCanal(String),
+    TituloCabecalho {
+        geracao: u64,
+        texto: String,
+    },
+    DefinirQualidade(String),
+    DefinirVelocidade(f64),
+    AlternarRepeticao(bool),
+    AbrirCanalAtual,
+    VoltarLista,
+    BuscarAtualizacao,
+    ResultadoAtualizacao(Result<Option<String>, Erro>),
+}
+
+impl SimpleComponent for JanelaPrincipal {
+    type Init = ();
+    type Input = Mensagem;
+    type Output = ();
+    type Root = gtk::ApplicationWindow;
+    type Widgets = ();
+    fn init_root() -> Self::Root {
+        gtk::ApplicationWindow::builder()
+            .title("RustTube")
+            .default_width(1280)
+            .default_height(700)
+            .build()
+    }
+
+    fn init(
+        _init: Self::Init,
+        root: Self::Root,
+        sender: ComponentSender<Self>,
+    ) -> ComponentParts<Self> {
+        instalar_estilo();
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+
+        root.add_css_class("janela");
+        // Abre maximizado (como o YouTube), mas o gerenciador de janelas
+        // continua cuidando de fechar, minimizar e restaurar.
+        root.maximize();
+        let (widgets, barra) = montar(&root, &sender);
+
+        let prefs = biblioteca::carregar_preferencias();
+        let volume_inicial = prefs.volume.unwrap_or(100.0).clamp(0.0, 100.0);
+        let sponsor_ativo = prefs.sponsorblock.unwrap_or(true);
+        let autoplay_ativo = prefs.autoplay.unwrap_or(true);
+        let regiao = prefs.regiao.clone().unwrap_or_else(|| "BR".to_string());
+        let idioma = prefs.idioma.clone().unwrap_or_else(|| "pt_BR".to_string());
+        let qualidade = normalizar_qualidade(
+            &prefs
+                .qualidade
+                .clone()
+                .unwrap_or_else(|| "auto".to_string()),
+        )
+        .to_string();
+        let velocidade = prefs.velocidade.unwrap_or(1.0).clamp(0.25, 3.0);
+        let repetir = prefs.repetir.unwrap_or(false);
+        barra.volume.set_value(volume_inicial);
+        barra.autoplay.set_active(autoplay_ativo);
+
+        let model = JanelaPrincipal {
+            cabecalho: "Em alta no Brasil".to_string(),
+            geracao: 0,
+            topo: widgets.topo,
+            grade: widgets.grade,
+            rolagem: widgets.rolagem,
+            estado: widgets.estado,
+            filtros: widgets.filtros,
+            coluna_direita: widgets.coluna_direita,
+            titulo_lateral: widgets.titulo_lateral,
+            lista_lateral: widgets.lista_lateral,
+            modo_player: false,
+            barra,
+            video_atual: None,
+            canal_atual: None,
+            segmentos: Vec::new(),
+            ultimo_salto: None,
+            janela: root.clone(),
+            area_video: widgets.area_video,
+            revelador_video: widgets.revelador_video,
+            video_embutido: None,
+            volume_atual: volume_inicial,
+            volume_antes_mudo: if volume_inicial > 0.0 {
+                volume_inicial
+            } else {
+                100.0
+            },
+            sponsorblock_ativo: sponsor_ativo,
+            consulta: Consulta::Tendencias,
+            proxima_pagina: None,
+            videos: Vec::new(),
+            miniaturas: Vec::new(),
+            botao_mais: widgets.botao_mais,
+            carregando_mais: false,
+            ordem_busca: "relevance".to_string(),
+            duracao_busca: "any".to_string(),
+            ao_vivo_busca: false,
+            fila: Vec::new(),
+            regiao,
+            idioma,
+            posicao_rolagem: 0.0,
+            autoplay_ativo,
+            qualidade,
+            velocidade,
+            repetir,
+            entrada_busca: widgets.entrada_busca,
+            sugestoes_popover: widgets.sugestoes_popover,
+            sugestoes_lista: widgets.sugestoes_lista,
+            sugestoes_textos: widgets.sugestoes_textos,
+            sugestoes: Vec::new(),
+            geracao_sugestoes: 0,
+            texto_suprimido: None,
+            debounce_sugestoes: Rc::new(Cell::new(None)),
+            toasts: widgets.toasts,
+        };
+
+        // Fecha as sugestões quando a janela perde o foco (autohide desligado).
+        let sender_ativo = sender.clone();
+        model
+            .janela
+            .connect_notify_local(Some("is-active"), move |janela, _| {
+                if !janela.is_active() {
+                    let _ = sender_ativo.input_sender().send(Mensagem::FecharSugestoes);
+                }
+            });
+
+        // Mantém ícone e layout sincronizados com a tela cheia (inclusive F11).
+        let sender_fs = sender.clone();
+        model
+            .janela
+            .connect_notify_local(Some("fullscreened"), move |_, _| {
+                let _ = sender_fs.input_sender().send(Mensagem::AtualizarTelaCheia);
+            });
+
+        // Redimensionar a janela também reposiciona a área do vídeo embutido.
+        let sender_largura = sender.clone();
+        model
+            .area_video
+            .connect_notify_local(Some("width"), move |_, _| {
+                let _ = sender_largura.input_sender().send(Mensagem::AjustarVideo);
+            });
+        let sender_altura = sender.clone();
+        model
+            .area_video
+            .connect_notify_local(Some("height"), move |_, _| {
+                let _ = sender_altura.input_sender().send(Mensagem::AjustarVideo);
+            });
+
+        let sender_eventos = sender.clone();
+        player::iniciar_observador(move |evento| {
+            // Ignora eventos se o componente já foi encerrado (evita panic).
+            let _ = sender_eventos.input_sender().send(Mensagem::Evento(evento));
+        });
+
+        let _ = sender.input_sender().send(Mensagem::CarregarTendencias);
+
+        ComponentParts { model, widgets: () }
+    }
+
+    fn update(&mut self, mensagem: Self::Input, sender: ComponentSender<Self>) {
+        self.processar(mensagem, sender);
+    }
+}
+
+/// Envia uma mensagem para o componente sem entrar em pânico caso ele já
+/// tenha sido encerrado (por exemplo, eventos atrasados do player).
+fn enviar(sender: &ComponentSender<JanelaPrincipal>, mensagem: Mensagem) {
+    let _ = sender.input_sender().send(mensagem);
+}
+
+/// Abre a janela principal do RustTube.
+pub fn executar() -> Result<(), Erro> {
+    let programa = std::env::args()
+        .next()
+        .unwrap_or_else(|| "rusttube".to_string());
+    let app = RelmApp::new("br.rusttube.RustTube").with_args(vec![programa]);
+    app.run::<JanelaPrincipal>(());
+    Ok(())
+}
+
+mod ajustes;
+mod atualizacoes;
+mod barra;
+mod cartoes;
+mod construcao;
+mod dialogos;
+mod player_ui;
+mod resultados;
+mod sugestoes_ui;
+mod topo;
+
+use self::ajustes::*;
+use self::barra::*;
+use self::cartoes::*;
+use self::construcao::*;
+use self::dialogos::*;
+use self::sugestoes_ui::*;
+use self::topo::*;

@@ -709,3 +709,34 @@ dependências (`PATH` vazio) também validados.
 - Adicionado cabeçalho `SPDX-License-Identifier: MIT` em todos os `src/*.rs`.
 - Markdown atualizados para refletir licença/estado atual.
 
+
+### 2026-03-14 — correção UI (menu avatar / estabilidade)
+
+- Investigado bug reportado: menu do avatar não abria e aparecia `Gtk-CRITICAL gtk_widget_compute_point` no terminal.
+- Ajustes aplicados: `clique_fora` (captura na janela) passou a ignorar quando sugestões não estão visíveis e a negar/reivindicar sequência de gesto corretamente; envios de eventos do player/UI passaram a usar `input_sender().send(...)` para evitar panic no shutdown do componente Relm4.
+- A pedido do usuário, grade de resultados regredida de `GtkGridView` para `GtkGrid` manual (layout simples/estável), mantendo toasts/atalhos/sobre e integração de conta.
+- Módulo de conta permanece isolado em `src/youtube_account/` (ponte mínima na UI/CLI).
+- Validação: `cargo fmt`, `cargo test -q` (61), `cargo clippy --all-targets -- -D warnings`, `cargo build` OK. Sem commit/push.
+
+### 2026-12-14 — refatoração sem mudança de comportamento
+
+- `src/interface.rs` (3.214 linhas) dividido em `src/interface/`: `mod.rs`, `atualizacoes.rs`, `resultados.rs`, `sugestoes_ui.rs`, `player_ui.rs`, `construcao.rs`, `topo.rs`, `cartoes.rs`, `barra.rs`, `dialogos.rs` e `ajustes.rs`.
+- O corpo antigo do `update` virou o método `processar` em `atualizacoes.rs`; `update` apenas delega.
+- `src/player.rs` (1.081 linhas) dividido em `src/player/`: `mod.rs`, `processo.rs`, `controle.rs`, `eventos.rs` e `testes.rs`.
+- `src/youtube.rs` (1.062 linhas) dividido em `src/youtube/`: `mod.rs`, `http.rs`, `parsers.rs`, `miniaturas.rs` e `testes.rs`.
+- Nenhuma lógica alterada; apenas movimentação de código e ajuste de visibilidade (`pub(crate)`/`pub(super)`).
+- Validação: `cargo fmt --check`, `cargo test -q` (61), `cargo clippy --all-targets -- -D warnings`, `cargo build` e smoke test da interface sem `criticals`.
+
+### 2026-12-14 — pendências de UI
+
+- Todos os envios diretos `ComponentSender::input()` da interface foram substituídos pelo helper `enviar(...)`, que usa `input_sender().send(...)` e ignora o erro se o componente já encerrou (evita panic no shutdown).
+- O gesto de "clique fora" da busca agora permanece em fase de captura apenas para observar: sempre marca a sequência como `Denied`, fecha as sugestões quando necessário e não bloqueia mais cliques em outros widgets (menu do avatar).
+- Validação: `cargo fmt --check`, `cargo test -q` (61), `cargo clippy --all-targets -- -D warnings` e `cargo build` OK.
+
+### 2026-12-14 — menu avatar/player, rolagem e login Google
+
+- Menu do avatar: causa raiz era popover abrindo acima do botão no topo da janela (sem espaço, GTK fechava). Trocado para `Button` + `Popover` manual com `set_position(Bottom)` e fechamento ao clicar ação.
+- Menu do player: `DropDown` dentro de popover deixava grab preso no GTK. Substituído por `Button` + `Popover` manual (`Top`) e grades de `ToggleButton` para qualidade/velocidade.
+- Rolagem: `MiniaturasProntas` não reconstrói mais a grade inteira; as fotos são preenchidas no lugar (`preencher_miniatura`), mantendo posição e evitando congelamento.
+- Login Google: credenciais aceitas por `RUSTTUBE_GOOGLE_CLIENT_ID/SECRET` ou por `google_client_id/google_client_secret` em `~/.config/rusttube/config.json`; configuração validada antes do toast de navegador e docs atualizadas.
+- Validação: `cargo fmt --check`, `cargo test -q` (62), `cargo clippy --all-targets -- -D warnings`, `cargo build` OK. Sem commit.

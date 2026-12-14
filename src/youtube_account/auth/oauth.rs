@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::comando;
+use crate::configuracao;
 use crate::youtube_account::auth::pkce::{self, Pkce};
 use crate::youtube_account::erro::ErroConta;
 
@@ -24,25 +25,19 @@ pub struct ConfigOAuth {
 }
 
 impl ConfigOAuth {
-    /// Carrega configuração de variáveis de ambiente.
+    /// Carrega configuração das variáveis de ambiente ou do `config.json`.
     ///
-    /// - `RUSTTUBE_GOOGLE_CLIENT_ID` (obrigatória)
-    /// - `RUSTTUBE_GOOGLE_CLIENT_SECRET` (opcional; cliente desktop é público)
+    /// - `RUSTTUBE_GOOGLE_CLIENT_ID` ou `google_client_id` (obrigatória)
+    /// - `RUSTTUBE_GOOGLE_CLIENT_SECRET` ou `google_client_secret` (opcional)
     pub fn carregar(escopos: Vec<String>) -> Result<Self, ErroConta> {
-        let client_id = std::env::var("RUSTTUBE_GOOGLE_CLIENT_ID")
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| {
-                ErroConta::ConfiguracaoOAuth(
-                    "defina RUSTTUBE_GOOGLE_CLIENT_ID (cliente OAuth Desktop no Google Cloud)"
-                        .to_string(),
-                )
-            })?;
-        let client_secret = std::env::var("RUSTTUBE_GOOGLE_CLIENT_SECRET")
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty());
+        let client_id = configuracao::oauth_client_id().ok_or_else(|| {
+            ErroConta::ConfiguracaoOAuth(
+                "defina RUSTTUBE_GOOGLE_CLIENT_ID ou a chave google_client_id em \
+                 ~/.config/rusttube/config.json (cliente OAuth Desktop no Google Cloud)"
+                    .to_string(),
+            )
+        })?;
+        let client_secret = configuracao::oauth_client_secret();
         if escopos.is_empty() {
             return Err(ErroConta::ConfiguracaoOAuth(
                 "nenhum escopo OAuth informado".to_string(),

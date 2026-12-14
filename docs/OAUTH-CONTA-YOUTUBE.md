@@ -10,12 +10,28 @@ O login é opcional. O app continua funcionando sem conta.
 4. Crie uma credencial **OAuth client ID** do tipo **Desktop app**.
 5. Copie o Client ID (e o client secret, se quiser; app desktop é cliente público).
 
-## 2) Variáveis de ambiente (não versionar)
+## 2) Credenciais (não versionar)
+
+Escolha **ambiente** ou **arquivo**. A variável de ambiente vence o arquivo.
+
+Ambiente:
 ```bash
 export RUSTTUBE_GOOGLE_CLIENT_ID="SEU_CLIENT_ID.apps.googleusercontent.com"
 # opcional:
 export RUSTTUBE_GOOGLE_CLIENT_SECRET="SEU_CLIENT_SECRET"
 ```
+
+Ou `~/.config/rusttube/config.json` (permissão `600`):
+```json
+{
+  "youtube_api_key": "SUA_CHAVE_DA_API",
+  "google_client_id": "SEU_CLIENT_ID.apps.googleusercontent.com",
+  "google_client_secret": "SEU_CLIENT_SECRET"
+}
+```
+
+O client secret de um cliente Desktop não é um segredo real, mas mantenha o
+arquivo restrito ao seu usuário.
 
 ## 3) Teste
 ```bash

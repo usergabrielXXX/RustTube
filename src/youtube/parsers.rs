@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
+use super::*;
+
+pub(crate) fn interpretar_categorias(valor: &Value) -> Vec<CategoriaVideo> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = item.get("id")?.as_str()?.to_string();
+                    let snippet = item.get("snippet");
+                    let titulo = snippet
+                        .and_then(|s| s.get("title"))
+                        .and_then(Value::as_str)?
+                        .to_string();
+                    let atribuivel = snippet
+                        .and_then(|s| s.get("assignable"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    Some(CategoriaVideo {
+                        id,
+                        titulo,
+                        atribuivel,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn interpretar_canais(valor: &Value) -> Vec<CanalResumo> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = item.get("id")?.as_str()?.to_string();
+                    let snippet = item.get("snippet");
+                    let titulo = snippet
+                        .and_then(|s| s.get("title"))
+                        .and_then(Value::as_str)?
+                        .to_string();
+                    let descricao = snippet
+                        .and_then(|s| s.get("description"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let miniatura = snippet
+                        .and_then(|s| s.get("thumbnails"))
+                        .and_then(escolher_miniatura);
+                    let inscritos = item
+                        .get("statistics")
+                        .and_then(|s| s.get("subscriberCount"))
+                        .and_then(|v| v.as_str())
+                        .and_then(|t| t.parse::<u64>().ok());
+                    let uploads_playlist = item
+                        .get("contentDetails")
+                        .and_then(|c| c.get("relatedPlaylists"))
+                        .and_then(|r| r.get("uploads"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    Some(CanalResumo {
+                        id,
+                        titulo,
+                        descricao,
+                        miniatura,
+                        inscritos,
+                        uploads_playlist,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn interpretar_playlists(valor: &Value) -> Vec<PlaylistResumo> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = item.get("id")?.as_str()?.to_string();
+                    let snippet = item.get("snippet")?;
+                    let titulo = snippet.get("title")?.as_str()?.to_string();
+                    let canal = snippet
+                        .get("channelTitle")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let quantidade_videos = item
+                        .get("contentDetails")
+                        .and_then(|c| c.get("itemCount"))
+                        .and_then(Value::as_u64);
+                    let miniatura = escolher_miniatura(snippet);
+                    Some(PlaylistResumo {
+                        id,
+                        titulo,
+                        canal,
+                        quantidade_videos,
+                        miniatura,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn interpretar_itens_playlist(valor: &Value) -> Result<Vec<VideoResumo>, Erro> {
+    let itens = valor
+        .get("items")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Erro::RespostaInvalida {
+            programa: "API do YouTube".to_string(),
+            motivo: "campo `items` ausente ou inválido".to_string(),
+        })?;
+
+    Ok(itens.iter().filter_map(interpretar_item_playlist).collect())
+}
+
+pub(crate) fn interpretar_item_playlist(item: &Value) -> Option<VideoResumo> {
+    let snippet = item.get("snippet")?;
+    let id = snippet
+        .get("resourceId")
+        .and_then(|r| r.get("videoId"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            item.get("contentDetails")
+                .and_then(|c| c.get("videoId"))
+                .and_then(Value::as_str)
+        })?
+        .to_string();
+    let titulo = snippet.get("title")?.as_str()?.to_string();
+    let canal = snippet
+        .get("channelTitle")
+        .or_else(|| snippet.get("videoOwnerChannelTitle"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let canal_id = snippet
+        .get("channelId")
+        .or_else(|| snippet.get("videoOwnerChannelId"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let publicado_em = snippet
+        .get("publishedAt")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let miniatura = escolher_miniatura(snippet);
+
+    Some(VideoResumo {
+        url: VideoResumo::url_do_id(&id),
+        id,
+        titulo,
+        canal,
+        canal_id,
+        duracao_segundos: None,
+        visualizacoes: None,
+        publicado_em,
+        ao_vivo: false,
+        miniatura,
+    })
+}
+
+pub(crate) fn interpretar_i18n(valor: &Value, chave_id: &str) -> Vec<ItemI18n> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let codigo = item.get("id")?.as_str()?.to_string();
+                    let nome = item
+                        .get("snippet")
+                        .and_then(|s| s.get("name"))
+                        .and_then(Value::as_str)
+                        .or_else(|| {
+                            if chave_id == "gl" {
+                                item.get("snippet")
+                                    .and_then(|s| s.get("gl"))
+                                    .and_then(Value::as_str)
+                            } else {
+                                None
+                            }
+                        })?
+                        .to_string();
+                    Some(ItemI18n { codigo, nome })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn interpretar_lista(valor: &Value) -> Result<Vec<VideoResumo>, Erro> {
+    let itens = valor
+        .get("items")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Erro::RespostaInvalida {
+            programa: "API do YouTube".to_string(),
+            motivo: "campo \"items\" ausente".to_string(),
+        })?;
+
+    Ok(itens.iter().filter_map(interpretar_video).collect())
+}
+
+pub(crate) fn interpretar_busca(valor: &Value) -> Result<Vec<VideoResumo>, Erro> {
+    let itens = valor
+        .get("items")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Erro::RespostaInvalida {
+            programa: "API do YouTube".to_string(),
+            motivo: "campo \"items\" ausente".to_string(),
+        })?;
+
+    Ok(itens
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("id")?.get("videoId")?.as_str()?;
+            let snippet = item.get("snippet")?;
+            montar_video(id, snippet, None, false)
+        })
+        .collect())
+}
+
+pub(crate) fn interpretar_video(item: &Value) -> Option<VideoResumo> {
+    let id = item.get("id")?.as_str()?;
+    let snippet = item.get("snippet")?;
+    let detalhes = item.get("contentDetails");
+    let estatisticas = item.get("statistics");
+
+    let bruto = detalhes
+        .and_then(|detalhes| detalhes.get("duration"))
+        .and_then(Value::as_str);
+
+    let ao_vivo = eh_ao_vivo(snippet, bruto);
+    let duracao = if ao_vivo {
+        None
+    } else {
+        bruto.and_then(duracao_iso8601)
+    };
+
+    let visualizacoes = estatisticas
+        .and_then(|estatisticas| estatisticas.get("viewCount"))
+        .and_then(Value::as_str)
+        .and_then(|texto| texto.parse().ok());
+
+    montar_video(id, snippet, duracao, ao_vivo).map(|mut video| {
+        video.visualizacoes = visualizacoes;
+        video
+    })
+}
+
+pub(crate) fn montar_video(
+    id: &str,
+    snippet: &Value,
+    duracao_segundos: Option<u64>,
+    ao_vivo: bool,
+) -> Option<VideoResumo> {
+    Some(VideoResumo {
+        id: id.to_string(),
+        titulo: texto(snippet, "title")?,
+        canal: texto(snippet, "channelTitle"),
+        canal_id: texto(snippet, "channelId"),
+        duracao_segundos,
+        visualizacoes: None,
+        publicado_em: texto(snippet, "publishedAt"),
+        ao_vivo,
+        url: VideoResumo::url_do_id(id),
+        miniatura: escolher_miniatura(snippet),
+    })
+}
+
+pub(crate) fn eh_ao_vivo(snippet: &Value, duracao: Option<&str>) -> bool {
+    let status = snippet
+        .get("liveBroadcastContent")
+        .and_then(Value::as_str)
+        .unwrap_or("none");
+
+    status == "live" || duracao == Some("P0D")
+}
+
+pub(crate) fn escolher_miniatura(snippet: &Value) -> Option<String> {
+    let miniaturas = snippet.get("thumbnails")?;
+
+    // `standard` (640x480) já sobra para os cartões de ~368 px e usa bem menos
+    // memória que `maxres` (1280x720). O `ContentFit::Cover` remove as faixas
+    // pretas das miniaturas 4:3.
+    for tamanho in ["standard", "high", "maxres", "medium", "default"] {
+        if let Some(url) = miniaturas
+            .get(tamanho)
+            .and_then(|miniatura| miniatura.get("url"))
+            .and_then(Value::as_str)
+        {
+            return Some(url.to_string());
+        }
+    }
+
+    None
+}
+
+pub(crate) fn reordenar(videos: Vec<VideoResumo>, ids: &[String]) -> Vec<VideoResumo> {
+    let mut por_id: HashMap<String, VideoResumo> = videos
+        .into_iter()
+        .map(|video| (video.id.clone(), video))
+        .collect();
+
+    ids.iter().filter_map(|id| por_id.remove(id)).collect()
+}
+
+/// Converte duração ISO 8601 (`PT13M12S`) em segundos.
+pub fn duracao_iso8601(texto: &str) -> Option<u64> {
+    let texto = texto.strip_prefix('P')?;
+
+    if texto.is_empty() {
+        return None;
+    }
+
+    let (data, tempo) = match texto.split_once('T') {
+        Some((data, tempo)) => (data, Some(tempo)),
+        None => (texto, None),
+    };
+
+    let mut total = 0u64;
+
+    if let Some(dias) = data.strip_suffix('D') {
+        total += dias.parse::<u64>().ok()?.checked_mul(86_400)?;
+    } else if !data.is_empty() && data != "0" {
+        return None;
+    }
+
+    if let Some(tempo) = tempo {
+        if tempo.is_empty() {
+            return None;
+        }
+
+        let mut numero = String::new();
+
+        for caractere in tempo.chars() {
+            if caractere.is_ascii_digit() {
+                numero.push(caractere);
+                continue;
+            }
+
+            let valor: u64 = numero.parse().ok()?;
+            numero.clear();
+
+            match caractere {
+                'H' => total += valor.checked_mul(3_600)?,
+                'M' => total += valor.checked_mul(60)?,
+                'S' => total += valor,
+                _ => return None,
+            }
+        }
+
+        if !numero.is_empty() {
+            return None;
+        }
+    }
+
+    Some(total)
+}

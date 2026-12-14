@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
+use super::*;
+
+pub(crate) const TEMPO_LIMITE_IPC: Duration = Duration::from_secs(10);
+
+/// Intervalo mínimo entre eventos de posição enviados à interface.
+pub(crate) const INTERVALO_TEMPO: Duration = Duration::from_millis(250);
+
+/// Carrega uma URL no mpv, iniciando o player se necessário.
+pub fn tocar(url: &str) -> Result<(), Erro> {
+    validar_url(url)?;
+    garantir_mpv()?;
+
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("loadfile"), json!(url), json!("replace")])?;
+    Ok(())
+}
+
+/// Carrega uma URL no mpv embutido em um XID da janela.
+pub fn tocar_embutido(url: &str, wid: u64) -> Result<(), Erro> {
+    validar_url(url)?;
+    garantir_mpv_embutido(wid)?;
+
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("loadfile"), json!(url), json!("replace")])?;
+    Ok(())
+}
+
+/// Define o estado de pausa. `true` pausa; `false` continua.
+pub fn definir_pausa(pausado: bool) -> Result<(), Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("set_property"), json!("pause"), json!(pausado)])?;
+    Ok(())
+}
+
+/// Alterna entre pausado e tocando, devolvendo o novo estado.
+pub fn alternar_pausa() -> Result<bool, Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("cycle"), json!("pause")])?;
+    let pausado = conexao
+        .consultar("pause")?
+        .and_then(|valor| valor.as_bool())
+        .unwrap_or(false);
+    Ok(pausado)
+}
+
+/// Ajusta o volume (0 a 100).
+pub fn definir_volume(volume: u32) -> Result<(), Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("set_property"), json!("volume"), json!(volume)])?;
+    Ok(())
+}
+
+/// Velocidade de reprodução configurada (0,25x a 3x).
+pub fn velocidade_atual() -> f64 {
+    crate::biblioteca::carregar_preferencias()
+        .velocidade
+        .unwrap_or(1.0)
+        .clamp(0.25, 3.0)
+}
+
+/// Indica se o vídeo atual deve repetir ao terminar.
+pub fn repetir_atual() -> bool {
+    crate::biblioteca::carregar_preferencias()
+        .repetir
+        .unwrap_or(false)
+}
+
+/// Ajusta a velocidade de reprodução em tempo real.
+pub fn definir_velocidade(velocidade: f64) -> Result<(), Erro> {
+    if !velocidade.is_finite() || !(0.25..=3.0).contains(&velocidade) {
+        return Err(Erro::ArgumentoInvalido(format!(
+            "velocidade fora da faixa: {velocidade} (use 0,25x a 3x)"
+        )));
+    }
+
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("set_property"), json!("speed"), json!(velocidade)])?;
+    Ok(())
+}
+
+/// Liga/desliga a repetição do vídeo atual.
+pub fn definir_repeticao(ativa: bool) -> Result<(), Erro> {
+    let valor = if ativa { json!("inf") } else { json!("no") };
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("set_property"), json!("loop-file"), valor])?;
+    Ok(())
+}
+
+/// Lê o volume atual do mpv.
+pub fn consultar_volume() -> Result<f64, Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao
+        .consultar("volume")?
+        .and_then(|valor| valor.as_f64())
+        .ok_or_else(|| Erro::PlayerIndisponivel {
+            motivo: "o mpv não devolveu o volume".to_string(),
+        })
+}
+
+/// Move a reprodução em `segundos` para frente ou para trás.
+pub fn mover(segundos: f64) -> Result<(), Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("seek"), json!(segundos), json!("relative")])?;
+    Ok(())
+}
+
+/// Pula para uma posição absoluta, em segundos.
+pub fn ir_para(segundos: f64) -> Result<(), Erro> {
+    if !segundos.is_finite() {
+        return Err(Erro::ArgumentoInvalido(
+            "posição inválida para o seek".to_string(),
+        ));
+    }
+
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("seek"), json!(segundos.max(0.0)), json!("absolute")])?;
+    Ok(())
+}
+
+/// Para o vídeo atual e deixa o mpv ocioso.
+pub fn parar() -> Result<(), Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("stop")])?;
+    Ok(())
+}
+
+/// Encerra o processo do mpv.
+///
+/// O comando é enviado sem `request_id` porque o mpv fecha a conexão ao sair
+/// e não chega a responder.
+pub fn sair() -> Result<(), Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.enviar(&[json!("quit")])?;
+
+    // O mpv costuma deixar o arquivo do socket para trás.
+    let _ = fs::remove_file(caminho_socket());
+    let _ = fs::remove_file(caminho_wid());
+    let _ = fs::remove_file(caminho_pid());
+    let _ = fs::remove_file(caminho_qualidade());
+    Ok(())
+}
+
+pub(crate) fn validar_url(url: &str) -> Result<(), Erro> {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        Ok(())
+    } else {
+        Err(Erro::ArgumentoInvalido(format!(
+            "URL inválida: {url} (use http:// ou https://)"
+        )))
+    }
+}
+
+/// Conexão de curta duração com o socket IPC do mpv.
+pub(crate) struct Conexao {
+    escrita: UnixStream,
+    leitura: BufReader<UnixStream>,
+    proximo_id: u64,
+}
+
+impl Conexao {
+    pub(crate) fn conectar() -> Result<Self, Erro> {
+        Self::conectar_com_limite(Some(TEMPO_LIMITE_IPC))
+    }
+
+    /// Conexão do observador: sem tempo limite de leitura, porque o mpv pode
+    /// ficar longos períodos sem emitir eventos enquanto um vídeo toca.
+    pub(crate) fn conectar_observador() -> Result<Self, Erro> {
+        Self::conectar_com_limite(None)
+    }
+
+    pub(crate) fn conectar_com_limite(limite: Option<Duration>) -> Result<Self, Erro> {
+        let fluxo =
+            UnixStream::connect(caminho_socket()).map_err(|fonte| Erro::PlayerIndisponivel {
+                motivo: format!(
+                    "não foi possível conectar ao mpv ({fonte}); inicie com `rusttube tocar <url>`"
+                ),
+            })?;
+
+        fluxo
+            .set_read_timeout(limite)
+            .map_err(|fonte| Erro::PlayerIndisponivel {
+                motivo: format!("não foi possível configurar o socket IPC: {fonte}"),
+            })?;
+
+        let leitura =
+            BufReader::new(
+                fluxo
+                    .try_clone()
+                    .map_err(|fonte| Erro::PlayerIndisponivel {
+                        motivo: format!("não foi possível duplicar o socket IPC: {fonte}"),
+                    })?,
+            );
+
+        Ok(Self {
+            escrita: fluxo,
+            leitura,
+            proximo_id: 0,
+        })
+    }
+
+    /// Envia um comando e espera a resposta com o mesmo `request_id`.
+    ///
+    /// Eventos e respostas de outros comandos são descartados.
+    pub(crate) fn comando(&mut self, partes: &[Value]) -> Result<Value, Erro> {
+        self.proximo_id += 1;
+        let id = self.proximo_id;
+
+        self.enviar_com_id(partes, Some(id))?;
+
+        loop {
+            let Some(resposta) = self.ler_mensagem()? else {
+                return Err(Erro::PlayerIndisponivel {
+                    motivo: "o mpv encerrou a conexão".to_string(),
+                });
+            };
+
+            if resposta.get("request_id").and_then(Value::as_u64) != Some(id) {
+                continue;
+            }
+
+            if resposta.get("error").and_then(Value::as_str) == Some("success") {
+                return Ok(resposta.get("data").cloned().unwrap_or(Value::Null));
+            }
+
+            let motivo = resposta
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("erro desconhecido")
+                .to_string();
+
+            return Err(Erro::ComandoRejeitado {
+                comando: descrever(partes),
+                motivo,
+            });
+        }
+    }
+
+    /// Envia um comando sem esperar resposta (usado por `quit`).
+    pub(crate) fn enviar(&mut self, partes: &[Value]) -> Result<(), Erro> {
+        self.enviar_com_id(partes, None)
+    }
+
+    pub(crate) fn enviar_com_id(&mut self, partes: &[Value], id: Option<u64>) -> Result<(), Erro> {
+        let mut mensagem = json!({ "command": partes });
+        if let Some(id) = id {
+            mensagem["request_id"] = json!(id);
+        }
+
+        writeln!(self.escrita, "{mensagem}").map_err(|fonte| Erro::PlayerIndisponivel {
+            motivo: format!("falha ao enviar comando ao mpv: {fonte}"),
+        })?;
+
+        self.escrita
+            .flush()
+            .map_err(|fonte| Erro::PlayerIndisponivel {
+                motivo: format!("falha ao enviar comando ao mpv: {fonte}"),
+            })
+    }
+
+    pub(crate) fn ler_mensagem(&mut self) -> Result<Option<Value>, Erro> {
+        loop {
+            let mut linha = String::new();
+            let lidos =
+                self.leitura
+                    .read_line(&mut linha)
+                    .map_err(|fonte| Erro::PlayerIndisponivel {
+                        motivo: format!("falha ao ler do mpv: {fonte}"),
+                    })?;
+
+            if lidos == 0 {
+                return Ok(None);
+            }
+
+            match serde_json::from_str(&linha) {
+                Ok(mensagem) => return Ok(Some(mensagem)),
+                Err(_) => continue,
+            }
+        }
+    }
+
+    /// Assina as propriedades informadas; o mpv passa a emitir
+    /// `property-change` sempre que alguma delas muda.
+    pub(crate) fn observar(&mut self, propriedades: &[(&str, u64)]) -> Result<(), Erro> {
+        for (nome, id) in propriedades {
+            self.enviar_com_id(&[json!("observe_property"), json!(*id), json!(*nome)], None)?;
+        }
+
+        Ok(())
+    }
+
+    /// Lê eventos do mpv até a conexão fechar, repassando-os ao chamador.
+    ///
+    /// Mudanças de posição são limitadas a uma por `INTERVALO_TEMPO` para não
+    /// inundar a interface; as demais propriedades são enviadas na hora.
+    pub(crate) fn acompanhar<F>(
+        &mut self,
+        estado: &mut EstadoPlayer,
+        callback: &F,
+    ) -> Result<(), Erro>
+    where
+        F: Fn(EventoPlayer),
+    {
+        let mut ultimo_envio = Instant::now();
+
+        loop {
+            let Some(mensagem) = self.ler_mensagem()? else {
+                return Ok(());
+            };
+
+            let Some(evento) = interpretar_mensagem(&mensagem, estado) else {
+                continue;
+            };
+
+            let somente_tempo = mensagem.get("event").and_then(Value::as_str)
+                == Some("property-change")
+                && mensagem.get("name").and_then(Value::as_str) == Some("time-pos");
+
+            if somente_tempo && ultimo_envio.elapsed() < INTERVALO_TEMPO {
+                continue;
+            }
+
+            ultimo_envio = Instant::now();
+            callback(evento);
+        }
+    }
+
+    /// Consulta uma propriedade; `None` quando o mpv não a tem no momento
+    /// (por exemplo, `time-pos` com o player ocioso).
+    pub(crate) fn consultar(&mut self, propriedade: &str) -> Result<Option<Value>, Erro> {
+        match self.comando(&[json!("get_property"), json!(propriedade)]) {
+            Ok(valor) => Ok(Some(valor)),
+            Err(Erro::ComandoRejeitado { .. }) => Ok(None),
+            Err(erro) => Err(erro),
+        }
+    }
+}
+
+pub(crate) fn descrever(partes: &[Value]) -> String {
+    partes
+        .iter()
+        .map(|parte| {
+            parte
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| parte.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}

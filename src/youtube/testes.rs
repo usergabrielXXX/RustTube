@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RustTube contributors
+
+use super::*;
+
+const LISTA_EXEMPLO: &str = r#"{
+        "items": [
+            {
+                "id": "TR_UpNvqrds",
+                "snippet": {
+                    "title": "DIREITA ENTRA EM GUERRA CIVIL",
+                    "channelTitle": "Desmascarando",
+                    "channelId": "UC123",
+                    "publishedAt": "2026-12-10T18:19:00Z",
+                    "liveBroadcastContent": "none",
+                    "thumbnails": {
+                        "medium": {"url": "https://i.ytimg.com/vi/TR_UpNvqrds/mqdefault.jpg"},
+                        "high": {"url": "https://i.ytimg.com/vi/TR_UpNvqrds/hqdefault.jpg"},
+                        "standard": {"url": "https://i.ytimg.com/vi/TR_UpNvqrds/sddefault.jpg"},
+                        "maxres": {"url": "https://i.ytimg.com/vi/TR_UpNvqrds/maxresdefault.jpg"}
+                    }
+                },
+                "contentDetails": {"duration": "PT15M16S"},
+                "statistics": {"viewCount": "57000"}
+            },
+            {
+                "id": "ao-vivo",
+                "snippet": {
+                    "title": "Jornal ao vivo",
+                    "channelTitle": "Notícias",
+                    "publishedAt": "2026-12-10T20:00:00Z",
+                    "liveBroadcastContent": "live"
+                },
+                "contentDetails": {"duration": "P0D"},
+                "statistics": {"viewCount": "1234"}
+            }
+        ]
+    }"#;
+
+const BUSCA_EXEMPLO: &str = r#"{
+        "items": [
+            {
+                "id": {"videoId": "abc123"},
+                "snippet": {
+                    "title": "Resultado da busca",
+                    "channelTitle": "Canal",
+                    "publishedAt": "2026-12-10T12:00:00Z",
+                    "liveBroadcastContent": "none",
+                    "thumbnails": {"high": {"url": "https://exemplo/high.jpg"}}
+                }
+            },
+            {
+                "id": {"kind": "youtube#channel"},
+                "snippet": {"title": "Canal, não vídeo"}
+            }
+        ]
+    }"#;
+
+#[test]
+fn interpreta_lista_completa() {
+    let videos = interpretar_lista(&serde_json::from_str(LISTA_EXEMPLO).unwrap()).unwrap();
+
+    assert_eq!(videos.len(), 2);
+    assert_eq!(videos[0].id, "TR_UpNvqrds");
+    assert_eq!(videos[0].canal.as_deref(), Some("Desmascarando"));
+    assert_eq!(videos[0].duracao_segundos, Some(916));
+    assert_eq!(videos[0].visualizacoes, Some(57_000));
+    assert_eq!(
+        videos[0].publicado_em.as_deref(),
+        Some("2026-12-10T18:19:00Z")
+    );
+    assert!(!videos[0].ao_vivo);
+    assert_eq!(
+        videos[0].miniatura.as_deref(),
+        Some("https://i.ytimg.com/vi/TR_UpNvqrds/sddefault.jpg")
+    );
+    assert_eq!(videos[0].url, "https://www.youtube.com/watch?v=TR_UpNvqrds");
+}
+
+#[test]
+fn detecta_ao_vivo() {
+    let videos = interpretar_lista(&serde_json::from_str(LISTA_EXEMPLO).unwrap()).unwrap();
+    let ao_vivo = &videos[1];
+
+    assert!(ao_vivo.ao_vivo);
+    assert_eq!(ao_vivo.duracao_segundos, None);
+}
+
+#[test]
+fn interpreta_busca_e_ignora_canais() {
+    let videos = interpretar_busca(&serde_json::from_str(BUSCA_EXEMPLO).unwrap()).unwrap();
+
+    assert_eq!(videos.len(), 1);
+    assert_eq!(videos[0].id, "abc123");
+    assert_eq!(videos[0].titulo, "Resultado da busca");
+    assert_eq!(videos[0].duracao_segundos, None);
+}
+
+#[test]
+fn converte_duracao_iso() {
+    assert_eq!(duracao_iso8601("PT13M12S"), Some(792));
+    assert_eq!(duracao_iso8601("PT2H34M46S"), Some(9_286));
+    assert_eq!(duracao_iso8601("P0D"), Some(0));
+    assert_eq!(duracao_iso8601("PT0S"), Some(0));
+    assert_eq!(duracao_iso8601("P1DT2H"), Some(93_600));
+    assert_eq!(duracao_iso8601("PT"), None);
+    assert_eq!(duracao_iso8601("13M12S"), None);
+    assert_eq!(duracao_iso8601("PT13X"), None);
+}
+
+#[test]
+fn reconhece_erro_da_api() {
+    let valor: Value = serde_json::from_str(
+            r#"{"error":{"code":403,"message":"Quota exceeded","errors":[{"reason":"quotaExceeded"}]}}"#,
+        )
+        .unwrap();
+
+    let erro = erro_da_api(&valor).expect("deveria reconhecer o erro");
+
+    assert!(matches!(
+        erro,
+        Erro::ApiYouTube { codigo: 403, ref motivo, .. } if motivo == "quotaExceeded"
+    ));
+}
+
+#[test]
+fn sanitiza_identificador() {
+    assert_eq!(identificar("abc-_123"), "abc-_123");
+    assert_eq!(identificar("../../etc/passwd"), "etcpasswd");
+}

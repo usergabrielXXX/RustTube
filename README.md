@@ -6,7 +6,7 @@ Player de YouTube leve para **Linux**, escrito em **Rust** com **GTK4 +
 libadwaita via Relm4**. Tendências, busca e metadados vêm da **YouTube Data API
 v3**; quando a API falha ou a cota acaba, a busca cai automaticamente para o
 **yt-dlp**. A reprodução usa o **mpv** por streaming (VA-API), embutido na
-janela em X11. Sem WebEngine, sem Electron e sem login Google.
+janela em X11. Sem WebEngine, sem Electron; conta Google opcional (OAuth).
 
 > **Status:** aplicativo funcional — interface gráfica com tendências, busca,
 > modo “assistindo” (vídeo + coluna lateral), tela cheia, histórico,
@@ -144,6 +144,10 @@ cargo run -- conta status
 cargo run -- conta inscricoes
 cargo run -- conta sair
 ```
+
+Na interface, use o menu do avatar → **Conectar conta Google**. As credenciais
+também podem ficar em `~/.config/rusttube/config.json` (`google_client_id` e
+`google_client_secret`); a variável de ambiente tem prioridade.
 
 Configuração/detalhes: `docs/OAUTH-CONTA-YOUTUBE.md`. Tokens ficam no keyring do sistema (sem fallback em texto puro).
 
