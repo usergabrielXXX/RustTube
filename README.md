@@ -110,7 +110,15 @@ As opções extras são validadas (pares `chave=valor` separados por vírgula, c
 `\,` para vírgula literal) e o `diagnostico` mostra se estão configuradas ou
 inválidas, sem exibir o valor.
 
-### 5) Compilar e abrir
+### 5) Verificar ambiente e compilar
+
+Antes de compilar, você pode conferir se o sistema tem as dependências:
+
+```sh
+./scripts/verificar-ambiente.sh
+```
+
+Depois:
 
 ```sh
 cargo run -- interface
@@ -164,7 +172,7 @@ dependem da API.
   descrição (mostrar mais/menos) e comentários públicos (com “carregar mais”).
 - Pesquisar enquanto assiste atualiza a coluna lateral sem parar o vídeo.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
-- O menu dá acesso a histórico, inscrições RSS, atualização, configuração, atalhos, sobre e sair.
+- O menu dá acesso a histórico, inscrições RSS, como atualizar, configuração, atalhos, sobre e sair.
 - A **engrenagem** na barra do player abre as opções: qualidade, velocidade,
   pulo (5/10/15/30s), repetir vídeo, SponsorBlock, canal do vídeo, fila, log e parar.
 - O player tem também botões de voltar/avançar, volume (0–130%) e atalhos de teclado:
@@ -207,7 +215,6 @@ Notas de desempenho:
 ```
 src/
   main.rs            ponto de entrada e comandos do CLI
-  atualizacao.rs     verificação de atualização (aviso/manual)
   biblioteca.rs      histórico, inscrições RSS e preferências
   comando.rs         execução de programas externos
   configuracao.rs    chave da API e caminhos XDG
@@ -247,7 +254,7 @@ src/
 gui/relm4/
   estilo.css         tema escuro e layout
 assets/              ícones/arte do app
-scripts/             empacotamento local (.deb)
+scripts/             utilitários (verificar ambiente, empacotar .deb)
 ```
 
 ## Documentos

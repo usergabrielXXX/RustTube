@@ -33,7 +33,7 @@ A janela abre maximizada, com decoração normal e tema escuro.
 - Opções do player na engrenagem: qualidade (automática/720p/480p/360p/1080p/melhor),
   velocidade (0,5x–2x), pulo (5/10/15/30s), repetir vídeo, SponsorBlock, abrir canal, próximo da fila,
   log do mpv e parar.
-- Menu do avatar com histórico, inscrições, voltar à posição da lista, atualização, abrir configuração, atalhos, sobre e sair.
+- Menu do avatar com histórico, inscrições, voltar à posição da lista, como atualizar, abrir configuração, atalhos, sobre e sair.
 - Erros de busca/reprodução com dica acionável (anti-bot, 403, rede, extração).
 
 ## Notas técnicas
