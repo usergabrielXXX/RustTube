@@ -234,27 +234,54 @@ Notas de desempenho:
 
 ```
 src/
-  main.rs          ponto de entrada e comandos do CLI
-  atualizacao.rs   verificação/instalação de atualização via GitHub
-  biblioteca.rs    histórico, inscrições RSS e preferências
-  comando.rs       execução de programas externos
-  configuracao.rs  chave da API e caminhos XDG
-  diagnostico.rs   verificação do ambiente
-  embutido.rs      janela filha X11 para embed do mpv
-  erro.rs          erros do aplicativo
-  fonte.rs         escolha entre API e yt-dlp, miniaturas
-  formato.rs       duração, visualizações e tempo relativo
-  interface.rs     janela Relm4/GTK4, player e interações
-  player.rs        mpv, socket IPC, controles e observador
-  sponsorblock.rs  consulta de segmentos SponsorBlock
-  sugestoes.rs     autocomplete público do YouTube
-  video.rs         tipo comum `VideoResumo`
-  youtube.rs       cliente da YouTube Data API v3
-  ytdlp.rs         busca/download via yt-dlp
+  main.rs            ponto de entrada e comandos do CLI
+  atualizacao.rs     verificação/instalação de atualização via GitHub
+  biblioteca.rs      histórico, inscrições RSS e preferências
+  comando.rs         execução de programas externos
+  configuracao.rs    chave da API, OAuth e caminhos XDG
+  diagnostico.rs     verificação do ambiente
+  embutido.rs        janela filha X11 para embed do mpv
+  erro.rs            erros do aplicativo
+  fonte.rs           escolha entre API e yt-dlp, miniaturas
+  formato.rs         duração, visualizações e tempo relativo
+  interface/         janela Relm4/GTK4, player e interações
+    mod.rs           modelo/mensagens e ponto de entrada da UI
+    atualizacoes.rs  processamento de mensagens (update)
+    resultados.rs    lista/grade de vídeos e paginação
+    cartoes.rs       cartões de vídeo e miniaturas
+    topo.rs          barra superior, busca e menu do avatar
+    barra.rs         barra do player e controles
+    player_ui.rs     estado visual do player
+    sugestoes_ui.rs  autocomplete da busca
+    construcao.rs    montagem dos widgets
+    dialogos.rs      diálogos/atalhos e estilo
+    ajustes.rs       normalização de qualidade/velocidade
+  player/            mpv, socket IPC, controles e observador
+    mod.rs           estado do player e API interna
+    processo.rs      inicialização do mpv
+    controle.rs      comandos/consultas via IPC
+    eventos.rs        leitura de eventos do mpv
+    testes.rs        testes do player
+  sponsorblock.rs    consulta de segmentos SponsorBlock
+  sugestoes.rs       autocomplete público do YouTube
+  video.rs           tipo comum `VideoResumo`
+  youtube/           cliente da YouTube Data API v3
+    mod.rs           API pública do módulo
+    http.rs          chamadas HTTP
+    parsers.rs       parsing de respostas
+    miniaturas.rs    download/cache de miniaturas
+    testes.rs        testes
+  youtube_account/   conta Google/YouTube opcional (OAuth)
+    mod.rs           fachada da conta
+    auth/            OAuth PKCE, tokens e keyring
+    api/             chamadas autenticadas à API
+    erro.rs          erros da conta
+    modelos.rs       modelos da conta
+  ytdlp.rs           busca/download via yt-dlp
 gui/relm4/
-  estilo.css       tema escuro e layout
-assets/            ícones/arte do app
-scripts/           empacotamento .deb
+  estilo.css         tema escuro e layout
+assets/              ícones/arte do app
+scripts/             empacotamento .deb
 ```
 
 ## Documentos
@@ -270,4 +297,4 @@ scripts/           empacotamento .deb
 
 ## Licença
 
-[MIT](LICENSE). Os arquivos de código-fonte Rust (`src/*.rs`) incluem cabeçalho `SPDX-License-Identifier: MIT`.
+[MIT](LICENSE). Os arquivos de código-fonte Rust (`src/**/*.rs`) incluem cabeçalho `SPDX-License-Identifier: MIT`.
