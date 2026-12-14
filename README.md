@@ -152,19 +152,23 @@ dependem da API.
 ## Como usar a interface
 
 - A janela abre maximizada, com tema escuro.
-- A tela inicial mostra as **tendências do Brasil**.
+- A tela inicial mostra as **tendências do Brasil** (com filtro de categoria).
 - A busca no topo aceita termos; filtros de busca ficam logo abaixo.
 - O campo de busca sugere termos do YouTube e buscas recentes; use **↑/↓**
   para navegar, **Enter** para aceitar e **Esc** para fechar. O **×** remove
   uma busca recente.
 - Colar URL de vídeo (`watch`/`youtu.be`/`shorts`) ou playlist (`list=`) na busca abre o conteúdo.
 - Clicar em um cartão abre o vídeo no modo **assistindo**: player à esquerda,
-  lista “A seguir”/resultados à direita.
+  detalhes/comentários abaixo e lista “A seguir”/resultados à direita.
+- A página de assistir mostra título, canal, views/data, likes (contagem pública),
+  descrição (mostrar mais/menos) e comentários públicos (com “carregar mais”).
 - Pesquisar enquanto assiste atualiza a coluna lateral sem parar o vídeo.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
-- O menu dá acesso a histórico, inscrições RSS, atualização, configuração e sair.
+- O menu dá acesso a histórico, inscrições RSS, atualização, configuração, atalhos, sobre e sair.
 - A **engrenagem** na barra do player abre as opções: qualidade, velocidade,
-  repetir vídeo, SponsorBlock, canal do vídeo, fila, log e parar.
+  pulo (5/10/15/30s), repetir vídeo, SponsorBlock, canal do vídeo, fila, log e parar.
+- O player tem também botões de voltar/avançar, volume (0–130%) e atalhos de teclado:
+  `K`/Espaço pausa, `J/L` ±10s, `←/→` pulo, `↑/↓` volume, `M` mudo, `F` tela cheia, `0/Home` início.
 - A qualidade vale para o próximo vídeo; velocidade e repetição são aplicadas
   na hora quando o mpv já está tocando.
 - Falhas de busca/reprodução mostram o erro original e uma dica de correção.
@@ -203,10 +207,10 @@ Notas de desempenho:
 ```
 src/
   main.rs            ponto de entrada e comandos do CLI
-  atualizacao.rs     verificação/instalação de atualização via GitHub
+  atualizacao.rs     verificação de atualização (aviso/manual)
   biblioteca.rs      histórico, inscrições RSS e preferências
   comando.rs         execução de programas externos
-  configuracao.rs    chave da API, OAuth e caminhos XDG
+  configuracao.rs    chave da API e caminhos XDG
   diagnostico.rs     verificação do ambiente
   embutido.rs        janela filha X11 para embed do mpv
   erro.rs            erros do aplicativo

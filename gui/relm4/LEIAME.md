@@ -17,21 +17,23 @@ A janela abre maximizada, com decoração normal e tema escuro.
 ## O que existe hoje
 
 - Topo com marca, busca e menu.
-- Tendências do Brasil na tela inicial.
+- Tendências do Brasil na tela inicial, com filtro de categoria.
 - Busca por texto; filtros de ordem/duração/ao vivo; paginação ("Carregar mais").
 - Abertura de URL de vídeo (`watch`/`youtu.be`/`shorts`) e playlist (`list=`) pela busca.
 - Abertura de canal por URL `/channel/UC...`.
-- Modo "assistindo": vídeo à esquerda, lista "A seguir"/resultados à direita.
-- Player embutido em X11 (`mpv --wid`) com barra própria (pausa, seek, volume, autoplay, SponsorBlock, tela cheia).
+- Modo "assistindo": vídeo à esquerda, detalhes/comentários abaixo e lista "A seguir"/resultados à direita.
+- Página de assistir: título, canal, views/data, likes (públicos), descrição (mostrar mais/menos) e comentários públicos (carregar mais).
+- Player embutido em X11 (`mpv --wid`) com barra própria (pausa, voltar/avançar, seek, volume 0–130%, autoplay, SponsorBlock, tela cheia).
+- Atalhos (fora de campos de texto): `K`/Espaço pausa, `J/L` ±10s, `←/→` pulo, `↑/↓` volume, `M` mudo, `F` tela cheia, `0/Home` início.
 - Fallback para janela externa do mpv quando o embed X11 não está disponível.
 - Tela cheia da janela (F11/botão); `Esc` sai da tela cheia.
 - Histórico, inscrições RSS, preferências locais.
 - Sugestões de busca no topo: histórico local (com remoção) e autocomplete do
   YouTube; ↑/↓ navega, Enter aceita, Esc fecha e clique fora fecha.
 - Opções do player na engrenagem: qualidade (automática/720p/480p/360p/1080p/melhor),
-  velocidade (0,5x–2x), repetir vídeo, SponsorBlock, abrir canal, próximo da fila,
+  velocidade (0,5x–2x), pulo (5/10/15/30s), repetir vídeo, SponsorBlock, abrir canal, próximo da fila,
   log do mpv e parar.
-- Menu de perfil com atualização, abrir configuração, voltar à posição da lista e sair.
+- Menu do avatar com histórico, inscrições, voltar à posição da lista, atualização, abrir configuração, atalhos, sobre e sair.
 - Erros de busca/reprodução com dica acionável (anti-bot, 403, rede, extração).
 
 ## Notas técnicas
