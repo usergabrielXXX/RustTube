@@ -6,7 +6,7 @@ Player de YouTube leve para **Linux**, escrito em **Rust** com **GTK4 +
 libadwaita via Relm4**. Tendências, busca e metadados vêm da **YouTube Data API
 v3**; quando a API falha ou a cota acaba, a busca cai automaticamente para o
 **yt-dlp**. A reprodução usa o **mpv** por streaming (VA-API), embutido na
-janela em X11. Sem WebEngine, sem Electron; conta Google opcional (OAuth).
+janela em X11. Sem WebEngine, sem Electron; sem login Google.
 
 > **Status:** aplicativo funcional — interface gráfica com tendências, busca,
 > modo “assistindo” (vídeo + coluna lateral), tela cheia, histórico,
@@ -133,29 +133,6 @@ cargo run -- tocar "https://www.youtube.com/watch?v=VIDEO_ID"
 cargo run -- baixar "https://www.youtube.com/watch?v=VIDEO_ID"  # ~/Vídeos/RustTube
 ```
 
-### Conta Google/YouTube (opcional)
-
-Login opcional para recursos da conta (canal autenticado, inscrições, avaliação/comentários). Sem login, o app segue funcionando normalmente.
-
-```sh
-export RUSTTUBE_GOOGLE_CLIENT_ID="SEU_CLIENT_ID.apps.googleusercontent.com"
-cargo run -- conta entrar     # abre navegador (OAuth + PKCE, loopback local)
-cargo run -- conta status
-cargo run -- conta inscricoes
-cargo run -- conta inscrever UC_x5XG1OV2P6uZZ5FSM9Ttw
-cargo run -- conta gostei dQw4w9WgXcQ
-cargo run -- conta comentar dQw4w9WgXcQ "ótimo vídeo"
-cargo run -- conta sair
-```
-
-Veja todos os subcomandos com `cargo run -- conta`.
-
-Na interface, use o menu do avatar → **Conectar conta Google**. As credenciais
-também podem ficar em `~/.config/rusttube/config.json` (`google_client_id` e
-`google_client_secret`); a variável de ambiente tem prioridade.
-
-Configuração/detalhes: `docs/OAUTH-CONTA-YOUTUBE.md`. Tokens ficam no keyring do sistema (sem fallback em texto puro).
-
 ### Cota da API
 
 A cota padrão é de **10.000 unidades por dia**:
@@ -171,20 +148,6 @@ A cota padrão é de **10.000 unidades por dia**:
 Uma busca custa até **101 unidades** (busca + detalhes). Quando a API falha
 (cota, rede ou chave), a busca cai para o `yt-dlp`; tendências/categorias
 dependem da API.
-
-## Assinatura das releases (mantenedor)
-
-Chave pública do projeto: [`docs/rusttube-signing-public.asc`](docs/rusttube-signing-public.asc)  
-Fingerprint: `93AAD0AEED2EC40FEA3ACBE0011C767A8FAC5E71`
-
-Para gerar pacote assinado:
-
-```bash
-export RUSTTUBE_GPG_KEY=93AAD0AEED2EC40FEA3ACBE0011C767A8FAC5E71
-./scripts/empacotar.sh
-```
-
-Isso gera `.deb`, `.deb.sha256` e `.deb.asc` (quando a chave estiver disponível). O app verifica SHA-256 e assinatura GPG (chave pública embutida) por padrão; para desativar exigência de assinatura: `RUSTTUBE_REQUIRE_SIGNATURE=0`.
 
 ## Como usar a interface
 
@@ -276,17 +239,11 @@ src/
     parsers.rs       parsing de respostas
     miniaturas.rs    download/cache de miniaturas
     testes.rs        testes
-  youtube_account/   conta Google/YouTube opcional (OAuth)
-    mod.rs           fachada da conta
-    auth/            OAuth PKCE, tokens e keyring
-    api/             chamadas autenticadas à API
-    erro.rs          erros da conta
-    modelos.rs       modelos da conta
   ytdlp.rs           busca/download via yt-dlp
 gui/relm4/
   estilo.css         tema escuro e layout
 assets/              ícones/arte do app
-scripts/             empacotamento .deb
+scripts/             empacotamento local (.deb)
 ```
 
 ## Documentos

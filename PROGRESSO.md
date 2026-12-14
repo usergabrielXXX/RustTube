@@ -679,7 +679,7 @@ dependências (`PATH` vazio) também validados.
 
 ## O que falta fazer
 
-- [x] **Atualizador:** SHA-256 obrigatório, confirmação `--sim`, assinatura GPG verificada com chave pública embutida (`docs/rusttube-signing-public.asc`) e obrigatória por padrão (`RUSTTUBE_REQUIRE_SIGNATURE=0` desativa).
+- [x] **Atualizador (histórico):** houve fase com SHA-256/GPG para releases `.deb`; removido depois (projeto passou a priorizar compilação da fonte, sem releases/assinaturas).
 - [x] **mpv/IPC:** socket único por usuário por design (permite comandos CLI);
   timeouts de IPC, reconexão do observador e recriação do `mpv` quando muda
   `wid`/qualidade; órfãos controlados por PID validado.
@@ -738,5 +738,12 @@ dependências (`PATH` vazio) também validados.
 - Menu do avatar: causa raiz era popover abrindo acima do botão no topo da janela (sem espaço, GTK fechava). Trocado para `Button` + `Popover` manual com `set_position(Bottom)` e fechamento ao clicar ação.
 - Menu do player: `DropDown` dentro de popover deixava grab preso no GTK. Substituído por `Button` + `Popover` manual (`Top`) e grades de `ToggleButton` para qualidade/velocidade.
 - Rolagem: `MiniaturasProntas` não reconstrói mais a grade inteira; as fotos são preenchidas no lugar (`preencher_miniatura`), mantendo posição e evitando congelamento.
-- Login Google: credenciais aceitas por `RUSTTUBE_GOOGLE_CLIENT_ID/SECRET` ou por `google_client_id/google_client_secret` em `~/.config/rusttube/config.json`; configuração validada antes do toast de navegador e docs atualizadas.
+- Login Google (histórico): existiu implementação OAuth opcional; **removida depois** por decisão do projeto (sem login Google/OAuth no código atual).
 - Validação: `cargo fmt --check`, `cargo test -q` (62), `cargo clippy --all-targets -- -D warnings`, `cargo build` OK. Sem commit.
+
+
+### 2026-12-14 — limpeza de direção (local)
+
+- OAuth/conta Google removido do código, CLI, UI, config e docs.
+- Releases/assinaturas/checksums removidos da documentação e do fluxo recomendado; distribuição focada em compilar da fonte.
+- Release do GitHub: solicitado remover; remoção remota depende de `gh` autenticado (não disponível neste ambiente).

@@ -176,15 +176,10 @@ Cada fase termina com build limpo, teste manual e commit.
 
 ## 9. Empacotamento e atualização
 
-- **Pacote:** `.deb` para Linux (binário + desktop entry + dependências).
-  `scripts/empacotar.sh` gera `.deb` + `.sha256` e `.asc` quando
-  `RUSTTUBE_GPG_KEY` está definido.
-- **Sem instalação local:** o desenvolvimento/testes usam `cargo run`.
-- **Atualização:** `rusttube atualizar` verifica a release mais recente no
-  GitHub (redirect, sem API/rate limit), mostra versão/URLs e só instala com
-  `--sim`. O instalador exige SHA-256, usa temp file único, verifica `.asc`/GPG
-  quando disponível e suporta `RUSTTUBE_REQUIRE_SIGNATURE=1`. O menu "Buscar
-  atualização" apenas verifica/avisa.
+- **Distribuição atual:** compilar da fonte (`cargo build --release` / `cargo run -- interface`).
+- **Pacote local opcional:** `scripts/empacotar.sh` pode gerar um `.deb` local para testes, sem assinaturas/checksums de release.
+- **Sem releases binárias assinadas** no GitHub por enquanto; usuários devem baixar o repositório e compilar na própria máquina.
+- **Atualização:** o comando/menu de verificação pode avisar sobre novidades, mas a instalação é manual (recompilar da fonte).
 
 ## 10. Regras do projeto
 
