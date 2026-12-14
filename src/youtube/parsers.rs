@@ -163,6 +163,9 @@ pub(crate) fn interpretar_item_playlist(item: &Value) -> Option<VideoResumo> {
         publicado_em,
         ao_vivo: false,
         miniatura,
+        descricao: None,
+        curtidas: None,
+        contagem_comentarios: None,
     })
 }
 
@@ -248,9 +251,19 @@ pub(crate) fn interpretar_video(item: &Value) -> Option<VideoResumo> {
         .and_then(|estatisticas| estatisticas.get("viewCount"))
         .and_then(Value::as_str)
         .and_then(|texto| texto.parse().ok());
+    let curtidas = estatisticas
+        .and_then(|e| e.get("likeCount"))
+        .and_then(Value::as_str)
+        .and_then(|t| t.parse().ok());
+    let contagem_comentarios = estatisticas
+        .and_then(|e| e.get("commentCount"))
+        .and_then(Value::as_str)
+        .and_then(|t| t.parse().ok());
 
     montar_video(id, snippet, duracao, ao_vivo).map(|mut video| {
         video.visualizacoes = visualizacoes;
+        video.curtidas = curtidas;
+        video.contagem_comentarios = contagem_comentarios;
         video
     })
 }
@@ -272,6 +285,9 @@ pub(crate) fn montar_video(
         ao_vivo,
         url: VideoResumo::url_do_id(id),
         miniatura: escolher_miniatura(snippet),
+        descricao: texto(snippet, "description"),
+        curtidas: None,
+        contagem_comentarios: None,
     })
 }
 
@@ -282,6 +298,54 @@ pub(crate) fn eh_ao_vivo(snippet: &Value, duracao: Option<&str>) -> bool {
         .unwrap_or("none");
 
     status == "live" || duracao == Some("P0D")
+}
+
+pub(crate) fn interpretar_comentarios(valor: &Value) -> Vec<ComentarioVideo> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let sn = item
+                        .get("snippet")?
+                        .get("topLevelComment")?
+                        .get("snippet")?;
+                    let autor = sn
+                        .get("authorDisplayName")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Usuário")
+                        .to_string();
+                    let texto = sn
+                        .get("textDisplay")
+                        .or_else(|| sn.get("textOriginal"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    if texto.trim().is_empty() {
+                        return None;
+                    }
+                    let curtidas = sn.get("likeCount").and_then(Value::as_u64);
+                    let publicado_em = sn
+                        .get("publishedAt")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let respostas = item
+                        .get("snippet")?
+                        .get("totalReplyCount")
+                        .and_then(Value::as_u64);
+                    Some(ComentarioVideo {
+                        autor,
+                        texto,
+                        curtidas,
+                        publicado_em,
+                        respostas,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn escolher_miniatura(snippet: &Value) -> Option<String> {

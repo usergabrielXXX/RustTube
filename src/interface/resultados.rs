@@ -6,6 +6,7 @@ use super::*;
 impl JanelaPrincipal {
     pub(super) fn carregar_tendencias(&mut self, sender: &ComponentSender<Self>) {
         self.consulta = Consulta::Tendencias;
+        self.definir_nav_ativo(Some("inicio"));
         self.carregar_consulta(false, sender);
     }
 
@@ -112,6 +113,7 @@ impl JanelaPrincipal {
             }
         }
         self.consulta = Consulta::Busca(termo.clone());
+        self.definir_nav_ativo(None);
         let _ = biblioteca::registrar_busca(&termo);
         self.carregar_consulta(false, sender);
     }
@@ -161,11 +163,12 @@ impl JanelaPrincipal {
         let duracao = self.duracao_busca.clone();
         let ao_vivo = self.ao_vivo_busca;
         let regiao = self.regiao.clone();
+        let categoria = self.categoria.clone();
         thread::spawn(move || {
             let resultado = match consulta {
                 Consulta::Tendencias => youtube::em_alta_pagina(
                     regiao.as_str(),
-                    None,
+                    categoria.as_deref(),
                     fonte::LIMITE_INTERFACE,
                     pagina.as_deref(),
                 )
@@ -266,16 +269,20 @@ impl JanelaPrincipal {
             return;
         }
 
+        self.atualizar_colunas_pela_largura();
+
         for (indice, video) in self.videos.iter().enumerate().skip(inicio) {
             let (cartao, miniatura) = montar_cartao(video, indice, sender);
             self.miniaturas.push(miniatura);
+            let colunas = self.colunas.max(1);
             self.grade.attach(
                 &cartao,
-                (indice % COLUNAS) as i32,
-                (indice / COLUNAS) as i32,
+                (indice % colunas) as i32,
+                (indice / colunas) as i32,
                 1,
                 1,
             );
+            self.cartoes.push(cartao);
         }
 
         let total = self.videos.len();
@@ -304,6 +311,7 @@ impl JanelaPrincipal {
             self.grade.remove(&filho);
         }
         self.miniaturas.clear();
+        self.cartoes.clear();
     }
 
     pub(super) fn atualizar_estado(&self, texto: &str, erro: bool) {
@@ -341,6 +349,8 @@ impl JanelaPrincipal {
         self.area_video.set_vexpand(true);
         self.filtros.set_visible(false);
         self.rolagem.set_visible(false);
+        self.barra_lateral.set_visible(false);
+        self.painel_assistindo.set_visible(true);
         self.coluna_direita
             .set_visible(!self.janela.is_fullscreen());
         self.atualizar_lateral(sender);
@@ -353,6 +363,8 @@ impl JanelaPrincipal {
         self.area_video.set_vexpand(false);
         self.filtros.set_visible(true);
         self.rolagem.set_visible(true);
+        self.barra_lateral.set_visible(true);
+        self.painel_assistindo.set_visible(false);
         self.coluna_direita.set_visible(false);
         self.limpar_lateral();
     }
@@ -385,6 +397,179 @@ impl JanelaPrincipal {
         }
     }
 
+    pub(super) fn preparar_painel_assistindo(&mut self, video: &VideoResumo) {
+        self.detalhe_titulo.set_text(&video.titulo);
+        let mut meta = Vec::new();
+        if let Some(canal) = &video.canal {
+            meta.push(canal.clone());
+        }
+        if let Some(vis) = video.visualizacoes {
+            meta.push(formato::visualizacoes(Some(vis)));
+        }
+        if let Some(pub_em) = &video.publicado_em {
+            if let Some(rel) = formato::tempo_relativo(pub_em) {
+                meta.push(rel);
+            } else {
+                meta.push(pub_em.chars().take(10).collect());
+            }
+        }
+        self.detalhe_meta.set_text(&meta.join(" • "));
+
+        let curtidas = match video.curtidas {
+            Some(n) => format!("👍 {}", formato::visualizacoes_compactas(Some(n))),
+            None => String::new(),
+        };
+        self.detalhe_curtidas.set_text(&curtidas);
+        self.detalhe_curtidas.set_visible(!curtidas.is_empty());
+
+        let descricao = video
+            .descricao
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .unwrap_or("Sem descrição disponível.")
+            .to_string();
+        self.definir_descricao(descricao);
+
+        self.limpar_comentarios();
+        self.comentarios_status.set_text("Carregando comentários…");
+        self.comentarios_status.set_visible(true);
+        self.botao_mais_comentarios.set_visible(false);
+        self.botao_mais_comentarios.set_sensitive(true);
+        self.comentarios_proxima_pagina = None;
+    }
+
+    pub(super) fn aplicar_detalhes_video(&mut self, video: &VideoResumo) {
+        self.detalhe_titulo.set_text(&video.titulo);
+        let mut meta = Vec::new();
+        if let Some(canal) = &video.canal {
+            meta.push(canal.clone());
+        }
+        if let Some(vis) = video.visualizacoes {
+            meta.push(formato::visualizacoes(Some(vis)));
+        }
+        if let Some(pub_em) = &video.publicado_em {
+            if let Some(rel) = formato::tempo_relativo(pub_em) {
+                meta.push(rel);
+            } else {
+                meta.push(pub_em.chars().take(10).collect());
+            }
+        }
+        self.detalhe_meta.set_text(&meta.join(" • "));
+
+        let curtidas = match video.curtidas {
+            Some(n) => format!("👍 {}", formato::visualizacoes_compactas(Some(n))),
+            None => String::new(),
+        };
+        self.detalhe_curtidas.set_text(&curtidas);
+        self.detalhe_curtidas.set_visible(!curtidas.is_empty());
+
+        let descricao = video
+            .descricao
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .unwrap_or("Sem descrição disponível.")
+            .to_string();
+        self.definir_descricao(descricao);
+    }
+
+    fn definir_descricao(&mut self, descricao: String) {
+        self.descricao_completa = descricao;
+        self.descricao_expandida = false;
+        self.atualizar_descricao();
+    }
+
+    pub(super) fn alternar_descricao(&mut self) {
+        self.descricao_expandida = !self.descricao_expandida;
+        self.atualizar_descricao();
+    }
+
+    fn atualizar_descricao(&self) {
+        let limite = 280usize;
+        let chars: Vec<char> = self.descricao_completa.chars().collect();
+        let longa = chars.len() > limite;
+        let texto = if !self.descricao_expandida && longa {
+            let mut s: String = chars.into_iter().take(limite).collect();
+            s.push('…');
+            s
+        } else {
+            self.descricao_completa.clone()
+        };
+        self.detalhe_descricao.set_text(&texto);
+        self.botao_toggle_descricao.set_visible(longa);
+        self.botao_toggle_descricao
+            .set_label(if self.descricao_expandida {
+                "Mostrar menos"
+            } else {
+                "Mostrar mais"
+            });
+    }
+
+    pub(super) fn limpar_comentarios(&self) {
+        while let Some(filho) = self.comentarios_box.first_child() {
+            self.comentarios_box.remove(&filho);
+        }
+    }
+
+    pub(super) fn mostrar_comentarios(
+        &self,
+        comentarios: &[youtube::ComentarioVideo],
+        anexar: bool,
+    ) {
+        if !anexar {
+            self.limpar_comentarios();
+        }
+        if comentarios.is_empty() && !anexar {
+            self.comentarios_status
+                .set_text("Sem comentários públicos.");
+            self.comentarios_status.set_visible(true);
+            return;
+        }
+        if !comentarios.is_empty() {
+            self.comentarios_status.set_visible(false);
+        }
+        for c in comentarios {
+            let card = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            card.add_css_class("comentario");
+
+            let topo = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let autor = gtk::Label::new(Some(&c.autor));
+            autor.add_css_class("comentario-autor");
+            autor.set_xalign(0.0);
+            autor.set_hexpand(true);
+            autor.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            topo.append(&autor);
+
+            let mut meta_parts = Vec::new();
+            if let Some(cur) = c.curtidas {
+                if cur > 0 {
+                    meta_parts.push(format!("👍 {cur}"));
+                }
+            }
+            if let Some(resp) = c.respostas {
+                if resp > 0 {
+                    meta_parts.push(format!("{resp} respostas"));
+                }
+            }
+            if !meta_parts.is_empty() {
+                let m = gtk::Label::new(Some(&meta_parts.join(" · ")));
+                m.add_css_class("meta");
+                topo.append(&m);
+            }
+            card.append(&topo);
+
+            let texto = gtk::Label::new(Some(&c.texto));
+            texto.add_css_class("comentario-texto");
+            texto.set_xalign(0.0);
+            texto.set_wrap(true);
+            texto.set_selectable(true);
+            card.append(&texto);
+
+            self.comentarios_box.append(&card);
+        }
+    }
+
     pub(super) fn limpar_lateral(&self) {
         while let Some(filho) = self.lista_lateral.first_child() {
             self.lista_lateral.remove(&filho);
@@ -397,6 +582,42 @@ impl JanelaPrincipal {
             Consulta::Tendencias => "A seguir",
         };
         self.titulo_lateral.set_text(texto);
+    }
+
+    pub(super) fn atualizar_colunas_pela_largura(&mut self) {
+        let largura = self.grade.width();
+        if largura <= 0 {
+            return;
+        }
+        self.colunas = colunas_para_largura(largura);
+    }
+
+    /// Reaplica os cartões na grade quando o número de colunas muda.
+    pub(super) fn reflow_grade(&mut self) {
+        let largura = self.grade.width();
+        if largura <= 0 {
+            return;
+        }
+        let novas = colunas_para_largura(largura);
+        if novas == self.colunas && !self.cartoes.is_empty() {
+            return;
+        }
+        self.colunas = novas;
+
+        let cartoes: Vec<gtk::Box> = self.cartoes.clone();
+        while let Some(filho) = self.grade.first_child() {
+            self.grade.remove(&filho);
+        }
+        let colunas = self.colunas.max(1);
+        for (indice, cartao) in cartoes.iter().enumerate() {
+            self.grade.attach(
+                cartao,
+                (indice % colunas) as i32,
+                (indice / colunas) as i32,
+                1,
+                1,
+            );
+        }
     }
 
     /// Atualiza as miniaturas no lugar depois que as imagens chegam.

@@ -382,3 +382,44 @@ pub struct ItemI18n {
     pub codigo: String,
     pub nome: String,
 }
+
+/// Comentário público de um vídeo (lido via API key, sem OAuth).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComentarioVideo {
+    pub autor: String,
+    pub texto: String,
+    pub curtidas: Option<u64>,
+    pub publicado_em: Option<String>,
+    pub respostas: Option<u64>,
+}
+
+/// Página de comentários públicos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaginaComentarios {
+    pub comentarios: Vec<ComentarioVideo>,
+    pub proxima_pagina: Option<String>,
+}
+
+/// Lista comentários públicos de um vídeo (sem login).
+pub fn listar_comentarios_publicos(
+    id_video: &str,
+    limite: usize,
+    pagina: Option<&str>,
+) -> Result<PaginaComentarios, Erro> {
+    let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let mut parametros: Vec<(&str, &str)> = vec![
+        ("part", "snippet"),
+        ("videoId", id_video),
+        ("maxResults", limite.as_str()),
+        ("order", "relevance"),
+        ("textFormat", "plainText"),
+    ];
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+    let resposta = requisitar("commentThreads", &parametros)?;
+    Ok(PaginaComentarios {
+        comentarios: interpretar_comentarios(&resposta),
+        proxima_pagina: texto_opcional(&resposta, "nextPageToken"),
+    })
+}

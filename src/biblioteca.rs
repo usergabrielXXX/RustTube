@@ -156,6 +156,9 @@ fn parse_atom(xml: &str) -> Vec<VideoResumo> {
             ao_vivo: false,
             url,
             miniatura,
+            descricao: None,
+            curtidas: None,
+            contagem_comentarios: None,
         });
     }
     videos
@@ -202,6 +205,10 @@ pub struct Preferencias {
     pub velocidade: Option<f64>,
     /// Repetir o vídeo ao terminar.
     pub repetir: Option<bool>,
+    /// Barra lateral recolhida (somente ícones).
+    pub barra_lateral_recolhida: Option<bool>,
+    /// Intervalo (segundos) dos botões/atalhos de avanço e retrocesso.
+    pub pulo_segundos: Option<u32>,
 }
 
 /// Versão do formato de `preferencias.json` (migrações incrementais).
@@ -225,6 +232,11 @@ pub fn carregar_preferencias() -> Preferencias {
             .map(str::to_string),
         velocidade: v.get("velocidade").and_then(Value::as_f64),
         repetir: v.get("repetir").and_then(Value::as_bool),
+        barra_lateral_recolhida: v.get("barra_lateral_recolhida").and_then(Value::as_bool),
+        pulo_segundos: v
+            .get("pulo_segundos")
+            .and_then(Value::as_u64)
+            .map(|n| n as u32),
     }
 }
 
@@ -255,6 +267,12 @@ pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
     }
     if let Some(v) = prefs.repetir {
         obj.insert("repetir".to_string(), json!(v));
+    }
+    if let Some(v) = prefs.barra_lateral_recolhida {
+        obj.insert("barra_lateral_recolhida".to_string(), json!(v));
+    }
+    if let Some(v) = prefs.pulo_segundos {
+        obj.insert("pulo_segundos".to_string(), json!(v));
     }
     let corpo =
         serde_json::to_string_pretty(&Value::Object(obj)).map_err(|e| Erro::RespostaInvalida {
@@ -325,5 +343,8 @@ fn item_para_video(v: Value) -> Option<VideoResumo> {
             .get("miniatura")
             .and_then(Value::as_str)
             .map(str::to_string),
+        descricao: None,
+        curtidas: None,
+        contagem_comentarios: None,
     })
 }

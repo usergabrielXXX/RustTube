@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 RustTube contributors
 
-mod atualizacao;
 mod biblioteca;
 mod comando;
 mod configuracao;
@@ -16,8 +15,6 @@ mod sponsorblock;
 mod sugestoes;
 mod video;
 mod youtube;
-#[allow(dead_code)]
-mod youtube_account;
 mod ytdlp;
 
 use std::process::ExitCode;
@@ -105,7 +102,6 @@ fn executar() -> Result<(), erro::Erro> {
                 .ok_or_else(|| erro::Erro::ArgumentoAusente("baixar <url>".to_string()))?;
             executar_baixar(&url)
         }
-        Some("conta") => executar_conta(argumentos.next().as_deref(), argumentos),
         Some(desconhecido) => Err(erro::Erro::ComandoDesconhecido(desconhecido.to_string())),
     }
 }
@@ -174,48 +170,13 @@ fn executar_baixar(url: &str) -> Result<(), erro::Erro> {
     }
 }
 
-fn executar_atualizar(confirmacao: Option<&str>) -> Result<(), erro::Erro> {
-    println!("Verificando atualizações em https://github.com/usergabrielXXX/RustTube/releases ...");
-    match atualizacao::verificar()? {
-        None => {
-            println!(
-                "Você já está na versão mais recente ({}).",
-                env!("CARGO_PKG_VERSION")
-            );
-        }
-        Some(a) => {
-            println!(
-                "Nova versão disponível: {} (atual: {})",
-                a.versao_nova, a.versao_atual
-            );
-            println!("Release: {}", a.url);
-            if let Some(deb) = &a.asset_deb {
-                println!("Pacote: {deb}");
-                if let Some(s) = &a.asset_sha256 {
-                    println!("SHA-256: {s}");
-                }
-                if let Some(s) = &a.asset_asc {
-                    println!("Assinatura: {s} (verificada se disponível)");
-                }
-                let confirmado = matches!(confirmacao, Some("--sim" | "--yes" | "-y"));
-                if !confirmado {
-                    println!();
-                    println!("Nenhuma instalação foi feita.");
-                    println!("Revise a release e rode: rusttube atualizar --sim");
-                    return Ok(());
-                }
-                println!("Baixando e instalando pacote .deb (com verificação SHA-256)...");
-                atualizacao::instalar_deb_verificado_com_assinatura(
-                    deb,
-                    a.asset_sha256.as_deref(),
-                    a.asset_asc.as_deref(),
-                )?;
-                println!("Atualização instalada. Reinicie o RustTube.");
-            } else {
-                println!("Nenhum .deb encontrado na release. Baixe manualmente.");
-            }
-        }
-    }
+fn executar_atualizar(_confirmacao: Option<&str>) -> Result<(), erro::Erro> {
+    println!("RustTube {} (compilação local)", env!("CARGO_PKG_VERSION"));
+    println!();
+    println!("Este projeto é atualizado pelo código-fonte (sem releases binárias).");
+    println!("Para atualizar, no diretório do projeto:");
+    println!("  git pull");
+    println!("  cargo build --release");
     Ok(())
 }
 
@@ -387,166 +348,6 @@ fn segundos_do_argumento(valor: Option<String>) -> Result<f64, erro::Erro> {
     Ok(segundos)
 }
 
-fn executar_conta(
-    sub: Option<&str>,
-    mut resto: std::iter::Skip<std::env::Args>,
-) -> Result<(), erro::Erro> {
-    use youtube_account::{AvaliacaoVideo, ContaYoutube, ESCOPO_GERENCIAMENTO, ESCOPO_LEITURA};
-    let conta = ContaYoutube::novo();
-    match sub {
-        Some("entrar") => {
-            // Escopo de gerenciamento cobre leitura+escrita (installed apps não suportam incremental).
-            let escopos = vec![ESCOPO_GERENCIAMENTO.to_string(), ESCOPO_LEITURA.to_string()];
-            conta.entrar(escopos).map_err(map_erro_conta)?;
-            match conta.conta_atual() {
-                Ok(Some(info)) => println!("Conta conectada: {} ({})", info.titulo, info.id_canal),
-                Ok(None) => println!("Login concluído, mas não foi possível ler o canal agora."),
-                Err(e) => println!("Login concluído. Aviso ao ler canal: {e}"),
-            }
-            Ok(())
-        }
-        Some("sair") => {
-            conta.sair().map_err(map_erro_conta)?;
-            println!("Sessão local removida. (A autorização no Google pode continuar ativa até você revogar.)");
-            Ok(())
-        }
-        Some("status") => match conta.conta_atual() {
-            Ok(Some(info)) => {
-                println!("Conectado: {} ({})", info.titulo, info.id_canal);
-                Ok(())
-            }
-            Ok(None) => {
-                println!("Sem conta conectada.");
-                Ok(())
-            }
-            Err(e) => Err(map_erro_conta(e)),
-        },
-        Some("inscricoes") => {
-            let pagina = resto.next();
-            let r = conta
-                .listar_inscricoes(pagina.as_deref())
-                .map_err(map_erro_conta)?;
-            for i in &r.itens {
-                println!("{}	{}	{}", i.titulo_canal, i.id_canal, i.id_inscricao);
-            }
-            if let Some(p) = r.proxima_pagina {
-                println!("(próxima página: {p})");
-            }
-            Ok(())
-        }
-        Some("inscrever") => {
-            let id_canal = resto.next().ok_or_else(|| {
-                erro::Erro::ArgumentoAusente("conta inscrever <id_canal>".to_string())
-            })?;
-            conta.inscrever(&id_canal).map_err(map_erro_conta)?;
-            println!("Inscrição criada para o canal {id_canal}.");
-            Ok(())
-        }
-        Some("desinscrever") => {
-            let id_inscricao = resto.next().ok_or_else(|| {
-                erro::Erro::ArgumentoAusente("conta desinscrever <id_inscricao>".to_string())
-            })?;
-            conta
-                .cancelar_inscricao(&id_inscricao)
-                .map_err(map_erro_conta)?;
-            println!("Inscrição removida ({id_inscricao}).");
-            Ok(())
-        }
-        Some("gostei") => {
-            let id_video = resto.next().ok_or_else(|| {
-                erro::Erro::ArgumentoAusente("conta gostei <id_video>".to_string())
-            })?;
-            conta
-                .avaliar_video(&id_video, AvaliacaoVideo::Gostei)
-                .map_err(map_erro_conta)?;
-            println!("Avaliação 'gostei' aplicada em {id_video}.");
-            Ok(())
-        }
-        Some("remover-avaliacao") => {
-            let id_video = resto.next().ok_or_else(|| {
-                erro::Erro::ArgumentoAusente("conta remover-avaliacao <id_video>".to_string())
-            })?;
-            conta
-                .avaliar_video(&id_video, AvaliacaoVideo::Nenhuma)
-                .map_err(map_erro_conta)?;
-            println!("Avaliação removida de {id_video}.");
-            Ok(())
-        }
-        Some("comentarios") => {
-            let id_video = resto.next().ok_or_else(|| {
-                erro::Erro::ArgumentoAusente("conta comentarios <id_video> [pagina]".to_string())
-            })?;
-            let pagina = resto.next();
-            let r = conta
-                .listar_comentarios(&id_video, pagina.as_deref())
-                .map_err(map_erro_conta)?;
-            if r.itens.is_empty() {
-                println!("Nenhum comentário encontrado.");
-            }
-            for c in &r.itens {
-                println!("[{}] {}: {}", c.id, c.autor, c.texto);
-            }
-            if let Some(p) = r.proxima_pagina {
-                println!("(próxima página: {p})");
-            }
-            Ok(())
-        }
-        Some("comentar") => {
-            let id_video = resto.next().ok_or_else(|| {
-                erro::Erro::ArgumentoAusente("conta comentar <id_video> <texto...>".to_string())
-            })?;
-            let texto = resto.collect::<Vec<_>>().join(" ");
-            if texto.trim().is_empty() {
-                return Err(erro::Erro::ArgumentoAusente(
-                    "conta comentar <id_video> <texto...>".to_string(),
-                ));
-            }
-            let c = conta.comentar(&id_video, &texto).map_err(map_erro_conta)?;
-            println!("Comentário publicado (id: {}).", c.id);
-            Ok(())
-        }
-        Some("responder") => {
-            let id_comentario = resto.next().ok_or_else(|| {
-                erro::Erro::ArgumentoAusente(
-                    "conta responder <id_comentario> <texto...>".to_string(),
-                )
-            })?;
-            let texto = resto.collect::<Vec<_>>().join(" ");
-            if texto.trim().is_empty() {
-                return Err(erro::Erro::ArgumentoAusente(
-                    "conta responder <id_comentario> <texto...>".to_string(),
-                ));
-            }
-            let c = conta
-                .responder_comentario(&id_comentario, &texto)
-                .map_err(map_erro_conta)?;
-            println!("Resposta publicada (id: {}).", c.id);
-            Ok(())
-        }
-        _ => {
-            println!(
-                "Uso: rusttube conta <entrar|sair|status|inscricoes|inscrever|desinscrever|gostei|remover-avaliacao|comentarios|comentar|responder>"
-            );
-            println!("  entrar                         conecta conta Google (OAuth)");
-            println!("  sair                           remove sessão local");
-            println!("  status                         mostra conta conectada");
-            println!("  inscricoes [pagina]            lista inscrições");
-            println!("  inscrever <id_canal>           inscreve no canal");
-            println!("  desinscrever <id_inscricao>    remove inscrição");
-            println!("  gostei <id_video>              marca 'gostei'");
-            println!("  remover-avaliacao <id_video>   remove avaliação");
-            println!("  comentarios <id_video> [pag]   lista comentários");
-            println!("  comentar <id_video> <texto>    publica comentário");
-            println!("  responder <id_coment> <texto>  responde comentário");
-            Ok(())
-        }
-    }
-}
-
-fn map_erro_conta(e: youtube_account::ErroConta) -> erro::Erro {
-    erro::Erro::ArgumentoInvalido(e.to_string())
-}
-
 fn imprimir_ajuda() {
     println!(
         "\
@@ -573,23 +374,10 @@ Reprodução:
   sair                  encerra o mpv
   baixar <url>          baixa o vídeo (sob demanda) em ~/Vídeos/RustTube
 
-Conta Google (opcional):
-  conta entrar          conecta conta Google (OAuth no navegador)
-  conta sair            remove sessão local
-  conta status          mostra a conta conectada
-  conta inscricoes [p]  lista inscrições do canal
-  conta inscrever <id_canal>        inscreve no canal
-  conta desinscrever <id_inscricao> remove inscrição
-  conta gostei <id_video>           marca \"gostei\" no vídeo
-  conta remover-avaliacao <id_video> remove avaliação
-  conta comentarios <id_video> [p]  lista comentários
-  conta comentar <id_video> <texto> publica comentário
-  conta responder <id_coment> <txt> responde comentário
-
 Sistema:
   interface             abre a janela gráfica (Relm4/GTK4)
   diagnostico           mostra yt-dlp, mpv, API do YouTube e ambiente
-  atualizar [--sim]     verifica atualização; com --sim instala o .deb verificado
+  atualizar             mostra como atualizar (compilar da fonte)
   ajuda                 mostra esta ajuda
   versao                mostra a versão"
     );

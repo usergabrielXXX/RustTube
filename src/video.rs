@@ -18,6 +18,9 @@ pub struct VideoResumo {
     pub ao_vivo: bool,
     pub url: String,
     pub miniatura: Option<String>,
+    pub descricao: Option<String>,
+    pub curtidas: Option<u64>,
+    pub contagem_comentarios: Option<u64>,
 }
 
 impl VideoResumo {

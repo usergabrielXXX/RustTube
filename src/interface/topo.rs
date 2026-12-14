@@ -252,7 +252,7 @@ pub(super) fn montar_topo(
     let sender_g = sender.clone();
     gerenciar.connect_clicked(move |_| enviar(&sender_g, Mensagem::GerenciarInscricoes));
 
-    let atualizar_app = gtk::Button::with_label("Buscar atualização");
+    let atualizar_app = gtk::Button::with_label("Como atualizar");
     atualizar_app.add_css_class("flat");
     let sender_u = sender.clone();
     atualizar_app.connect_clicked(move |_| enviar(&sender_u, Mensagem::BuscarAtualizacao));
@@ -287,38 +287,24 @@ pub(super) fn montar_topo(
     let janela_sair = janela.clone();
     sair.connect_clicked(move |_| janela_sair.close());
 
-    let conta_entrar = gtk::Button::with_label("Conectar conta Google");
-    conta_entrar.add_css_class("flat");
-    let sender_ce = sender.clone();
-    conta_entrar.connect_clicked(move |_| enviar(&sender_ce, Mensagem::ContaEntrar));
-
-    let conta_status = gtk::Button::with_label("Status da conta");
-    conta_status.add_css_class("flat");
-    let sender_cs = sender.clone();
-    conta_status.connect_clicked(move |_| enviar(&sender_cs, Mensagem::ContaStatus));
-
-    let conta_sair = gtk::Button::with_label("Desconectar conta");
-    conta_sair.add_css_class("flat");
-    let sender_cx = sender.clone();
-    conta_sair.connect_clicked(move |_| enviar(&sender_cx, Mensagem::ContaSair));
-
-    // A conta fica no topo do menu: é a ação que o usuário procura primeiro.
-    let separador = gtk::Separator::new(gtk::Orientation::Horizontal);
-    menu_caixa.append(&conta_entrar);
-    menu_caixa.append(&conta_status);
-    menu_caixa.append(&conta_sair);
-    menu_caixa.append(&separador);
     menu_caixa.append(&atualizar);
     menu_caixa.append(&historico);
     menu_caixa.append(&inscricoes);
     menu_caixa.append(&gerenciar);
     menu_caixa.append(&voltar_lista);
+    menu_caixa.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     menu_caixa.append(&atualizar_app);
     menu_caixa.append(&abrir_config);
     menu_caixa.append(&atalhos);
     menu_caixa.append(&sobre);
     menu_caixa.append(&sair);
-    menu.set_child(Some(&menu_caixa));
+
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_max_content_height(480);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_child(Some(&menu_caixa));
+    menu.set_child(Some(&scroll));
     menu.set_parent(&avatar);
 
     // Fecha o menu ao escolher qualquer ação (os botões só existem aqui).

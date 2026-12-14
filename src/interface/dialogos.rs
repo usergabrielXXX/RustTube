@@ -36,6 +36,7 @@ pub(super) fn mostrar_atalhos(janela: &gtk::ApplicationWindow) {
         .build();
 
     let reproducao = gtk::ShortcutsSection::builder().title("Reprodução").build();
+    reproducao.set_section_name(Some("reproducao"));
     let grupo = gtk::ShortcutsGroup::builder().title("Player").build();
     adicionar_atalho(&grupo, "Pausar ou continuar", "space");
     adicionar_atalho(&grupo, "Voltar 10 s", "j");
@@ -49,6 +50,7 @@ pub(super) fn mostrar_atalhos(janela: &gtk::ApplicationWindow) {
     janela_atalhos.add_section(&reproducao);
 
     let busca = gtk::ShortcutsSection::builder().title("Busca").build();
+    busca.set_section_name(Some("busca"));
     let grupo = gtk::ShortcutsGroup::builder()
         .title("Campo de busca")
         .build();

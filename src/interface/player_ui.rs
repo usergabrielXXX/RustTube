@@ -145,7 +145,34 @@ impl JanelaPrincipal {
             qualidade: Some(self.qualidade.clone()),
             velocidade: Some(self.velocidade),
             repetir: Some(self.repetir),
+            barra_lateral_recolhida: Some(self.barra_lateral_recolhida),
+            pulo_segundos: Some(self.pulo_segundos),
         });
+    }
+
+    pub(super) fn aplicar_estado_barra_lateral(&self) {
+        for rotulo in &self.rotulos_laterais {
+            rotulo.set_visible(!self.barra_lateral_recolhida);
+        }
+        if self.barra_lateral_recolhida {
+            self.barra_lateral.add_css_class("recolhida");
+        } else {
+            self.barra_lateral.remove_css_class("recolhida");
+        }
+    }
+
+    pub(super) fn definir_nav_ativo(&self, ativo: Option<&str>) {
+        for (nome, botao) in [
+            ("inicio", &self.nav_inicio),
+            ("inscricoes", &self.nav_inscricoes),
+            ("historico", &self.nav_historico),
+        ] {
+            if Some(nome) == ativo {
+                botao.add_css_class("lateral-ativo");
+            } else {
+                botao.remove_css_class("lateral-ativo");
+            }
+        }
     }
 
     pub(super) fn executar_controle<F>(&self, sender: &ComponentSender<Self>, acao: F)

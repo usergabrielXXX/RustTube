@@ -91,6 +91,86 @@ pub(super) fn montar(
     (widgets, barra)
 }
 
+pub(super) struct BarraLateralWidgets {
+    pub barra: gtk::Box,
+    pub rotulos: Vec<gtk::Label>,
+    pub nav_inicio: gtk::Button,
+    pub nav_inscricoes: gtk::Button,
+    pub nav_historico: gtk::Button,
+}
+
+fn montar_barra_lateral(sender: &ComponentSender<JanelaPrincipal>) -> BarraLateralWidgets {
+    let barra = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    barra.add_css_class("barra-lateral");
+    barra.set_margin_top(8);
+    barra.set_margin_start(4);
+    barra.set_margin_end(4);
+
+    let toggle = gtk::Button::from_icon_name("open-menu-symbolic");
+    toggle.add_css_class("flat");
+    toggle.add_css_class("lateral-toggle");
+    toggle.set_tooltip_text(Some("Recolher/expandir barra lateral"));
+    toggle.set_halign(gtk::Align::Center);
+    let s = sender.clone();
+    toggle.connect_clicked(move |_| enviar(&s, Mensagem::AlternarBarraLateral));
+    barra.append(&toggle);
+
+    let mut rotulos = Vec::new();
+    let botao = |icone: &str, rotulo: &str| {
+        let botao = gtk::Button::new();
+        botao.add_css_class("lateral");
+        botao.set_cursor_from_name(Some("pointer"));
+        botao.set_tooltip_text(Some(rotulo));
+        let caixa = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        caixa.set_valign(gtk::Align::Center);
+        let img = gtk::Image::from_icon_name(icone);
+        img.set_pixel_size(20);
+        let lbl = gtk::Label::new(Some(rotulo));
+        caixa.append(&img);
+        caixa.append(&lbl);
+        botao.set_child(Some(&caixa));
+        (botao, lbl)
+    };
+
+    let (inicio, lbl) = botao("go-home-symbolic", "Início");
+    inicio.add_css_class("lateral-ativo");
+    let s = sender.clone();
+    inicio.connect_clicked(move |_| enviar(&s, Mensagem::CarregarTendencias));
+    barra.append(&inicio);
+    rotulos.push(lbl);
+
+    let (inscricoes, lbl) = botao("folder-videos-symbolic", "Inscrições");
+    let s = sender.clone();
+    inscricoes.connect_clicked(move |_| enviar(&s, Mensagem::MostrarInscricoes));
+    barra.append(&inscricoes);
+    rotulos.push(lbl);
+
+    let (historico, lbl) = botao("document-open-recent-symbolic", "Histórico");
+    let s = sender.clone();
+    historico.connect_clicked(move |_| enviar(&s, Mensagem::MostrarHistorico));
+    barra.append(&historico);
+    rotulos.push(lbl);
+
+    let (config, lbl) = botao("emblem-system-symbolic", "Config.");
+    config.connect_clicked(move |_| {
+        let caminho = crate::configuracao::caminho_configuracao();
+        if let Some(pai) = caminho.parent() {
+            let _ = std::fs::create_dir_all(pai);
+            let _ = std::process::Command::new("xdg-open").arg(pai).spawn();
+        }
+    });
+    barra.append(&config);
+    rotulos.push(lbl);
+
+    BarraLateralWidgets {
+        barra,
+        rotulos,
+        nav_inicio: inicio,
+        nav_inscricoes: inscricoes,
+        nav_historico: historico,
+    }
+}
+
 pub(super) fn montar_corpo(
     sender: &ComponentSender<JanelaPrincipal>,
     barra: &gtk::Revealer,
@@ -100,12 +180,17 @@ pub(super) fn montar_corpo(
     let corpo = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     corpo.set_vexpand(true);
 
+    let lateral = montar_barra_lateral(sender);
+    let barra_lateral = lateral.barra.clone();
+    let rotulos_laterais = lateral.rotulos.clone();
+    corpo.append(&barra_lateral);
+
     let principal = gtk::Box::new(gtk::Orientation::Vertical, 0);
     principal.set_hexpand(true);
 
     let (revelador_video, area_video) = montar_area_video();
 
-    let filtros = montar_filtros(sender);
+    let (filtros, categorias_dropdown) = montar_filtros(sender);
 
     // Vídeo e barra ficam juntos, fixos no topo; a lista rola abaixo.
     principal.append(&revelador_video);
@@ -138,6 +223,11 @@ pub(super) fn montar_corpo(
     grade.set_valign(gtk::Align::Start);
     conteudo.append(&grade);
 
+    let sender_grade = sender.clone();
+    grade.connect_notify_local(Some("width"), move |_, _| {
+        let _ = sender_grade.input_sender().send(Mensagem::ReflowGrade);
+    });
+
     let botao_mais = gtk::Button::with_label("Carregar mais");
     botao_mais.add_css_class("botao-mais");
     botao_mais.set_halign(gtk::Align::Center);
@@ -166,10 +256,24 @@ pub(super) fn montar_corpo(
 
     let toasts = adw::ToastOverlay::new();
 
+    // Painel de detalhes/comentários do modo "assistindo".
+    let (
+        painel_assistindo,
+        detalhe_titulo,
+        detalhe_meta,
+        detalhe_curtidas,
+        detalhe_descricao,
+        comentarios_status,
+        comentarios_box,
+        botao_mais_comentarios,
+        botao_toggle_descricao,
+    ) = montar_painel_assistindo(sender);
+
     // Coluna de recomendações do modo "assistindo" (oculta fora dele).
     let (coluna_direita, titulo_lateral, lista_lateral) = montar_coluna_direita(sender);
     coluna_direita.set_visible(false);
 
+    principal.append(&painel_assistindo);
     principal.append(&rolagem);
     corpo.append(&principal);
     corpo.append(&coluna_direita);
@@ -182,12 +286,27 @@ pub(super) fn montar_corpo(
             rolagem,
             estado,
             filtros,
+            categorias_dropdown,
             area_video,
             revelador_video,
+            painel_assistindo,
+            detalhe_titulo,
+            detalhe_meta,
+            detalhe_curtidas,
+            detalhe_descricao,
+            comentarios_status,
+            comentarios_box,
+            botao_mais_comentarios,
+            botao_toggle_descricao,
             botao_mais,
             coluna_direita,
             titulo_lateral,
             lista_lateral,
+            barra_lateral,
+            rotulos_laterais,
+            nav_inicio: lateral.nav_inicio,
+            nav_inscricoes: lateral.nav_inscricoes,
+            nav_historico: lateral.nav_historico,
             entrada_busca: busca.entrada,
             sugestoes_popover: busca.popover,
             sugestoes_lista: busca.lista,
@@ -197,7 +316,9 @@ pub(super) fn montar_corpo(
     )
 }
 
-pub(super) fn montar_filtros(sender: &ComponentSender<JanelaPrincipal>) -> gtk::Box {
+pub(super) fn montar_filtros(
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> (gtk::Box, gtk::DropDown) {
     let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     caixa.add_css_class("filtros");
     caixa.set_margin_start(16);
@@ -206,6 +327,15 @@ pub(super) fn montar_filtros(sender: &ComponentSender<JanelaPrincipal>) -> gtk::
     let rotulo = gtk::Label::new(Some("Filtros:"));
     rotulo.add_css_class("meta");
     caixa.append(&rotulo);
+
+    let categoria = gtk::DropDown::from_strings(&["Todas as categorias"]);
+    categoria.set_selected(0);
+    categoria.set_tooltip_text(Some("Categoria (tendências)"));
+    let s = sender.clone();
+    categoria.connect_selected_notify(move |d| {
+        enviar(&s, Mensagem::DefinirCategoriaIndice(d.selected()));
+    });
+    caixa.append(&categoria);
 
     let ordem = gtk::DropDown::from_strings(&["Relevância", "Data", "Visualizações", "Avaliação"]);
     ordem.set_selected(0);
@@ -247,7 +377,111 @@ pub(super) fn montar_filtros(sender: &ComponentSender<JanelaPrincipal>) -> gtk::
     });
     caixa.append(&ao_vivo);
 
-    caixa
+    (caixa, categoria)
+}
+
+pub(super) fn montar_painel_assistindo(
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> (
+    gtk::ScrolledWindow,
+    gtk::Label,
+    gtk::Label,
+    gtk::Label,
+    gtk::Label,
+    gtk::Label,
+    gtk::Box,
+    gtk::Button,
+    gtk::Button,
+) {
+    let caixa = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    caixa.add_css_class("painel-assistindo");
+    caixa.set_margin_start(16);
+    caixa.set_margin_end(16);
+    caixa.set_margin_top(12);
+    caixa.set_margin_bottom(16);
+
+    let titulo = gtk::Label::new(Some("Selecione um vídeo"));
+    titulo.add_css_class("watch-titulo");
+    titulo.set_xalign(0.0);
+    titulo.set_wrap(true);
+    titulo.set_selectable(true);
+    caixa.append(&titulo);
+
+    let meta = gtk::Label::new(None);
+    meta.add_css_class("watch-meta");
+    meta.set_xalign(0.0);
+    meta.set_wrap(true);
+    meta.set_selectable(true);
+    caixa.append(&meta);
+
+    let curtidas = gtk::Label::new(None);
+    curtidas.add_css_class("watch-curtidas");
+    curtidas.set_xalign(0.0);
+    curtidas.set_wrap(true);
+    caixa.append(&curtidas);
+
+    let descricao = gtk::Label::new(None);
+    descricao.add_css_class("watch-descricao");
+    descricao.set_xalign(0.0);
+    descricao.set_wrap(true);
+    descricao.set_selectable(true);
+    caixa.append(&descricao);
+
+    let botao_toggle_descricao = gtk::Button::with_label("Mostrar mais");
+    botao_toggle_descricao.add_css_class("flat");
+    botao_toggle_descricao.add_css_class("watch-toggle-descricao");
+    botao_toggle_descricao.set_halign(gtk::Align::Start);
+    botao_toggle_descricao.set_visible(false);
+    let s = sender.clone();
+    botao_toggle_descricao.connect_clicked(move |_| enviar(&s, Mensagem::AlternarDescricao));
+    caixa.append(&botao_toggle_descricao);
+
+    let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
+    sep.set_margin_top(8);
+    sep.set_margin_bottom(4);
+    caixa.append(&sep);
+
+    let titulo_comentarios = gtk::Label::new(Some("Comentários"));
+    titulo_comentarios.add_css_class("watch-comentarios-titulo");
+    titulo_comentarios.set_xalign(0.0);
+    caixa.append(&titulo_comentarios);
+
+    let comentarios_status = gtk::Label::new(Some(""));
+    comentarios_status.add_css_class("meta");
+    comentarios_status.set_xalign(0.0);
+    comentarios_status.set_wrap(true);
+    caixa.append(&comentarios_status);
+
+    let comentarios_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    comentarios_box.add_css_class("watch-comentarios");
+    caixa.append(&comentarios_box);
+
+    let botao_mais_comentarios = gtk::Button::with_label("Carregar mais comentários");
+    botao_mais_comentarios.add_css_class("flat");
+    botao_mais_comentarios.set_halign(gtk::Align::Start);
+    botao_mais_comentarios.set_visible(false);
+    let s = sender.clone();
+    botao_mais_comentarios.connect_clicked(move |_| enviar(&s, Mensagem::CarregarMaisComentarios));
+    caixa.append(&botao_mais_comentarios);
+
+    let rolagem = gtk::ScrolledWindow::new();
+    rolagem.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    rolagem.set_hexpand(true);
+    rolagem.set_vexpand(true);
+    rolagem.set_visible(false);
+    rolagem.set_child(Some(&caixa));
+
+    (
+        rolagem,
+        titulo,
+        meta,
+        curtidas,
+        descricao,
+        comentarios_status,
+        comentarios_box,
+        botao_mais_comentarios,
+        botao_toggle_descricao,
+    )
 }
 
 pub(super) fn montar_coluna_direita(

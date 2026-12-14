@@ -114,66 +114,6 @@ impl JanelaPrincipal {
                 self.entrada_busca.grab_focus();
             }
             Mensagem::CarregarTendencias => self.carregar_tendencias(&sender),
-            Mensagem::ContaEntrar => {
-                use crate::youtube_account::{ContaYoutube, ESCOPO_GERENCIAMENTO, ESCOPO_LEITURA};
-                let conta = ContaYoutube::novo();
-                let escopos = vec![ESCOPO_GERENCIAMENTO.to_string(), ESCOPO_LEITURA.to_string()];
-
-                // Valida antes do toast: sem credenciais não há navegador a abrir.
-                if let Err(e) = conta.verificar_configuracao(escopos.clone()) {
-                    let msg = format!("Falha no login: {e}");
-                    self.mostrar_toast(&msg);
-                    self.atualizar_estado(&msg, true);
-                    return;
-                }
-
-                self.mostrar_toast("Autorizando: abrindo navegador para login do Google...");
-                let sender2 = sender.clone();
-                std::thread::spawn(move || {
-                    let msg = match conta.entrar(escopos) {
-                        Ok(()) => match conta.conta_atual() {
-                            Ok(Some(info)) => format!("Conta conectada: {}", info.titulo),
-                            Ok(None) => "Login concluído (conta conectada).".to_string(),
-                            Err(e) => format!("Login concluído, mas falhou ao ler canal: {e}"),
-                        },
-                        Err(e) => format!("Falha no login: {e}"),
-                    };
-                    let _ = sender2.input_sender().send(Mensagem::ContaResultado(msg));
-                });
-            }
-            Mensagem::ContaSair => {
-                self.mostrar_toast("Desconectando conta...");
-                let sender2 = sender.clone();
-                std::thread::spawn(move || {
-                    use crate::youtube_account::ContaYoutube;
-                    let conta = ContaYoutube::novo();
-                    let msg = match conta.sair() {
-                        Ok(()) => "Conta desconectada (sessão local removida).".to_string(),
-                        Err(e) => format!("Falha ao desconectar: {e}"),
-                    };
-                    let _ = sender2.input_sender().send(Mensagem::ContaResultado(msg));
-                });
-            }
-            Mensagem::ContaStatus => {
-                let sender2 = sender.clone();
-                std::thread::spawn(move || {
-                    use crate::youtube_account::ContaYoutube;
-                    let conta = ContaYoutube::novo();
-                    let msg = match conta.conta_atual() {
-                        Ok(Some(info)) => format!("Conectado: {} ({})", info.titulo, info.id_canal),
-                        Ok(None) => "Nenhuma conta conectada.".to_string(),
-                        Err(e) => format!("Erro na conta: {e}"),
-                    };
-                    let _ = sender2.input_sender().send(Mensagem::ContaResultado(msg));
-                });
-            }
-            Mensagem::ContaResultado(msg) => {
-                self.mostrar_toast(&msg);
-                self.atualizar_estado(
-                    &msg,
-                    msg.to_lowercase().contains("falha") || msg.to_lowercase().contains("erro"),
-                );
-            }
             Mensagem::Resultados {
                 geracao,
                 videos,
@@ -202,6 +142,14 @@ impl JanelaPrincipal {
                     self.carregar_consulta(true, &sender);
                 }
             }
+            Mensagem::ReflowGrade => {
+                self.reflow_grade();
+            }
+            Mensagem::AlternarBarraLateral => {
+                self.barra_lateral_recolhida = !self.barra_lateral_recolhida;
+                self.aplicar_estado_barra_lateral();
+                self.salvar_preferencias();
+            }
             Mensagem::AbrirVideo { url, titulo, canal } => {
                 self.preparar_barra();
                 self.atualizar_estado(&format!("Abrindo no mpv: {titulo}"), false);
@@ -213,18 +161,27 @@ impl JanelaPrincipal {
                     .iter()
                     .find(|v| v.url == url)
                     .and_then(|v| v.canal_id.clone());
-                let _ = biblioteca::registrar_historico(&VideoResumo {
-                    id: self.video_atual.clone().unwrap_or_else(|| url.clone()),
-                    titulo: titulo.clone(),
-                    canal: canal.clone(),
-                    canal_id: self.canal_atual.clone(),
-                    duracao_segundos: None,
-                    visualizacoes: None,
-                    publicado_em: None,
-                    ao_vivo: false,
-                    url: url.clone(),
-                    miniatura: None,
-                });
+                let video_hist = self
+                    .videos
+                    .iter()
+                    .find(|v| v.url == url)
+                    .cloned()
+                    .unwrap_or(VideoResumo {
+                        id: self.video_atual.clone().unwrap_or_else(|| url.clone()),
+                        titulo: titulo.clone(),
+                        canal: canal.clone(),
+                        canal_id: self.canal_atual.clone(),
+                        duracao_segundos: None,
+                        visualizacoes: None,
+                        publicado_em: None,
+                        ao_vivo: false,
+                        url: url.clone(),
+                        miniatura: None,
+                        descricao: None,
+                        curtidas: None,
+                        contagem_comentarios: None,
+                    });
+                let _ = biblioteca::registrar_historico(&video_hist);
 
                 if let Some(id) = self.video_atual.clone() {
                     let sender_sb = sender.clone();
@@ -246,8 +203,37 @@ impl JanelaPrincipal {
                 if let Some(pos) = self.videos.iter().position(|v| v.url == url) {
                     self.fila = self.videos.iter().skip(pos + 1).cloned().collect();
                 }
+                self.preparar_painel_assistindo(&video_hist);
                 let wid = self.preparar_video_embutido();
                 self.entrar_modo_player(&sender);
+
+                // Carrega detalhes completos e comentários públicos (sem OAuth).
+                if let Some(id) = self.video_atual.clone() {
+                    let id_det = id.clone();
+                    let sender_det = sender.clone();
+                    std::thread::spawn(move || {
+                        let video = youtube::detalhes(std::slice::from_ref(&id_det))
+                            .ok()
+                            .and_then(|mut v| v.pop());
+                        let _ = sender_det
+                            .input_sender()
+                            .send(Mensagem::DetalhesVideoCarregados { id: id_det, video });
+                    });
+
+                    let id_com = id.clone();
+                    let sender_com = sender.clone();
+                    std::thread::spawn(move || {
+                        let comentarios = youtube::listar_comentarios_publicos(&id_com, 20, None)
+                            .map_err(|e| e.to_string());
+                        let _ = sender_com
+                            .input_sender()
+                            .send(Mensagem::ComentariosCarregados {
+                                id: id_com,
+                                comentarios,
+                                anexar: false,
+                            });
+                    });
+                }
 
                 // Após a animação do revelador, realinha a janela do mpv.
                 let sender_ajuste = sender.clone();
@@ -321,7 +307,7 @@ impl JanelaPrincipal {
                 );
             }
             Mensagem::AjustarVolume(delta) => {
-                let novo = (self.volume_atual + delta).clamp(0.0, 100.0);
+                let novo = (self.volume_atual + delta).clamp(0.0, 130.0);
                 self.volume_atual = novo;
                 self.barra.volume.set_value(novo);
                 self.executar_controle(
@@ -332,12 +318,41 @@ impl JanelaPrincipal {
             Mensagem::Mover(segundos) => {
                 self.executar_controle(&sender, move || player::mover(segundos));
             }
+            Mensagem::BuscarRelativo(segundos) => {
+                self.executar_controle(&sender, move || player::buscar_relativo(segundos));
+            }
+            Mensagem::PularAtras => {
+                if self.ultimo_pulo_em.elapsed() < std::time::Duration::from_millis(180) {
+                    return;
+                }
+                self.ultimo_pulo_em = std::time::Instant::now();
+                let pulo = -(self.pulo_segundos as f64);
+                self.executar_controle(&sender, move || player::buscar_relativo(pulo));
+            }
+            Mensagem::PularFrente => {
+                if self.ultimo_pulo_em.elapsed() < std::time::Duration::from_millis(180) {
+                    return;
+                }
+                self.ultimo_pulo_em = std::time::Instant::now();
+                let pulo = self.pulo_segundos as f64;
+                self.executar_controle(&sender, move || player::buscar_relativo(pulo));
+            }
+            Mensagem::DefinirPuloSegundos(segundos) => {
+                self.pulo_segundos = match segundos {
+                    10 => 10,
+                    15 => 15,
+                    30 => 30,
+                    _ => 5,
+                };
+                self.salvar_preferencias();
+                self.mostrar_toast(&format!("Pulo: {} s", self.pulo_segundos));
+            }
             Mensagem::IrPara(segundos) => {
                 self.barra.ajustando.set(false);
                 self.executar_controle(&sender, move || player::ir_para(segundos));
             }
             Mensagem::Volume(valor) => {
-                let valor = valor.clamp(0.0, 100.0);
+                let valor = valor.clamp(0.0, 130.0);
                 self.volume_atual = valor;
                 self.salvar_preferencias();
                 let valor_u = valor.round() as u32;
@@ -450,6 +465,7 @@ impl JanelaPrincipal {
                 self.cabecalho = "Histórico".to_string();
                 self.proxima_pagina = None;
                 self.botao_mais.set_visible(false);
+                self.definir_nav_ativo(Some("historico"));
                 let videos = biblioteca::carregar_historico();
                 self.exibir_resultados(videos, None, false, &sender);
             }
@@ -459,6 +475,7 @@ impl JanelaPrincipal {
                 self.cabecalho = "Inscrições (RSS)".to_string();
                 self.proxima_pagina = None;
                 self.botao_mais.set_visible(false);
+                self.definir_nav_ativo(Some("inscricoes"));
                 self.limpar_grade();
                 self.videos.clear();
                 self.atualizar_estado("Carregando inscrições por RSS…", false);
@@ -495,6 +512,7 @@ impl JanelaPrincipal {
                 self.cabecalho = "Canal".to_string();
                 self.proxima_pagina = None;
                 self.botao_mais.set_visible(false);
+                self.definir_nav_ativo(None);
                 self.limpar_grade();
                 self.videos.clear();
                 self.atualizar_estado("Carregando canal…", false);
@@ -619,6 +637,34 @@ impl JanelaPrincipal {
                     self.carregar_busca(t, &sender);
                 }
             }
+            Mensagem::DefinirCategoriaIndice(indice) => {
+                let categoria = if indice == 0 {
+                    None
+                } else {
+                    self.categorias_ids.get((indice - 1) as usize).cloned()
+                };
+                if self.categoria != categoria {
+                    self.categoria = categoria;
+                    if matches!(self.consulta, Consulta::Tendencias) {
+                        self.carregar_tendencias(&sender);
+                    }
+                }
+            }
+            Mensagem::CategoriasCarregadas(categorias) => {
+                let mut nomes: Vec<String> = Vec::with_capacity(categorias.len() + 1);
+                nomes.push("Todas as categorias".to_string());
+                let mut ids = Vec::with_capacity(categorias.len());
+                for c in categorias {
+                    nomes.push(c.titulo);
+                    ids.push(c.id);
+                }
+                let refs: Vec<&str> = nomes.iter().map(String::as_str).collect();
+                let modelo = gtk::StringList::new(&refs);
+                self.categorias_dropdown.set_model(Some(&modelo));
+                self.categorias_dropdown.set_selected(0);
+                self.categorias_ids = ids;
+                self.categoria = None;
+            }
             Mensagem::TocarFila => {
                 if let Some(proximo) = self.fila.first().cloned() {
                     self.fila.remove(0);
@@ -633,6 +679,71 @@ impl JanelaPrincipal {
                 } else {
                     self.atualizar_estado("Fila vazia.", false);
                 }
+            }
+            Mensagem::DetalhesVideoCarregados { id, video } => {
+                if self.video_atual.as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                if let Some(video) = video {
+                    self.aplicar_detalhes_video(&video);
+                }
+            }
+            Mensagem::ComentariosCarregados {
+                id,
+                comentarios,
+                anexar,
+            } => {
+                if self.video_atual.as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                self.botao_mais_comentarios.set_sensitive(true);
+                match comentarios {
+                    Ok(pagina) => {
+                        self.mostrar_comentarios(&pagina.comentarios, anexar);
+                        self.comentarios_proxima_pagina = pagina.proxima_pagina;
+                        self.botao_mais_comentarios
+                            .set_visible(self.comentarios_proxima_pagina.is_some());
+                        if anexar && self.comentarios_proxima_pagina.is_none() {
+                            self.comentarios_status.set_visible(false);
+                        }
+                    }
+                    Err(erro) => {
+                        if !anexar {
+                            self.limpar_comentarios();
+                        }
+                        self.comentarios_status
+                            .set_text(&format!("Não foi possível carregar comentários: {erro}"));
+                        self.comentarios_status.set_visible(true);
+                        self.botao_mais_comentarios.set_visible(false);
+                    }
+                }
+            }
+            Mensagem::CarregarMaisComentarios => {
+                let Some(id) = self.video_atual.clone() else {
+                    return;
+                };
+                let Some(pagina) = self.comentarios_proxima_pagina.clone() else {
+                    return;
+                };
+                self.botao_mais_comentarios.set_sensitive(false);
+                self.comentarios_status
+                    .set_text("Carregando mais comentários…");
+                self.comentarios_status.set_visible(true);
+                let sender_com = sender.clone();
+                std::thread::spawn(move || {
+                    let comentarios = youtube::listar_comentarios_publicos(&id, 20, Some(&pagina))
+                        .map_err(|e| e.to_string());
+                    let _ = sender_com
+                        .input_sender()
+                        .send(Mensagem::ComentariosCarregados {
+                            id,
+                            comentarios,
+                            anexar: true,
+                        });
+                });
+            }
+            Mensagem::AlternarDescricao => {
+                self.alternar_descricao();
             }
             Mensagem::AbrirCanalAtual => {
                 if let Some(canal_id) = self.canal_atual.clone() {
@@ -649,33 +760,10 @@ impl JanelaPrincipal {
                 });
             }
             Mensagem::BuscarAtualizacao => {
-                self.atualizar_estado("Verificando atualizações no GitHub...", false);
-                let sender = sender.clone();
-                thread::spawn(move || {
-                    let r = match atualizacao::verificar() {
-                        Ok(Some(a)) => Ok(Some(format!(
-                            "Nova versão {} disponível ({}): {}",
-                            a.versao_nova, a.versao_atual, a.url
-                        ))),
-                        Ok(None) => Ok(None),
-                        Err(e) => Err(e),
-                    };
-                    let _ = sender
-                        .input_sender()
-                        .send(Mensagem::ResultadoAtualizacao(r));
-                });
+                let msg = "Atualização manual: no diretório do projeto rode `git pull` e depois `cargo build --release`.";
+                self.atualizar_estado(msg, false);
+                self.mostrar_toast("Atualização manual: git pull + cargo build --release");
             }
-            Mensagem::ResultadoAtualizacao(r) => match r {
-                Ok(Some(msg)) => self.atualizar_estado(
-                    &format!("{msg} (use `rusttube atualizar --sim` para instalar)"),
-                    false,
-                ),
-                Ok(None) => self.atualizar_estado(
-                    &format!("RustTube {} já está atualizado.", env!("CARGO_PKG_VERSION")),
-                    false,
-                ),
-                Err(e) => self.mostrar_erro("Atualização", &e),
-            },
         }
     }
 }

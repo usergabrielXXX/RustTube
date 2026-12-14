@@ -198,6 +198,10 @@ pub(crate) fn caminho_qualidade() -> PathBuf {
     caminho_socket().with_extension("qualidade")
 }
 
+pub(crate) fn caminho_input_conf() -> PathBuf {
+    caminho_socket().with_extension("input.conf")
+}
+
 pub(crate) fn qualidade_salva() -> Option<String> {
     fs::read_to_string(caminho_qualidade())
         .ok()
@@ -249,7 +253,8 @@ pub(crate) fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
     if UnixStream::connect(&socket).is_ok() {
         let qualidade_ok = qualidade_salva().unwrap_or_else(|| "auto".to_string()) == qualidade;
         let wid_ok = wid_salvo() == wid;
-        if qualidade_ok && wid_ok {
+        let input_ok = caminho_socket().with_extension("input.v2").exists();
+        if qualidade_ok && wid_ok && input_ok {
             return Ok(());
         }
 
@@ -300,11 +305,23 @@ pub(crate) fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
         fonte,
     })?;
 
+    let input_conf = caminho_input_conf();
+    let _ = preparar_diretorio(&input_conf);
+    let _ = fs::write(
+        &input_conf,
+        b"WHEEL_UP ignore
+WHEEL_DOWN ignore
+WHEEL_LEFT ignore
+WHEEL_RIGHT ignore
+",
+    );
+
     let mut comando_mpv = Command::new("mpv");
     comando_mpv
         .arg("--no-config")
         .arg("--idle=yes")
         .arg(format!("--input-ipc-server={}", socket.display()))
+        .arg(format!("--input-conf={}", input_conf.display()))
         .arg("--hwdec=vaapi")
         .arg("--vo=gpu")
         .arg(format!("--ytdl-format={}", formato_ytdlp(&qualidade)));
@@ -364,6 +381,7 @@ pub(crate) fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
         if UnixStream::connect(&socket).is_ok() {
             salvar_wid(wid);
             salvar_qualidade(&qualidade);
+            let _ = fs::write(caminho_socket().with_extension("input.v2"), b"1");
             return Ok(());
         }
         std::thread::sleep(INTERVALO_ESPERA);

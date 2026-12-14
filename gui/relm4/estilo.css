@@ -6,12 +6,12 @@
 }
 
 window.janela {
-  background-color: #0f0f0f;
-  color: #f1f1f1;
+  background-color: #101010;
+  color: #F5F5F5;
 }
 
 .topo {
-  background-color: #0f0f0f;
+  background-color: #101010;
   padding: 0 16px;
   min-height: 56px;
 }
@@ -21,22 +21,27 @@ window.janela {
 }
 
 .logo-nome {
-  color: #f1f1f1;
+  color: #F5F5F5;
   font-size: 20px;
   font-weight: 700;
 }
 
 .logo-br {
-  color: #aaaaaa;
+  color: #A1A1A1;
   font-size: 8px;
   font-weight: 700;
 }
 
 .caixa-busca {
-  background-color: #121212;
+  background-color: #181818;
   border: 1px solid #303030;
   border-radius: 20px;
   min-height: 40px;
+}
+
+.caixa-busca:focus-within {
+  border-color: #FF4B1F;
+  box-shadow: 0 0 0 1px rgba(255, 75, 31, 0.35);
 }
 
 entry.busca {
@@ -44,14 +49,14 @@ entry.busca {
   background-image: none;
   border: none;
   box-shadow: none;
-  color: #f1f1f1;
+  color: #F5F5F5;
   font-size: 15px;
   padding: 0 16px;
   min-height: 38px;
 }
 
 entry.busca placeholder {
-  color: #888888;
+  color: #A1A1A1;
 }
 
 entry.busca:focus {
@@ -67,15 +72,15 @@ button.icone {
   min-height: 40px;
   padding: 0;
   border-radius: 20px;
-  color: #f1f1f1;
+  color: #F5F5F5;
 }
 
 button.icone:hover {
-  background-color: #272727;
+  background-color: #2A2A2A;
 }
 
 button.icone:active {
-  background-color: #3a3a3a;
+  background-color: #3A3A3A;
 }
 
 menubutton.icone {
@@ -87,15 +92,15 @@ menubutton.icone {
   min-height: 38px;
   padding: 0;
   border-radius: 19px;
-  color: #f1f1f1;
+  color: #F5F5F5;
 }
 
 menubutton.icone:hover {
-  background-color: #272727;
+  background-color: #2A2A2A;
 }
 
 menubutton.icone:active {
-  background-color: #3a3a3a;
+  background-color: #3A3A3A;
 }
 
 button.busca-atalho {
@@ -107,16 +112,16 @@ button.busca-atalho {
   min-height: 38px;
   padding: 0;
   border-radius: 0;
-  color: #aaaaaa;
+  color: #A1A1A1;
 }
 
 button.busca-atalho:hover {
-  background-color: #1f1f1f;
-  color: #f1f1f1;
+  background-color: #242424;
+  color: #F5F5F5;
 }
 
 button.busca-acao {
-  background-color: #222222;
+  background-color: #242424;
   background-image: none;
   border: none;
   border-left: 1px solid #303030;
@@ -125,7 +130,7 @@ button.busca-acao {
   min-height: 38px;
   padding: 0;
   border-radius: 0 20px 20px 0;
-  color: #f1f1f1;
+  color: #F5F5F5;
 }
 
 button.busca-acao:hover {
@@ -134,7 +139,7 @@ button.busca-acao:hover {
 
 /* Dropdown de sugestões da busca */
 popover.sugestoes {
-  background-color: #212121;
+  background-color: #242424;
   border: 1px solid #303030;
   border-radius: 12px;
   padding: 4px;
@@ -142,7 +147,7 @@ popover.sugestoes {
 }
 
 popover.sugestoes > contents {
-  background-color: #212121;
+  background-color: #242424;
   border-radius: 12px;
 }
 
@@ -167,11 +172,11 @@ popover.sugestoes > contents {
 }
 
 .sugestoes-linha image {
-  color: #aaaaaa;
+  color: #A1A1A1;
 }
 
 .sugestoes-texto {
-  color: #f1f1f1;
+  color: #F5F5F5;
   font-size: 14px;
 }
 
@@ -184,12 +189,12 @@ button.sugestoes-remover {
   min-height: 28px;
   padding: 0;
   border-radius: 14px;
-  color: #aaaaaa;
+  color: #A1A1A1;
 }
 
 button.sugestoes-remover:hover {
-  background-color: #4a4a4a;
-  color: #f1f1f1;
+  background-color: #3A3A3A;
+  color: #F5F5F5;
 }
 
 button.mic {
@@ -201,30 +206,30 @@ button.mic {
   min-height: 40px;
   padding: 0;
   border-radius: 20px;
-  color: #f1f1f1;
+  color: #F5F5F5;
 }
 
 button.mic:hover {
-  background-color: #272727;
+  background-color: #2A2A2A;
 }
 
 button.criar {
-  background-color: #272727;
+  background-color: #2A2A2A;
   background-image: none;
   border: none;
   box-shadow: none;
   border-radius: 18px;
   min-height: 36px;
   padding: 0 14px;
-  color: #f1f1f1;
+  color: #F5F5F5;
 }
 
 button.criar:hover {
-  background-color: #3f3f3f;
+  background-color: #3A3A3A;
 }
 
 .rotulo-criar {
-  color: #f1f1f1;
+  color: #F5F5F5;
   font-size: 14px;
   font-weight: 600;
 }
@@ -249,12 +254,23 @@ button.avatar-botao {
 }
 
 button.avatar-botao:hover {
-  background-color: #272727;
+  background-color: #2A2A2A;
 }
 
 .barra-lateral {
-  background-color: #0f0f0f;
+  background-color: #101010;
   padding: 8px 4px;
+  min-width: 76px;
+}
+
+.barra-lateral.recolhida {
+  min-width: 56px;
+}
+
+.lateral-toggle {
+  min-width: 40px;
+  min-height: 40px;
+  margin-bottom: 6px;
 }
 
 button.lateral {
@@ -266,54 +282,86 @@ button.lateral {
   min-width: 64px;
   min-height: 68px;
   padding: 4px 0;
-  color: #aaaaaa;
+  color: #A1A1A1;
 }
 
 button.lateral:hover {
-  background-color: #1f1f1f;
+  background-color: #242424;
 }
 
 button.lateral label {
-  color: #aaaaaa;
+  color: #A1A1A1;
   font-size: 10px;
 }
 
 button.lateral image {
-  color: #aaaaaa;
+  color: #A1A1A1;
+}
+
+button.lateral {
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
+}
+
+button.lateral-ativo {
+  background-color: #1C1C1C;
+  border-left-color: #FF4B1F;
 }
 
 button.lateral-ativo label {
-  color: #f1f1f1;
+  color: #F5F5F5;
   font-weight: 600;
 }
 
 button.lateral-ativo image {
-  color: #f1f1f1;
+  color: #FF4B1F;
 }
 
 .filtros {
-  padding: 12px 16px;
+  padding: 10px 24px;
+}
+
+.filtros dropdown > button,
+.filtros button.combo {
+  background-color: #242424;
+  background-image: none;
+  border: 1px solid #303030;
+  box-shadow: none;
+  border-radius: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  color: #F5F5F5;
+}
+
+.filtros dropdown > button:hover {
+  background-color: #2A2A2A;
+  border-color: #3A3A3A;
+}
+
+.filtros checkbutton {
+  color: #E0E0E0;
+  padding: 0 6px;
 }
 
 button.botao-mais {
-  background-color: #272727;
+  background-color: #2A2A2A;
   background-image: none;
   border: none;
   box-shadow: none;
   border-radius: 8px;
   min-height: 32px;
   padding: 0 16px;
-  color: #f1f1f1;
+  color: #F5F5F5;
   font-size: 14px;
   font-weight: 600;
 }
 
 button.botao-mais:hover {
-  background-color: #3f3f3f;
+  background-color: #3A3A3A;
 }
 
 .conteudo {
-  background-color: #0f0f0f;
+  background-color: #101010;
 }
 
 /* Grade responsiva de vídeos (GtkGridView). */
@@ -327,18 +375,18 @@ button.botao-mais:hover {
 }
 
 .cartao {
-  margin: 8px;
+  margin: 6px;
   padding: 8px;
   border-radius: 14px;
   transition: background-color 150ms ease-out;
 }
 
 .cartao:hover {
-  background-color: #1a1a1a;
+  background-color: #1C1C1C;
 }
 
-.cartao:hover .miniatura {
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+.cartao:hover .miniatura-moldura {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .miniatura-moldura {
@@ -347,7 +395,7 @@ button.botao-mais:hover {
 }
 
 .miniatura {
-  background-color: #1f1f1f;
+  background-color: #242424;
   border-radius: 12px;
 }
 
@@ -355,7 +403,7 @@ button.botao-mais:hover {
   background-color: rgba(0, 0, 0, 0.82);
   color: #ffffff;
   border-radius: 4px;
-  padding: 2px 4px;
+  padding: 3px 6px;
   font-size: 12px;
   font-weight: 700;
 }
@@ -366,17 +414,22 @@ button.botao-mais:hover {
 }
 
 .estado {
-  color: #aaaaaa;
+  color: #A1A1A1;
   font-size: 14px;
   font-weight: 500;
+  padding: 4px 0;
 }
 
 .estado.erro {
-  color: #ff6b6b;
+  color: #FF7A7A;
+  background-color: rgba(255, 107, 107, 0.08);
+  border: 1px solid rgba(255, 107, 107, 0.25);
+  border-radius: 10px;
+  padding: 10px 12px;
 }
 
 .titulo-video {
-  color: #f1f1f1;
+  color: #F5F5F5;
   font-size: 14px;
   font-weight: 600;
 }
@@ -387,20 +440,22 @@ button.canal {
   border: none;
   box-shadow: none;
   padding: 0;
+  margin-top: 4px;
   min-height: 0;
-  color: #aaaaaa;
+  color: #A1A1A1;
   font-size: 12px;
   transition: color 120ms ease-out;
 }
 
 button.canal:hover {
   background-color: transparent;
-  color: #f1f1f1;
+  color: #F5F5F5;
 }
 
 .meta {
-  color: #aaaaaa;
+  color: #A1A1A1;
   font-size: 12px;
+  margin-top: 2px;
 }
 
 .avatar-canal {
@@ -435,7 +490,7 @@ button.canal:hover {
 }
 
 .verificado {
-  color: #aaaaaa;
+  color: #A1A1A1;
 }
 
 button.menu {
@@ -447,12 +502,12 @@ button.menu {
   min-height: 24px;
   padding: 0;
   border-radius: 12px;
-  color: #aaaaaa;
+  color: #A1A1A1;
 }
 
 button.menu:hover {
-  background-color: #272727;
-  color: #f1f1f1;
+  background-color: #2A2A2A;
+  color: #F5F5F5;
 }
 
 .area-video {
@@ -463,14 +518,14 @@ button.menu:hover {
 }
 
 .barra-player {
-  background-color: #0d0d0d;
-  border-top: 1px solid #262626;
+  background-color: #141414;
+  border-top: 1px solid #303030;
   padding: 0;
-  min-height: 58px;
+  min-height: 62px;
 }
 
 .barra-linha {
-  padding: 0 14px 8px 14px;
+  padding: 0 16px 10px 16px;
 }
 
 /* Progresso fino colado no topo da barra. */
@@ -480,35 +535,44 @@ button.menu:hover {
 }
 
 .barra-player scale.progresso-topo trough {
-  background-color: #2e2e2e;
-  min-height: 3px;
+  background-color: #303030;
+  min-height: 4px;
   border-radius: 0;
 }
 
 .barra-player scale.progresso-topo highlight {
-  background-color: #e8e8e8;
-  min-height: 3px;
+  background-color: #FF4B1F;
+  min-height: 4px;
   border-radius: 0;
 }
 
+.barra-player scale.progresso-topo:hover trough,
+.barra-player scale.progresso-topo:hover highlight {
+  min-height: 6px;
+}
+
 .barra-player scale.progresso-topo slider {
-  background-color: #ff0033;
+  background-color: #FF4B1F;
   min-width: 10px;
   min-height: 10px;
   margin: -4px 0;
   border-radius: 6px;
 }
 
+.barra-player scale.progresso-topo slider:hover {
+  background-color: #FF633D;
+}
+
 .barra-tempo {
-  color: #cfcfcf;
+  color: #D0D0D0;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
 /* Botão de autoplay: pílula branca quando ativo. */
 button.autoplay {
-  background-color: #2b2b2b;
-  color: #d0d0d0;
+  background-color: #2A2A2A;
+  color: #A1A1A1;
   border-radius: 999px;
   padding: 4px 10px;
   min-height: 18px;
@@ -516,33 +580,33 @@ button.autoplay {
 }
 
 button.autoplay:hover {
-  background-color: #3a3a3a;
+  background-color: #3A3A3A;
 }
 
 button.autoplay:checked {
-  background-color: #f1f1f1;
-  color: #0f0f0f;
+  background-color: #FF4B1F;
+  color: #FFFFFF;
 }
 
 button.autoplay:checked:hover {
-  background-color: #dddddd;
+  background-color: #FF633D;
 }
 
 /* Volume no popover. */
 .volume-popover scale trough {
-  background-color: #3a3a3a;
+  background-color: #3A3A3A;
   min-height: 4px;
   border-radius: 2px;
 }
 
 .volume-popover scale highlight {
-  background-color: #ff0033;
+  background-color: #FF4B1F;
   min-height: 4px;
   border-radius: 2px;
 }
 
 .volume-popover scale slider {
-  background-color: #f1f1f1;
+  background-color: #F5F5F5;
   min-width: 12px;
   min-height: 12px;
   margin: -4px;
@@ -557,18 +621,18 @@ scrollbar {
 
 /* Modo "assistindo": coluna de recomendações à direita do vídeo. */
 .coluna-lateral {
-  background-color: #0f0f0f;
-  border-left: 1px solid #262626;
+  background-color: #101010;
+  border-left: 1px solid #303030;
 }
 
 .titulo-lateral {
-  color: #f1f1f1;
+  color: #F5F5F5;
   font-size: 16px;
   font-weight: 700;
 }
 
 .lista-lateral {
-  background-color: #0f0f0f;
+  background-color: #101010;
 }
 
 button.cartao-lateral {
@@ -578,15 +642,15 @@ button.cartao-lateral {
   box-shadow: none;
   border-radius: 10px;
   padding: 0;
-  color: #f1f1f1;
+  color: #F5F5F5;
 }
 
 button.cartao-lateral:hover {
-  background-color: #1f1f1f;
+  background-color: #242424;
 }
 
 .miniatura-lateral {
-  background-color: #1f1f1f;
+  background-color: #242424;
   border-radius: 8px;
 }
 
@@ -602,7 +666,7 @@ row {
 }
 
 scrollbar slider {
-  background-color: #4a4a4a;
+  background-color: #3A3A3A;
   min-width: 6px;
   min-height: 6px;
   border-radius: 3px;
@@ -614,4 +678,87 @@ scrollbar slider:hover {
 
 scrollbar slider:active {
   background-color: #8a8a8a;
+}
+
+/* Menu de configurações do player */
+popover.menu-player > contents {
+  background-color: #242424;
+  border: 1px solid #303030;
+  border-radius: 12px;
+}
+
+.titulo-menu-player {
+  color: #F5F5F5;
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+popover.menu-player togglebutton {
+  background-color: #1C1C1C;
+  background-image: none;
+  border: 1px solid #303030;
+  box-shadow: none;
+  border-radius: 8px;
+  min-height: 30px;
+  color: #E0E0E0;
+}
+
+popover.menu-player togglebutton:hover {
+  background-color: #2A2A2A;
+}
+
+popover.menu-player togglebutton:checked {
+  background-color: #FF4B1F;
+  border-color: #FF4B1F;
+  color: #FFFFFF;
+}
+
+/* Painel de assistir (detalhes + comentários) */
+.painel-assistindo {
+  padding: 4px 2px 12px 2px;
+}
+.watch-titulo {
+  font-size: 20px;
+  font-weight: 700;
+  color: #f1f1f1;
+}
+.watch-meta {
+  color: #aaaaaa;
+  font-size: 13px;
+}
+.watch-curtidas {
+  color: #f1f1f1;
+  font-size: 13px;
+  font-weight: 600;
+}
+.watch-descricao {
+  color: #dddddd;
+  font-size: 13px;
+  background: #272727;
+  border-radius: 10px;
+  padding: 10px;
+}
+.watch-comentarios-titulo {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f1f1f1;
+  margin-top: 4px;
+}
+.comentario {
+  padding: 8px 0;
+  border-bottom: 1px solid #2f2f2f;
+}
+.comentario-autor {
+  font-weight: 600;
+  color: #f1f1f1;
+  font-size: 13px;
+}
+.comentario-texto {
+  color: #dddddd;
+  font-size: 13px;
+}
+.watch-toggle-descricao {
+  padding: 2px 0;
+  font-weight: 600;
 }

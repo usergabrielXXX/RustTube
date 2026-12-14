@@ -46,10 +46,17 @@ pub fn alternar_pausa() -> Result<bool, Erro> {
     Ok(pausado)
 }
 
-/// Ajusta o volume (0 a 100).
+/// Ajusta o volume (0 a 130).
 pub fn definir_volume(volume: u32) -> Result<(), Erro> {
     let mut conexao = Conexao::conectar()?;
     conexao.comando(&[json!("set_property"), json!("volume"), json!(volume)])?;
+    Ok(())
+}
+
+/// Avança/retrocede relativo (segundos; negativo volta).
+pub fn buscar_relativo(segundos: f64) -> Result<(), Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[json!("seek"), json!(segundos), json!("relative")])?;
     Ok(())
 }
 

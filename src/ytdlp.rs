@@ -235,6 +235,9 @@ fn interpretar_entrada(entrada: &Value) -> Option<VideoResumo> {
         ao_vivo: entrada.get("live_status").and_then(Value::as_str) == Some("is_live"),
         url,
         miniatura: escolher_miniatura(entrada),
+        descricao: texto(entrada, "description"),
+        curtidas: entrada.get("like_count").and_then(Value::as_u64),
+        contagem_comentarios: entrada.get("comment_count").and_then(Value::as_u64),
     })
 }
 

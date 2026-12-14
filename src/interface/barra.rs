@@ -55,9 +55,15 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
     linha.set_valign(gtk::Align::Center);
     barra.append(&linha);
 
+    let voltar = botao_icone("media-seek-backward-symbolic", 20);
+    voltar.set_tooltip_text(Some("Voltar"));
+    let sender_voltar = sender.clone();
+    voltar.connect_clicked(move |_| enviar(&sender_voltar, Mensagem::PularAtras));
+    linha.append(&voltar);
+
     let pausa = botao_icone("media-playback-pause-symbolic", 24);
     pausa.add_css_class("barra-pausa");
-    pausa.set_tooltip_text(Some("Pausar ou continuar"));
+    pausa.set_tooltip_text(Some("Pausar/continuar (K/Espaço)"));
     let sender_pausa = sender.clone();
     pausa.connect_clicked(move |_| enviar(&sender_pausa, Mensagem::AlternarPausa));
     let icone_pausa = pausa
@@ -65,6 +71,12 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
         .and_downcast::<gtk::Image>()
         .expect("o botão de pausa contém uma imagem");
     linha.append(&pausa);
+
+    let avancar = botao_icone("media-seek-forward-symbolic", 20);
+    avancar.set_tooltip_text(Some("Avançar"));
+    let sender_avancar = sender.clone();
+    avancar.connect_clicked(move |_| enviar(&sender_avancar, Mensagem::PularFrente));
+    linha.append(&avancar);
 
     // Volume em popover para manter a barra enxuta.
     let icone_volume = gtk::Image::from_icon_name("audio-volume-high-symbolic");
@@ -75,12 +87,15 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
     volume_botao.set_tooltip_text(Some("Volume"));
     volume_botao.set_child(Some(&icone_volume));
 
-    let volume = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+    let volume = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 130.0, 1.0);
     volume.add_css_class("volume");
-    volume.set_draw_value(false);
-    volume.set_size_request(140, -1);
+    volume.set_draw_value(true);
+    volume.set_value_pos(gtk::PositionType::Right);
+    volume.set_digits(0);
+    volume.set_size_request(170, -1);
     volume.set_valign(gtk::Align::Center);
     volume.set_value(100.0);
+    volume.set_tooltip_text(Some("Volume (0–130%)"));
 
     let sender_volume = sender.clone();
     volume.connect_change_value(move |_, _, valor| {
@@ -132,10 +147,16 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
     let menu_player = gtk::Popover::new();
     menu_player.set_position(gtk::PositionType::Top);
     menu_player.set_has_arrow(false);
-    let menu_player_caixa = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    menu_player_caixa.set_margin_all(10);
+    menu_player.add_css_class("menu-player");
+    let menu_player_caixa = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    menu_player_caixa.set_margin_all(12);
 
-    let rotulo_qualidade_menu = gtk::Label::new(Some("Qualidade do vídeo"));
+    let titulo_menu = gtk::Label::new(Some("Configurações do player"));
+    titulo_menu.add_css_class("titulo-menu-player");
+    titulo_menu.set_xalign(0.0);
+    menu_player_caixa.append(&titulo_menu);
+
+    let rotulo_qualidade_menu = gtk::Label::new(Some("Qualidade"));
     rotulo_qualidade_menu.add_css_class("meta");
     rotulo_qualidade_menu.set_xalign(0.0);
     menu_player_caixa.append(&rotulo_qualidade_menu);
@@ -200,6 +221,43 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
     }
     menu_player_caixa.append(&velocidade_grade);
 
+    let rotulo_pulo = gtk::Label::new(Some("Pulo dos botões/atalhos"));
+    rotulo_pulo.add_css_class("meta");
+    rotulo_pulo.set_xalign(0.0);
+    menu_player_caixa.append(&rotulo_pulo);
+
+    let pulo_grade = gtk::Grid::new();
+    pulo_grade.set_column_homogeneous(true);
+    pulo_grade.set_column_spacing(4);
+    pulo_grade.set_row_spacing(4);
+    let rotulos_pulo = ["5 s", "10 s", "15 s", "30 s"];
+    let atual_pulo = crate::biblioteca::carregar_preferencias()
+        .pulo_segundos
+        .unwrap_or(5);
+    let mut grupo_pulo: Option<gtk::ToggleButton> = None;
+    for (indice, rotulo) in rotulos_pulo.iter().enumerate() {
+        let valor: u32 = match indice {
+            1 => 10,
+            2 => 15,
+            3 => 30,
+            _ => 5,
+        };
+        let botao = gtk::ToggleButton::with_label(rotulo);
+        match &grupo_pulo {
+            Some(primeiro) => botao.set_group(Some(primeiro)),
+            None => grupo_pulo = Some(botao.clone()),
+        }
+        botao.set_active(valor == atual_pulo);
+        let sender_pulo = sender.clone();
+        let menu_fechar = menu_player.clone();
+        botao.connect_clicked(move |_| {
+            enviar(&sender_pulo, Mensagem::DefinirPuloSegundos(valor));
+            menu_fechar.popdown();
+        });
+        pulo_grade.attach(&botao, indice as i32, 0, 1, 1);
+    }
+    menu_player_caixa.append(&pulo_grade);
+
     let repetir = gtk::CheckButton::with_label("Repetir vídeo");
     repetir.set_active(player::repetir_atual());
     let sender_repetir = sender.clone();
@@ -253,7 +311,12 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
     parar.connect_clicked(move |_| enviar(&sender_parar, Mensagem::Parar));
     menu_player_caixa.append(&parar);
 
-    menu_player.set_child(Some(&menu_player_caixa));
+    let menu_scroll = gtk::ScrolledWindow::new();
+    menu_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    menu_scroll.set_max_content_height(420);
+    menu_scroll.set_propagate_natural_height(true);
+    menu_scroll.set_child(Some(&menu_player_caixa));
+    menu_player.set_child(Some(&menu_scroll));
     menu_player.set_parent(&engrenagem);
 
     let menu_engrenagem = menu_player.clone();

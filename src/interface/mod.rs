@@ -4,9 +4,7 @@
 use crate::erro::Erro;
 use crate::player::EventoPlayer;
 use crate::video::VideoResumo;
-use crate::{
-    atualizacao, biblioteca, fonte, formato, player, sponsorblock, sugestoes, youtube, ytdlp,
-};
+use crate::{biblioteca, fonte, formato, player, sponsorblock, sugestoes, youtube, ytdlp};
 use relm4::adw;
 use relm4::gtk;
 use relm4::gtk::gio::prelude::*;
@@ -18,7 +16,17 @@ use std::thread;
 use std::time::Duration;
 
 /// Número de colunas da grade de vídeos (layout estável).
-const COLUNAS: usize = 3;
+const COLUNAS_PADRAO: usize = 3;
+
+fn colunas_para_largura(largura: i32) -> usize {
+    match largura {
+        0..=649 => 1,
+        650..=949 => 2,
+        950..=1349 => 3,
+        1350..=1749 => 4,
+        _ => 5,
+    }
+}
 
 #[derive(Clone, Debug)]
 enum Consulta {
@@ -60,6 +68,7 @@ struct JanelaPrincipal {
     rolagem: gtk::ScrolledWindow,
     estado: gtk::Label,
     filtros: gtk::Box,
+    categorias_dropdown: gtk::DropDown,
     coluna_direita: gtk::Box,
     titulo_lateral: gtk::Label,
     lista_lateral: gtk::Box,
@@ -82,6 +91,19 @@ struct JanelaPrincipal {
     revelador_video: gtk::Revealer,
     /// Janela X11 filha usada pelo mpv.
     video_embutido: Option<crate::embutido::JanelaVideo>,
+    /// Painel "assistindo" (detalhes + comentários) mostrado no modo player.
+    painel_assistindo: gtk::ScrolledWindow,
+    detalhe_titulo: gtk::Label,
+    detalhe_meta: gtk::Label,
+    detalhe_curtidas: gtk::Label,
+    detalhe_descricao: gtk::Label,
+    comentarios_status: gtk::Label,
+    comentarios_box: gtk::Box,
+    botao_mais_comentarios: gtk::Button,
+    descricao_completa: String,
+    descricao_expandida: bool,
+    botao_toggle_descricao: gtk::Button,
+    comentarios_proxima_pagina: Option<String>,
     /// Volume atual conhecido (0-100).
     volume_atual: f64,
     /// Volume para restaurar ao sair do mudo.
@@ -97,6 +119,19 @@ struct JanelaPrincipal {
     /// Grades de miniatura dos cartões, na mesma ordem de `videos`, para
     /// receber as fotos no lugar sem remontar a grade.
     miniaturas: Vec<gtk::Grid>,
+    /// Cartões da grade, reaproveitados no reflow responsivo.
+    cartoes: Vec<gtk::Box>,
+    /// Número atual de colunas da grade.
+    colunas: usize,
+    /// Barra lateral de navegação.
+    barra_lateral: gtk::Box,
+    /// Rótulos da barra lateral (ocultados no modo recolhido).
+    rotulos_laterais: Vec<gtk::Label>,
+    nav_inicio: gtk::Button,
+    nav_inscricoes: gtk::Button,
+    nav_historico: gtk::Button,
+    /// Estado recolhido da barra lateral.
+    barra_lateral_recolhida: bool,
     /// Botão "Carregar mais".
     botao_mais: gtk::Button,
     /// Evita disparar várias cargas por rolagem.
@@ -104,6 +139,8 @@ struct JanelaPrincipal {
     ordem_busca: String,
     duracao_busca: String,
     ao_vivo_busca: bool,
+    categoria: Option<String>,
+    categorias_ids: Vec<String>,
     fila: Vec<VideoResumo>,
     regiao: String,
     idioma: String,
@@ -116,6 +153,10 @@ struct JanelaPrincipal {
     velocidade: f64,
     /// Repetir o vídeo atual ao terminar.
     repetir: bool,
+    /// Intervalo dos botões/atalhos de pulo (segundos).
+    pulo_segundos: u32,
+    /// Protege contra duplo disparo do pulo (clique + evento duplicado).
+    ultimo_pulo_em: std::time::Instant,
     /// Campo de busca, usado para preencher a sugestão aceita.
     entrada_busca: gtk::Entry,
     /// Dropdown de sugestões ancorado à caixa de busca.
@@ -141,12 +182,27 @@ struct Widgets {
     rolagem: gtk::ScrolledWindow,
     estado: gtk::Label,
     filtros: gtk::Box,
+    categorias_dropdown: gtk::DropDown,
     area_video: gtk::DrawingArea,
     revelador_video: gtk::Revealer,
+    painel_assistindo: gtk::ScrolledWindow,
+    detalhe_titulo: gtk::Label,
+    detalhe_meta: gtk::Label,
+    detalhe_curtidas: gtk::Label,
+    detalhe_descricao: gtk::Label,
+    comentarios_status: gtk::Label,
+    comentarios_box: gtk::Box,
+    botao_mais_comentarios: gtk::Button,
+    botao_toggle_descricao: gtk::Button,
     botao_mais: gtk::Button,
     coluna_direita: gtk::Box,
     titulo_lateral: gtk::Label,
     lista_lateral: gtk::Box,
+    barra_lateral: gtk::Box,
+    rotulos_laterais: Vec<gtk::Label>,
+    nav_inicio: gtk::Button,
+    nav_inscricoes: gtk::Button,
+    nav_historico: gtk::Button,
     entrada_busca: gtk::Entry,
     sugestoes_popover: gtk::Popover,
     sugestoes_lista: gtk::ListBox,
@@ -189,10 +245,6 @@ enum Mensagem {
     /// Remove uma busca do histórico local.
     RemoverBuscaRecente(String),
     /// Conta YouTube (OAuth).
-    ContaEntrar,
-    ContaSair,
-    ContaStatus,
-    ContaResultado(String),
     CarregarTendencias,
     Resultados {
         geracao: u64,
@@ -203,6 +255,10 @@ enum Mensagem {
         geracao: u64,
     },
     CarregarMais,
+    /// Recalcula colunas quando a largura da grade muda.
+    ReflowGrade,
+    /// Alterna a barra lateral entre expandida e recolhida.
+    AlternarBarraLateral,
     AbrirVideo {
         url: String,
         titulo: String,
@@ -237,6 +293,8 @@ enum Mensagem {
     DefinirFiltroOrdem(String),
     DefinirFiltroDuracao(String),
     DefinirFiltroAoVivo(bool),
+    DefinirCategoriaIndice(u32),
+    CategoriasCarregadas(Vec<youtube::CategoriaVideo>),
     TocarFila,
     AbrirCanal(String),
     TituloCabecalho {
@@ -246,10 +304,24 @@ enum Mensagem {
     DefinirQualidade(String),
     DefinirVelocidade(f64),
     AlternarRepeticao(bool),
+    BuscarRelativo(f64),
+    PularAtras,
+    PularFrente,
+    DefinirPuloSegundos(u32),
+    DetalhesVideoCarregados {
+        id: String,
+        video: Option<VideoResumo>,
+    },
+    ComentariosCarregados {
+        id: String,
+        comentarios: Result<youtube::PaginaComentarios, String>,
+        anexar: bool,
+    },
+    CarregarMaisComentarios,
+    AlternarDescricao,
     AbrirCanalAtual,
     VoltarLista,
     BuscarAtualizacao,
-    ResultadoAtualizacao(Result<Option<String>, Erro>),
 }
 
 impl SimpleComponent for JanelaPrincipal {
@@ -295,6 +367,12 @@ impl SimpleComponent for JanelaPrincipal {
         .to_string();
         let velocidade = prefs.velocidade.unwrap_or(1.0).clamp(0.25, 3.0);
         let repetir = prefs.repetir.unwrap_or(false);
+        let pulo_segundos = match prefs.pulo_segundos.unwrap_or(5) {
+            10 => 10,
+            15 => 15,
+            30 => 30,
+            _ => 5,
+        };
         barra.volume.set_value(volume_inicial);
         barra.autoplay.set_active(autoplay_ativo);
 
@@ -306,6 +384,7 @@ impl SimpleComponent for JanelaPrincipal {
             rolagem: widgets.rolagem,
             estado: widgets.estado,
             filtros: widgets.filtros,
+            categorias_dropdown: widgets.categorias_dropdown.clone(),
             coluna_direita: widgets.coluna_direita,
             titulo_lateral: widgets.titulo_lateral,
             lista_lateral: widgets.lista_lateral,
@@ -319,6 +398,18 @@ impl SimpleComponent for JanelaPrincipal {
             area_video: widgets.area_video,
             revelador_video: widgets.revelador_video,
             video_embutido: None,
+            painel_assistindo: widgets.painel_assistindo,
+            detalhe_titulo: widgets.detalhe_titulo,
+            detalhe_meta: widgets.detalhe_meta,
+            detalhe_curtidas: widgets.detalhe_curtidas,
+            detalhe_descricao: widgets.detalhe_descricao,
+            comentarios_status: widgets.comentarios_status,
+            comentarios_box: widgets.comentarios_box,
+            botao_mais_comentarios: widgets.botao_mais_comentarios,
+            descricao_completa: String::new(),
+            descricao_expandida: false,
+            botao_toggle_descricao: widgets.botao_toggle_descricao,
+            comentarios_proxima_pagina: None,
             volume_atual: volume_inicial,
             volume_antes_mudo: if volume_inicial > 0.0 {
                 volume_inicial
@@ -330,11 +421,21 @@ impl SimpleComponent for JanelaPrincipal {
             proxima_pagina: None,
             videos: Vec::new(),
             miniaturas: Vec::new(),
+            cartoes: Vec::new(),
+            colunas: COLUNAS_PADRAO,
+            barra_lateral: widgets.barra_lateral.clone(),
+            rotulos_laterais: widgets.rotulos_laterais.clone(),
+            nav_inicio: widgets.nav_inicio.clone(),
+            nav_inscricoes: widgets.nav_inscricoes.clone(),
+            nav_historico: widgets.nav_historico.clone(),
+            barra_lateral_recolhida: prefs.barra_lateral_recolhida.unwrap_or(false),
             botao_mais: widgets.botao_mais,
             carregando_mais: false,
             ordem_busca: "relevance".to_string(),
             duracao_busca: "any".to_string(),
             ao_vivo_busca: false,
+            categoria: None,
+            categorias_ids: Vec::new(),
             fila: Vec::new(),
             regiao,
             idioma,
@@ -343,6 +444,8 @@ impl SimpleComponent for JanelaPrincipal {
             qualidade,
             velocidade,
             repetir,
+            pulo_segundos,
+            ultimo_pulo_em: std::time::Instant::now() - std::time::Duration::from_secs(1),
             entrada_busca: widgets.entrada_busca,
             sugestoes_popover: widgets.sugestoes_popover,
             sugestoes_lista: widgets.sugestoes_lista,
@@ -393,6 +496,113 @@ impl SimpleComponent for JanelaPrincipal {
         });
 
         let _ = sender.input_sender().send(Mensagem::CarregarTendencias);
+
+        model.aplicar_estado_barra_lateral();
+
+        // Atalhos de teclado estilo YouTube (ativos quando não está digitando).
+        let controller = gtk::EventControllerKey::new();
+        let sender_keys = sender.clone();
+        let janela_keys = root.clone();
+        controller.connect_key_pressed(move |_, key, _keycode, state| {
+            if let Some(foco) = gtk::prelude::GtkWindowExt::focus(&janela_keys) {
+                if foco.is::<gtk::Text>()
+                    || foco.is::<gtk::Editable>()
+                    || foco.is::<gtk::SpinButton>()
+                {
+                    return gtk::glib::Propagation::Proceed;
+                }
+                // Evita conflito com ativação padrão de botões/menus por teclado.
+                if foco.is::<gtk::Button>()
+                    || foco.is::<gtk::ToggleButton>()
+                    || foco.is::<gtk::MenuButton>()
+                {
+                    // Permite atalhos de mídia mesmo com foco em botão.
+                    // (Space/Enter continuam podendo ativar o botão via GTK.)
+                }
+            }
+            if state.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                || state.contains(gtk::gdk::ModifierType::ALT_MASK)
+            {
+                return gtk::glib::Propagation::Proceed;
+            }
+            use gtk::gdk::Key;
+            match key {
+                Key::k | Key::K | Key::space => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::AlternarPausa);
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::j | Key::J => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::BuscarRelativo(-10.0));
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::l | Key::L => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::BuscarRelativo(10.0));
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::Left => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::PularAtras);
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::Right => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::PularFrente);
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::Up => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::AjustarVolume(5.0));
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::Down => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::AjustarVolume(-5.0));
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::m | Key::M => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::AlternarMudo);
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::f | Key::F => {
+                    enviar(&sender_keys, Mensagem::AlternarTelaCheia);
+                    return gtk::glib::Propagation::Stop;
+                }
+                Key::_0 | Key::KP_0 | Key::Home => {
+                    if crate::player::mpv_ativo() {
+                        enviar(&sender_keys, Mensagem::IrPara(0.0));
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+                Key::End => {
+                    // sem duração conhecida aqui; ignora
+                }
+                _ => {}
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        root.add_controller(controller);
+
+        // Carrega categorias da API em segundo plano (para filtro de tendências).
+        let sender_cat = sender.clone();
+        std::thread::spawn(move || {
+            if let Ok(categorias) = youtube::categorias_video(youtube::REGIAO_PADRAO) {
+                let _ = sender_cat
+                    .input_sender()
+                    .send(Mensagem::CategoriasCarregadas(categorias));
+            }
+        });
 
         ComponentParts { model, widgets: () }
     }
