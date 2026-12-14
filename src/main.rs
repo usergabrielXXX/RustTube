@@ -391,7 +391,7 @@ fn executar_conta(
     sub: Option<&str>,
     mut resto: std::iter::Skip<std::env::Args>,
 ) -> Result<(), erro::Erro> {
-    use youtube_account::{ContaYoutube, ESCOPO_GERENCIAMENTO, ESCOPO_LEITURA};
+    use youtube_account::{AvaliacaoVideo, ContaYoutube, ESCOPO_GERENCIAMENTO, ESCOPO_LEITURA};
     let conta = ContaYoutube::novo();
     match sub {
         Some("entrar") => {
@@ -434,8 +434,110 @@ fn executar_conta(
             }
             Ok(())
         }
+        Some("inscrever") => {
+            let id_canal = resto.next().ok_or_else(|| {
+                erro::Erro::ArgumentoAusente("conta inscrever <id_canal>".to_string())
+            })?;
+            conta.inscrever(&id_canal).map_err(map_erro_conta)?;
+            println!("Inscrição criada para o canal {id_canal}.");
+            Ok(())
+        }
+        Some("desinscrever") => {
+            let id_inscricao = resto.next().ok_or_else(|| {
+                erro::Erro::ArgumentoAusente("conta desinscrever <id_inscricao>".to_string())
+            })?;
+            conta
+                .cancelar_inscricao(&id_inscricao)
+                .map_err(map_erro_conta)?;
+            println!("Inscrição removida ({id_inscricao}).");
+            Ok(())
+        }
+        Some("gostei") => {
+            let id_video = resto.next().ok_or_else(|| {
+                erro::Erro::ArgumentoAusente("conta gostei <id_video>".to_string())
+            })?;
+            conta
+                .avaliar_video(&id_video, AvaliacaoVideo::Gostei)
+                .map_err(map_erro_conta)?;
+            println!("Avaliação 'gostei' aplicada em {id_video}.");
+            Ok(())
+        }
+        Some("remover-avaliacao") => {
+            let id_video = resto.next().ok_or_else(|| {
+                erro::Erro::ArgumentoAusente("conta remover-avaliacao <id_video>".to_string())
+            })?;
+            conta
+                .avaliar_video(&id_video, AvaliacaoVideo::Nenhuma)
+                .map_err(map_erro_conta)?;
+            println!("Avaliação removida de {id_video}.");
+            Ok(())
+        }
+        Some("comentarios") => {
+            let id_video = resto.next().ok_or_else(|| {
+                erro::Erro::ArgumentoAusente("conta comentarios <id_video> [pagina]".to_string())
+            })?;
+            let pagina = resto.next();
+            let r = conta
+                .listar_comentarios(&id_video, pagina.as_deref())
+                .map_err(map_erro_conta)?;
+            if r.itens.is_empty() {
+                println!("Nenhum comentário encontrado.");
+            }
+            for c in &r.itens {
+                println!("[{}] {}: {}", c.id, c.autor, c.texto);
+            }
+            if let Some(p) = r.proxima_pagina {
+                println!("(próxima página: {p})");
+            }
+            Ok(())
+        }
+        Some("comentar") => {
+            let id_video = resto.next().ok_or_else(|| {
+                erro::Erro::ArgumentoAusente("conta comentar <id_video> <texto...>".to_string())
+            })?;
+            let texto = resto.collect::<Vec<_>>().join(" ");
+            if texto.trim().is_empty() {
+                return Err(erro::Erro::ArgumentoAusente(
+                    "conta comentar <id_video> <texto...>".to_string(),
+                ));
+            }
+            let c = conta.comentar(&id_video, &texto).map_err(map_erro_conta)?;
+            println!("Comentário publicado (id: {}).", c.id);
+            Ok(())
+        }
+        Some("responder") => {
+            let id_comentario = resto.next().ok_or_else(|| {
+                erro::Erro::ArgumentoAusente(
+                    "conta responder <id_comentario> <texto...>".to_string(),
+                )
+            })?;
+            let texto = resto.collect::<Vec<_>>().join(" ");
+            if texto.trim().is_empty() {
+                return Err(erro::Erro::ArgumentoAusente(
+                    "conta responder <id_comentario> <texto...>".to_string(),
+                ));
+            }
+            let c = conta
+                .responder_comentario(&id_comentario, &texto)
+                .map_err(map_erro_conta)?;
+            println!("Resposta publicada (id: {}).", c.id);
+            Ok(())
+        }
         _ => {
-            println!("Uso: rusttube conta <entrar|sair|status|inscricoes>");
+            println!(
+                "Uso: rusttube conta <entrar|sair|status|inscricoes|inscrever|desinscrever|gostei|remover-avaliacao|comentarios|comentar|responder>"
+            );
+            println!("  entrar                         conecta conta Google (OAuth)");
+            println!("  sair                           remove sessão local");
+            println!("  status                         mostra conta conectada");
+            println!("  inscricoes [pagina]            lista inscrições");
+            println!("  inscrever <id_canal>           inscreve no canal");
+            println!("  desinscrever <id_inscricao>    remove inscrição");
+            println!("  gostei <id_video>              marca 'gostei'");
+            println!("  remover-avaliacao <id_video>   remove avaliação");
+            println!("  comentarios <id_video> [pag]   lista comentários");
+            println!("  comentar <id_video> <texto>    publica comentário");
+            println!("  responder <id_coment> <texto>  responde comentário");
             Ok(())
         }
     }
@@ -470,6 +572,19 @@ Reprodução:
   parar                 para o vídeo e deixa o mpv ocioso
   sair                  encerra o mpv
   baixar <url>          baixa o vídeo (sob demanda) em ~/Vídeos/RustTube
+
+Conta Google (opcional):
+  conta entrar          conecta conta Google (OAuth no navegador)
+  conta sair            remove sessão local
+  conta status          mostra a conta conectada
+  conta inscricoes [p]  lista inscrições do canal
+  conta inscrever <id_canal>        inscreve no canal
+  conta desinscrever <id_inscricao> remove inscrição
+  conta gostei <id_video>           marca \"gostei\" no vídeo
+  conta remover-avaliacao <id_video> remove avaliação
+  conta comentarios <id_video> [p]  lista comentários
+  conta comentar <id_video> <texto> publica comentário
+  conta responder <id_coment> <txt> responde comentário
 
 Sistema:
   interface             abre a janela gráfica (Relm4/GTK4)

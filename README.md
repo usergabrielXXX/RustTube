@@ -142,8 +142,13 @@ export RUSTTUBE_GOOGLE_CLIENT_ID="SEU_CLIENT_ID.apps.googleusercontent.com"
 cargo run -- conta entrar     # abre navegador (OAuth + PKCE, loopback local)
 cargo run -- conta status
 cargo run -- conta inscricoes
+cargo run -- conta inscrever UC_x5XG1OV2P6uZZ5FSM9Ttw
+cargo run -- conta gostei dQw4w9WgXcQ
+cargo run -- conta comentar dQw4w9WgXcQ "ótimo vídeo"
 cargo run -- conta sair
 ```
+
+Veja todos os subcomandos com `cargo run -- conta`.
 
 Na interface, use o menu do avatar → **Conectar conta Google**. As credenciais
 também podem ficar em `~/.config/rusttube/config.json` (`google_client_id` e
