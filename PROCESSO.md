@@ -3,8 +3,7 @@
 Data: 2026-12-11
 
 Este documento registra o escopo, as decisões e o plano do RustTube. Ele
-substitui o `PROCESSO.md` antigo (cliente completo em C++/Qt), preservado em
-[`docs/FULL-CLIENT.md`](docs/FULL-CLIENT.md).
+substitui o `PROCESSO.md` antigo (cliente completo em C++/Qt).
 
 ## 1. Objetivo
 

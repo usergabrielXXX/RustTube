@@ -60,7 +60,7 @@
 
 - Diretório `CppTube` renomeado para `RustTube`.
 - Remoto trocado para `git@github.com:usergabrielXXX/RustTube.git`.
-- Plano antigo preservado em `docs/FULL-CLIENT.md`.
+- Plano antigo (Qt/QML) foi removido do repositório.
 
 ### 2026-12-11 01:08 -04 — novo escopo
 

@@ -288,7 +288,6 @@ scripts/             empacotamento .deb
 
 - [`PROCESSO.md`](PROCESSO.md): escopo, decisões, fases e riscos.
 - [`PROGRESSO.md`](PROGRESSO.md): diário de bordo com data, hora e fuso.
-- [`docs/FULL-CLIENT.md`](docs/FULL-CLIENT.md): planejamento inicial arquivado.
 
 ## Componentes de terceiros
 
