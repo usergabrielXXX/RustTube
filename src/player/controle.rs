@@ -46,6 +46,15 @@ pub fn alternar_pausa() -> Result<bool, Erro> {
     Ok(pausado)
 }
 
+/// Volume inicial salvo nas preferências (0 a 130), usado ao iniciar o mpv.
+pub fn volume_inicial() -> u32 {
+    crate::biblioteca::carregar_preferencias()
+        .volume
+        .unwrap_or(100.0)
+        .clamp(0.0, 130.0)
+        .round() as u32
+}
+
 /// Ajusta o volume (0 a 130).
 pub fn definir_volume(volume: u32) -> Result<(), Erro> {
     let mut conexao = Conexao::conectar()?;

@@ -91,6 +91,10 @@ struct JanelaPrincipal {
     revelador_video: gtk::Revealer,
     /// Janela X11 filha usada pelo mpv.
     video_embutido: Option<crate::embutido::JanelaVideo>,
+    /// Verdadeiro quando o vídeo foi recolhido para dar lugar aos comentários.
+    video_recolhido: Cell<bool>,
+    /// Último estado conhecido do mpv: ocioso (sem vídeo) ou não.
+    video_ocioso: Cell<bool>,
     /// Painel "assistindo" (detalhes + comentários) mostrado no modo player.
     painel_assistindo: gtk::ScrolledWindow,
     detalhe_titulo: gtk::Label,
@@ -104,7 +108,7 @@ struct JanelaPrincipal {
     descricao_expandida: bool,
     botao_toggle_descricao: gtk::Button,
     comentarios_proxima_pagina: Option<String>,
-    /// Volume atual conhecido (0-100).
+    /// Volume atual conhecido (0-130).
     volume_atual: f64,
     /// Volume para restaurar ao sair do mudo.
     volume_antes_mudo: f64,
@@ -219,6 +223,9 @@ struct BarraPlayer {
     volume: gtk::Scale,
     icone_volume: gtk::Image,
     autoplay: gtk::ToggleButton,
+    /// Mostra/oculta o vídeo quando o usuário está lendo os comentários.
+    botao_video: gtk::Button,
+    icone_video: gtk::Image,
     icone_tela_cheia: gtk::Image,
     /// Verdadeiro enquanto o usuário arrasta a barra de posição; nesse
     /// intervalo os eventos do mpv não reposicionam o controle.
@@ -244,7 +251,7 @@ enum Mensagem {
     AceitarSugestao(String),
     /// Remove uma busca do histórico local.
     RemoverBuscaRecente(String),
-    /// Conta YouTube (OAuth).
+    /// Carrega as tendências do Brasil.
     CarregarTendencias,
     Resultados {
         geracao: u64,
@@ -271,6 +278,12 @@ enum Mensagem {
     AlternarPausa,
     AlternarMudo,
     AlternarAutoplay(bool),
+    /// Rolagem do painel de comentários (valor do ajuste vertical).
+    RolagemComentarios(f64),
+    /// Mostra ou oculta o vídeo para dar lugar aos comentários.
+    AlternarVideo,
+    /// Reexibe a janela X11 do vídeo após a animação de abertura.
+    MostrarVideo,
     AlternarTelaCheia,
     AtualizarTelaCheia,
     AjustarVideo,
@@ -290,6 +303,8 @@ enum Mensagem {
     MostrarHistorico,
     MostrarInscricoes,
     GerenciarInscricoes,
+    /// Inscrições foram adicionadas ou removidas no diálogo de gerenciamento.
+    InscricoesAlteradas,
     DefinirFiltroOrdem(String),
     DefinirFiltroDuracao(String),
     DefinirFiltroAoVivo(bool),
@@ -353,7 +368,7 @@ impl SimpleComponent for JanelaPrincipal {
         let (widgets, barra) = montar(&root, &sender);
 
         let prefs = biblioteca::carregar_preferencias();
-        let volume_inicial = prefs.volume.unwrap_or(100.0).clamp(0.0, 100.0);
+        let volume_inicial = prefs.volume.unwrap_or(100.0).clamp(0.0, 130.0);
         let sponsor_ativo = prefs.sponsorblock.unwrap_or(true);
         let autoplay_ativo = prefs.autoplay.unwrap_or(true);
         let regiao = prefs.regiao.clone().unwrap_or_else(|| "BR".to_string());
@@ -398,6 +413,8 @@ impl SimpleComponent for JanelaPrincipal {
             area_video: widgets.area_video,
             revelador_video: widgets.revelador_video,
             video_embutido: None,
+            video_recolhido: Cell::new(false),
+            video_ocioso: Cell::new(true),
             painel_assistindo: widgets.painel_assistindo,
             detalhe_titulo: widgets.detalhe_titulo,
             detalhe_meta: widgets.detalhe_meta,
@@ -475,19 +492,24 @@ impl SimpleComponent for JanelaPrincipal {
                 let _ = sender_fs.input_sender().send(Mensagem::AtualizarTelaCheia);
             });
 
-        // Redimensionar a janela também reposiciona a área do vídeo embutido.
-        let sender_largura = sender.clone();
-        model
-            .area_video
-            .connect_notify_local(Some("width"), move |_, _| {
-                let _ = sender_largura.input_sender().send(Mensagem::AjustarVideo);
+        // A alocação dos widgets não emite `notify::width`/`height` (essas não
+        // são propriedades do GtkWidget). O sinal de layout da GdkSurface avisa
+        // quando a janela muda de tamanho; o idle espera o GTK realocar os filhos
+        // antes de medir a área do vídeo e a grade.
+        let sender_layout = sender.clone();
+        root.connect_realize(move |janela| {
+            let Some(surface) = janela.surface() else {
+                return;
+            };
+            let sender_layout = sender_layout.clone();
+            surface.connect_layout(move |_, _, _| {
+                let sender = sender_layout.clone();
+                gtk::glib::timeout_add_local_once(Duration::from_millis(30), move || {
+                    let _ = sender.input_sender().send(Mensagem::AjustarVideo);
+                    let _ = sender.input_sender().send(Mensagem::ReflowGrade);
+                });
             });
-        let sender_altura = sender.clone();
-        model
-            .area_video
-            .connect_notify_local(Some("height"), move |_, _| {
-                let _ = sender_altura.input_sender().send(Mensagem::AjustarVideo);
-            });
+        });
 
         let sender_eventos = sender.clone();
         player::iniciar_observador(move |evento| {

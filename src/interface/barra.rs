@@ -217,7 +217,7 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
             enviar(&sender_velocidade, Mensagem::DefinirVelocidade(velocidade));
             menu_fechar.popdown();
         });
-        velocidade_grade.attach(&botao, (indice % 3) as i32, (indice / 3) as i32, 1, 1);
+        velocidade_grade.attach(&botao, (indice % 4) as i32, (indice / 4) as i32, 1, 1);
     }
     menu_player_caixa.append(&velocidade_grade);
 
@@ -329,6 +329,16 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
     });
     linha.append(&engrenagem);
 
+    let botao_video = botao_icone("view-conceal-symbolic", 18);
+    botao_video.set_tooltip_text(Some("Ocultar vídeo para ver os comentários"));
+    let sender_video = sender.clone();
+    botao_video.connect_clicked(move |_| enviar(&sender_video, Mensagem::AlternarVideo));
+    let icone_video = botao_video
+        .child()
+        .and_downcast::<gtk::Image>()
+        .expect("o botão de vídeo contém uma imagem");
+    linha.append(&botao_video);
+
     let tela_cheia = botao_icone("view-fullscreen-symbolic", 18);
     tela_cheia.set_tooltip_text(Some("Tela cheia do vídeo"));
     let sender_tela_cheia = sender.clone();
@@ -349,6 +359,8 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
         volume,
         icone_volume,
         autoplay,
+        botao_video,
+        icone_video,
         icone_tela_cheia,
         ajustando,
     }

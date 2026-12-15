@@ -15,5 +15,9 @@ config.json
 *.swo
 .DS_Store
 
+# Documentos locais de trabalho
+/PROCESSO.md
+/PROGRESSO.md
+
 # Pacotes gerados
 dist/

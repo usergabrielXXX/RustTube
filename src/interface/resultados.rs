@@ -31,6 +31,30 @@ impl JanelaPrincipal {
         });
     }
 
+    pub(super) fn carregar_inscricoes(&mut self, sender: &ComponentSender<Self>) {
+        self.geracao += 1;
+        let geracao = self.geracao;
+        self.cabecalho = "Inscrições (RSS)".to_string();
+        self.proxima_pagina = None;
+        self.botao_mais.set_visible(false);
+        self.definir_nav_ativo(Some("inscricoes"));
+        self.limpar_grade();
+        self.videos.clear();
+        self.atualizar_estado("Carregando inscrições por RSS…", false);
+        let sender = sender.clone();
+        thread::spawn(move || {
+            let resultado = biblioteca::videos_de_inscricoes().map(|v| (v, None));
+            enviar(
+                &sender,
+                Mensagem::Resultados {
+                    geracao,
+                    videos: resultado,
+                    anexar: false,
+                },
+            );
+        });
+    }
+
     pub(super) fn carregar_busca(&mut self, termo: String, sender: &ComponentSender<Self>) {
         let termo = termo.trim().to_string();
         if let Some(r) = termo
@@ -344,6 +368,8 @@ impl JanelaPrincipal {
     /// Entra no layout de "assistindo": vídeo à esquerda, recomendações à direita.
     pub(super) fn entrar_modo_player(&mut self, sender: &ComponentSender<Self>) {
         self.modo_player = true;
+        self.video_recolhido.set(false);
+        self.atualizar_botao_video();
         self.atualizar_titulo_lateral();
         self.revelador_video.set_vexpand(true);
         self.area_video.set_vexpand(true);
@@ -357,8 +383,10 @@ impl JanelaPrincipal {
     }
 
     /// Volta ao layout de navegação (grade de vídeos).
-    pub(super) fn sair_modo_player(&mut self) {
+    pub(super) fn sair_modo_player(&mut self, sender: &ComponentSender<Self>) {
         self.modo_player = false;
+        self.video_recolhido.set(false);
+        self.atualizar_botao_video();
         self.revelador_video.set_vexpand(false);
         self.area_video.set_vexpand(false);
         self.filtros.set_visible(true);
@@ -367,6 +395,12 @@ impl JanelaPrincipal {
         self.painel_assistindo.set_visible(false);
         self.coluna_direita.set_visible(false);
         self.limpar_lateral();
+        // A barra lateral volta a ocupar espaço: recalcula colunas e embed.
+        let sender = sender.clone();
+        gtk::glib::timeout_add_local_once(Duration::from_millis(80), move || {
+            let _ = sender.input_sender().send(Mensagem::ReflowGrade);
+            let _ = sender.input_sender().send(Mensagem::AjustarVideo);
+        });
     }
 
     /// Recomeça a lista lateral a partir dos vídeos já carregados.
@@ -437,6 +471,64 @@ impl JanelaPrincipal {
         self.botao_mais_comentarios.set_visible(false);
         self.botao_mais_comentarios.set_sensitive(true);
         self.comentarios_proxima_pagina = None;
+        // Cada vídeo começa com o painel no topo, para o vídeo aparecer.
+        self.painel_assistindo.vadjustment().set_value(0.0);
+    }
+
+    /// Recolhe o vídeo para cima (ou o reexibe) no modo "assistindo".
+    pub(super) fn definir_video_recolhido(&self, recolhido: bool, sender: &ComponentSender<Self>) {
+        if self.video_recolhido.get() == recolhido {
+            return;
+        }
+        self.video_recolhido.set(recolhido);
+        self.atualizar_botao_video();
+
+        if recolhido {
+            // A janela X11 não é recortada pelo GTK: esconde antes de animar.
+            if let Some(video) = &self.video_embutido {
+                video.ocultar();
+            }
+            self.revelador_video.set_reveal_child(false);
+            self.revelador_video.set_vexpand(false);
+            self.area_video.set_vexpand(false);
+        } else {
+            self.revelador_video.set_reveal_child(true);
+            self.revelador_video.set_vexpand(true);
+            self.area_video.set_vexpand(true);
+            // Reexibe só depois da animação, para a janela X11 não "piscar"
+            // no meio do movimento.
+            let sender = sender.clone();
+            gtk::glib::timeout_add_local_once(Duration::from_millis(220), move || {
+                let _ = sender.input_sender().send(Mensagem::MostrarVideo);
+            });
+        }
+    }
+
+    /// Reage à rolagem dos comentários com histerese para não piscar.
+    pub(super) fn ajustar_video_por_rolagem(&self, valor: f64, sender: &ComponentSender<Self>) {
+        if !self.modo_player || self.janela.is_fullscreen() {
+            return;
+        }
+        if !self.video_recolhido.get() && valor > 12.0 {
+            self.definir_video_recolhido(true, sender);
+        } else if self.video_recolhido.get() && valor <= 0.5 {
+            self.definir_video_recolhido(false, sender);
+        }
+    }
+
+    /// Mantém ícone e dica do botão de vídeo coerentes com o estado.
+    pub(super) fn atualizar_botao_video(&self) {
+        let recolhido = self.video_recolhido.get();
+        let (icone, dica) = if recolhido {
+            ("view-reveal-symbolic", "Mostrar vídeo")
+        } else {
+            (
+                "view-conceal-symbolic",
+                "Ocultar vídeo para ver os comentários",
+            )
+        };
+        self.barra.icone_video.set_icon_name(Some(icone));
+        self.barra.botao_video.set_tooltip_text(Some(dica));
     }
 
     pub(super) fn aplicar_detalhes_video(&mut self, video: &VideoResumo) {

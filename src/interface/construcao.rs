@@ -223,10 +223,7 @@ pub(super) fn montar_corpo(
     grade.set_valign(gtk::Align::Start);
     conteudo.append(&grade);
 
-    let sender_grade = sender.clone();
-    grade.connect_notify_local(Some("width"), move |_, _| {
-        let _ = sender_grade.input_sender().send(Mensagem::ReflowGrade);
-    });
+    // A grade é reposicionada pelo sinal de layout da janela (ver `init`).
 
     let botao_mais = gtk::Button::with_label("Carregar mais");
     botao_mais.add_css_class("botao-mais");
@@ -470,6 +467,15 @@ pub(super) fn montar_painel_assistindo(
     rolagem.set_vexpand(true);
     rolagem.set_visible(false);
     rolagem.set_child(Some(&caixa));
+
+    // Rolar os comentários recolhe o vídeo para cima; voltar ao topo o
+    // reexibe, como o "assistir" do YouTube.
+    let sender_rolagem = sender.clone();
+    rolagem.vadjustment().connect_value_changed(move |adj| {
+        let _ = sender_rolagem
+            .input_sender()
+            .send(Mensagem::RolagemComentarios(adj.value()));
+    });
 
     (
         rolagem,

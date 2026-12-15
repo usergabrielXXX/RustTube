@@ -149,6 +149,12 @@ impl JanelaPrincipal {
                 self.barra_lateral_recolhida = !self.barra_lateral_recolhida;
                 self.aplicar_estado_barra_lateral();
                 self.salvar_preferencias();
+                // A largura disponível muda sem redimensionar a janela.
+                let sender_reflow = sender.clone();
+                gtk::glib::idle_add_local_once(move || {
+                    let _ = sender_reflow.input_sender().send(Mensagem::ReflowGrade);
+                    let _ = sender_reflow.input_sender().send(Mensagem::AjustarVideo);
+                });
             }
             Mensagem::AbrirVideo { url, titulo, canal } => {
                 self.preparar_barra();
@@ -261,7 +267,7 @@ impl JanelaPrincipal {
                         video.ocultar();
                     }
                     self.barra.revelador.set_reveal_child(false);
-                    self.sair_modo_player();
+                    self.sair_modo_player(&sender);
                 }
             },
             Mensagem::AlternarPausa => {
@@ -286,6 +292,21 @@ impl JanelaPrincipal {
                 if let Some(video) = &self.video_embutido {
                     if self.revelador_video.reveals_child() {
                         video.ajustar(&self.janela, &self.area_video);
+                    }
+                }
+            }
+            Mensagem::RolagemComentarios(valor) => {
+                self.ajustar_video_por_rolagem(valor, &sender);
+            }
+            Mensagem::AlternarVideo => {
+                let recolhido = !self.video_recolhido.get();
+                self.definir_video_recolhido(recolhido, &sender);
+            }
+            Mensagem::MostrarVideo => {
+                if let Some(video) = &self.video_embutido {
+                    if self.revelador_video.reveals_child() && !self.video_ocioso.get() {
+                        video.ajustar(&self.janela, &self.area_video);
+                        video.mostrar();
                     }
                 }
             }
@@ -380,7 +401,7 @@ impl JanelaPrincipal {
                     if let Some(video) = &self.video_embutido {
                         video.ocultar();
                     }
-                    self.sair_modo_player();
+                    self.sair_modo_player(&sender);
                     self.mostrar_toast("Reprodução parada.");
                 }
                 Err(erro) => self.mostrar_erro("Falha ao parar", &erro),
@@ -419,7 +440,7 @@ impl JanelaPrincipal {
                             video.ocultar();
                         }
                         self.barra.revelador.set_reveal_child(false);
-                        self.sair_modo_player();
+                        self.sair_modo_player(&sender);
                         self.mostrar_toast("Vídeo concluído.");
                     }
                 }
@@ -469,41 +490,13 @@ impl JanelaPrincipal {
                 let videos = biblioteca::carregar_historico();
                 self.exibir_resultados(videos, None, false, &sender);
             }
-            Mensagem::MostrarInscricoes => {
-                self.geracao += 1;
-                let geracao = self.geracao;
-                self.cabecalho = "Inscrições (RSS)".to_string();
-                self.proxima_pagina = None;
-                self.botao_mais.set_visible(false);
-                self.definir_nav_ativo(Some("inscricoes"));
-                self.limpar_grade();
-                self.videos.clear();
-                self.atualizar_estado("Carregando inscrições por RSS…", false);
-                let sender = sender.clone();
-                thread::spawn(move || {
-                    let resultado = biblioteca::videos_de_inscricoes().map(|v| (v, None));
-                    enviar(
-                        &sender,
-                        Mensagem::Resultados {
-                            geracao,
-                            videos: resultado,
-                            anexar: false,
-                        },
-                    );
-                });
-            }
+            Mensagem::MostrarInscricoes => self.carregar_inscricoes(&sender),
             Mensagem::GerenciarInscricoes => {
-                let lista = biblioteca::listar_inscricoes();
-                if lista.is_empty() {
-                    self.atualizar_estado(
-                        "Nenhuma inscrição RSS salva. Cole uma URL de canal/feed na busca.",
-                        false,
-                    );
-                } else {
-                    self.atualizar_estado(
-                        &format!("Inscrições RSS ({}): {}", lista.len(), lista.join(" | ")),
-                        false,
-                    );
+                super::dialogos::mostrar_gerenciar_inscricoes(&self.janela, &sender);
+            }
+            Mensagem::InscricoesAlteradas => {
+                if self.cabecalho == "Inscrições (RSS)" {
+                    self.carregar_inscricoes(&sender);
                 }
             }
             Mensagem::AbrirCanal(canal_id) => {

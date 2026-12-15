@@ -337,7 +337,8 @@ WHEEL_RIGHT ignore
         .arg("--keep-open=no")
         // Os controles ficam na barra do RustTube; sem OSC duplicado no mpv.
         .arg("--osc=no")
-        .arg(format!("--speed={}", velocidade_atual()));
+        .arg(format!("--speed={}", velocidade_atual()))
+        .arg(format!("--volume={}", volume_inicial()));
 
     if repetir_atual() {
         comando_mpv.arg("--loop-file=inf");

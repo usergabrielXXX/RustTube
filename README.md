@@ -10,8 +10,8 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
 
 > **Status:** aplicativo funcional — interface gráfica com tendências, busca,
 > modo “assistindo” (vídeo + coluna lateral), tela cheia, histórico,
-> inscrições por RSS, SponsorBlock, download sob demanda e atualização pelo
-> GitHub.
+> inscrições por RSS, SponsorBlock, download sob demanda e atualização manual
+> pelo código-fonte.
 
 ## Destaques
 
@@ -30,13 +30,13 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
 - **Biblioteca local:** histórico e inscrições por RSS (sem login), salvos em
   `~/.config/rusttube/`.
 - **Sugestões de busca:** dropdown com histórico local (ícone de relógio e
-  botão de remover) e sugestões do YouTube; navegação por teclado e debounce de
-  200 ms.
+  botão de remover) e sugestões do YouTube, com o termo digitado destacado;
+  navegação por teclado e debounce de 200 ms.
 - **Interface polida:** grade virtualizada (`GtkGridView`) com colunas
   responsivas (2–5) e miniaturas 16:9, toasts do libadwaita para ações rápidas,
   e janelas nativas de “Atalhos do teclado” e “Sobre o RustTube”.
 - **Opções do player (engrenagem):** qualidade (automática/720p/480p/360p/
-  1080p/melhor), velocidade (0,5x–2x), repetir vídeo, SponsorBlock, abrir canal,
+  1080p/melhor), velocidade (0,25x–2x), repetir vídeo, SponsorBlock, abrir canal,
   próximo da fila, log do mpv e parar a reprodução.
 - **Erros acionáveis:** falhas do yt-dlp/mpv mostram dica (anti-bot, 403,
   vídeo privado, rede, extração) e o log fica em `~/.cache/rusttube/mpv.log`.
@@ -141,6 +141,19 @@ cargo run -- tocar "https://www.youtube.com/watch?v=VIDEO_ID"
 cargo run -- baixar "https://www.youtube.com/watch?v=VIDEO_ID"  # ~/Vídeos/RustTube
 ```
 
+### Atualizar
+
+O projeto é distribuído pelo código-fonte, sem releases binárias assinadas.
+Para atualizar, no diretório do repositório:
+
+```sh
+git pull
+cargo build --release
+```
+
+O comando `rusttube atualizar` e o item **“Como atualizar”** no menu do app
+mostram essa mesma instrução.
+
 ### Cota da API
 
 A cota padrão é de **10.000 unidades por dia**:
@@ -168,14 +181,19 @@ dependem da API.
 - Colar URL de vídeo (`watch`/`youtu.be`/`shorts`) ou playlist (`list=`) na busca abre o conteúdo.
 - Clicar em um cartão abre o vídeo no modo **assistindo**: player à esquerda,
   detalhes/comentários abaixo e lista “A seguir”/resultados à direita.
+- Ao rolar os comentários, o vídeo recolhe para cima e libera a tela; voltar ao
+  topo ou usar o botão de olho na barra do player reexibe o vídeo.
 - A página de assistir mostra título, canal, views/data, likes (contagem pública),
   descrição (mostrar mais/menos) e comentários públicos (com “carregar mais”).
 - Pesquisar enquanto assiste atualiza a coluna lateral sem parar o vídeo.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
-- O menu dá acesso a histórico, inscrições RSS, como atualizar, configuração, atalhos, sobre e sair.
-- A **engrenagem** na barra do player abre as opções: qualidade, velocidade,
-  pulo (5/10/15/30s), repetir vídeo, SponsorBlock, canal do vídeo, fila, log e parar.
-- O player tem também botões de voltar/avançar, volume (0–130%) e atalhos de teclado:
+- O menu dá acesso a histórico, inscrições RSS (com janela para adicionar e
+  remover feeds), como atualizar, configuração, atalhos, sobre e sair.
+- A **engrenagem** na barra do player abre as opções: qualidade, velocidade
+  (0,25x–2x), pulo (5/10/15/30s), repetir vídeo, SponsorBlock, canal do vídeo,
+  fila, log e parar.
+- O player tem também botões de voltar/avançar, volume (0–130%, restaurado ao
+  reabrir) e atalhos de teclado:
   `K`/Espaço pausa, `J/L` ±10s, `←/→` pulo, `↑/↓` volume, `M` mudo, `F` tela cheia, `0/Home` início.
 - A qualidade vale para o próximo vídeo; velocidade e repetição são aplicadas
   na hora quando o mpv já está tocando.

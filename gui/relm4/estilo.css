@@ -762,3 +762,34 @@ popover.menu-player togglebutton:checked {
   padding: 2px 0;
   font-weight: 600;
 }
+
+/* Diálogo de gerenciamento de inscrições RSS */
+.titulo-dialogo {
+  color: #F5F5F5;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.status-dialogo {
+  color: #A1A1A1;
+  font-size: 13px;
+}
+
+.status-dialogo.erro {
+  color: #FF7A7A;
+}
+
+.lista-inscricoes {
+  background-color: #181818;
+  border: 1px solid #303030;
+  border-radius: 10px;
+}
+
+.lista-inscricoes row {
+  background-color: transparent;
+  border-bottom: 1px solid #242424;
+}
+
+.lista-inscricoes row:hover {
+  background-color: #242424;
+}

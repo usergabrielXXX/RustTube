@@ -339,8 +339,54 @@ pub(super) fn botao_icone(icone: &str, tamanho: i32) -> gtk::Button {
 ///
 /// Buscas recentes ganham ícone de histórico e um botão para removê-las;
 /// sugestões remotas ganham o ícone de pesquisa.
+/// Destaca o termo digitado nas sugestões, escapando o restante do markup.
+///
+/// A comparação ignora maiúsculas/minúsculas. Se a conversão de caixa mudar o
+/// tamanho em bytes do texto (caso raro em alguns alfabetos), o destaque é
+/// omitido para não cortar caracteres no meio.
+fn realcar_termo(texto: &str, termo: &str) -> String {
+    let escapar = |valor: &str| gtk::glib::markup_escape_text(valor).to_string();
+    let termo = termo.trim();
+    if termo.is_empty() {
+        return escapar(texto);
+    }
+
+    let minusculo = texto.to_lowercase();
+    let termo_minusculo = termo.to_lowercase();
+    if termo_minusculo.is_empty() || minusculo.len() != texto.len() {
+        return escapar(texto);
+    }
+
+    let mut saida = String::new();
+    let mut cursor = 0;
+    while cursor < texto.len() {
+        let Some(resto) = minusculo.get(cursor..) else {
+            break;
+        };
+        let Some(encontrado) = resto.find(&termo_minusculo) else {
+            break;
+        };
+        let inicio = cursor + encontrado;
+        let fim = inicio + termo_minusculo.len();
+        if !texto.is_char_boundary(inicio) || !texto.is_char_boundary(fim) {
+            break;
+        }
+        if texto[inicio..fim].to_lowercase() != termo_minusculo {
+            break;
+        }
+        saida.push_str(&escapar(&texto[cursor..inicio]));
+        saida.push_str("<span weight=\"bold\" foreground=\"#FF633D\">");
+        saida.push_str(&escapar(&texto[inicio..fim]));
+        saida.push_str("</span>");
+        cursor = fim;
+    }
+    saida.push_str(&escapar(&texto[cursor..]));
+    saida
+}
+
 pub(super) fn montar_linha_sugestao(
     item: &Sugestao,
+    termo: &str,
     sender: &ComponentSender<JanelaPrincipal>,
 ) -> gtk::ListBoxRow {
     let (texto, icone) = match item {
@@ -361,11 +407,16 @@ pub(super) fn montar_linha_sugestao(
     imagem.set_valign(gtk::Align::Center);
     caixa.append(&imagem);
 
-    let rotulo = gtk::Label::new(Some(texto));
+    let rotulo = gtk::Label::new(None);
     rotulo.add_css_class("sugestoes-texto");
     rotulo.set_xalign(0.0);
     rotulo.set_hexpand(true);
     rotulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    if termo.is_empty() {
+        rotulo.set_text(texto);
+    } else {
+        rotulo.set_markup(&realcar_termo(texto, termo));
+    }
     caixa.append(&rotulo);
 
     if matches!(item, Sugestao::Recente(_)) {
@@ -414,4 +465,29 @@ pub(super) fn extrair_parametro_url(texto: &str, nome: &str) -> Option<String> {
         return Some(texto.to_string());
     }
     None
+}
+
+#[cfg(test)]
+mod testes {
+    use super::realcar_termo;
+
+    #[test]
+    fn destaca_ocorrencia_ignorando_caixa() {
+        let markup = realcar_termo("Rust e GTK", "gtk");
+        assert!(markup.contains("<span weight=\"bold\" foreground=\"#FF633D\">GTK</span>"));
+        assert!(markup.starts_with("Rust e "));
+    }
+
+    #[test]
+    fn escapa_markup_do_texto() {
+        let markup = realcar_termo("A & B <C>", "b");
+        assert!(markup.starts_with("A &amp; "));
+        assert!(markup.contains("<span weight=\"bold\" foreground=\"#FF633D\">B</span>"));
+        assert!(markup.ends_with(" &lt;C&gt;"));
+    }
+
+    #[test]
+    fn termo_vazio_apenas_escapa() {
+        assert_eq!(realcar_termo("A & B", ""), "A &amp; B");
+    }
 }

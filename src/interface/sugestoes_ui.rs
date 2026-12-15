@@ -88,8 +88,9 @@ impl JanelaPrincipal {
         }
         self.sugestoes = itens;
 
+        let termo = self.entrada_busca.text().trim().to_string();
         for item in &self.sugestoes {
-            let linha = montar_linha_sugestao(item, sender);
+            let linha = montar_linha_sugestao(item, &termo, sender);
             self.sugestoes_lista.append(&linha);
         }
 

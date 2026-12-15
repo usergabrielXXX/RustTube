@@ -63,6 +63,189 @@ pub(super) fn mostrar_atalhos(janela: &gtk::ApplicationWindow) {
     janela_atalhos.present();
 }
 
+/// Mostra a janela de gerenciamento das inscrições RSS salvas.
+///
+/// A janela lê e grava direto em `biblioteca`, sem tocar no player ou na
+/// consulta atual. Ao alterar a lista, avisa a janela principal para recarregar
+/// a página de inscrições, se ela estiver aberta.
+pub(super) fn mostrar_gerenciar_inscricoes(
+    janela: &gtk::ApplicationWindow,
+    sender: &ComponentSender<JanelaPrincipal>,
+) {
+    let dialogo = gtk::Window::builder()
+        .transient_for(janela)
+        .modal(true)
+        .title("Gerenciar inscrições")
+        .default_width(540)
+        .default_height(420)
+        .build();
+    dialogo.add_css_class("janela");
+    dialogo.set_destroy_with_parent(true);
+
+    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    raiz.set_margin_all(18);
+
+    let titulo = gtk::Label::new(Some("Inscrições RSS"));
+    titulo.add_css_class("titulo-dialogo");
+    titulo.set_xalign(0.0);
+    raiz.append(&titulo);
+
+    let dica = gtk::Label::new(Some(
+        "Cole a URL do feed RSS de um canal, por exemplo:\n\
+         https://www.youtube.com/feeds/videos.xml?channel_id=UC…",
+    ));
+    dica.add_css_class("meta");
+    dica.set_xalign(0.0);
+    dica.set_wrap(true);
+    raiz.append(&dica);
+
+    let entrada = gtk::Entry::new();
+    entrada.set_placeholder_text(Some("https://…/feeds/videos.xml?channel_id=…"));
+    entrada.set_hexpand(true);
+    entrada.set_activates_default(true);
+
+    let adicionar = gtk::Button::with_label("Adicionar");
+    adicionar.add_css_class("suggested-action");
+
+    let linha_nova = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    linha_nova.append(&entrada);
+    linha_nova.append(&adicionar);
+    raiz.append(&linha_nova);
+
+    let status = gtk::Label::new(None);
+    status.add_css_class("status-dialogo");
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    raiz.append(&status);
+
+    let lista = gtk::ListBox::new();
+    lista.add_css_class("lista-inscricoes");
+    lista.set_selection_mode(gtk::SelectionMode::None);
+
+    let rolagem = gtk::ScrolledWindow::new();
+    rolagem.set_vexpand(true);
+    rolagem.set_child(Some(&lista));
+    raiz.append(&rolagem);
+
+    let fechar = gtk::Button::with_label("Fechar");
+    fechar.add_css_class("flat");
+    fechar.set_halign(gtk::Align::End);
+    let dialogo_fechar = dialogo.clone();
+    fechar.connect_clicked(move |_| dialogo_fechar.close());
+    raiz.append(&fechar);
+
+    dialogo.set_default_widget(Some(&adicionar));
+    dialogo.set_child(Some(&raiz));
+
+    let lista_add = lista.clone();
+    let status_add = status.clone();
+    let entrada_add = entrada.clone();
+    let sender_add = sender.clone();
+    adicionar.connect_clicked(move |_| {
+        let url = entrada_add.text().trim().to_string();
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            status_add.set_text("Informe uma URL http(s) de feed RSS.");
+            status_add.add_css_class("erro");
+            return;
+        }
+        if biblioteca::listar_inscricoes()
+            .iter()
+            .any(|feed| feed == &url)
+        {
+            status_add.set_text("Essa inscrição já está na lista.");
+            status_add.remove_css_class("erro");
+            return;
+        }
+        match biblioteca::adicionar_inscricao(&url) {
+            Ok(()) => {
+                entrada_add.set_text("");
+                status_add.set_text("Inscrição adicionada.");
+                status_add.remove_css_class("erro");
+                preencher_lista_inscricoes(&lista_add, &status_add, &sender_add);
+                let _ = sender_add
+                    .input_sender()
+                    .send(Mensagem::InscricoesAlteradas);
+            }
+            Err(erro) => {
+                status_add.set_text(&format!("Falha ao salvar: {erro}"));
+                status_add.add_css_class("erro");
+            }
+        }
+    });
+
+    preencher_lista_inscricoes(&lista, &status, sender);
+    dialogo.present();
+}
+
+/// Recria as linhas da lista de inscrições a partir do arquivo local.
+fn preencher_lista_inscricoes(
+    lista: &gtk::ListBox,
+    status: &gtk::Label,
+    sender: &ComponentSender<JanelaPrincipal>,
+) {
+    while let Some(filho) = lista.first_child() {
+        lista.remove(&filho);
+    }
+
+    let feeds = biblioteca::listar_inscricoes();
+    if feeds.is_empty() {
+        let linha = gtk::ListBoxRow::new();
+        linha.set_activatable(false);
+        linha.set_selectable(false);
+        let rotulo = gtk::Label::new(Some("Nenhuma inscrição salva."));
+        rotulo.add_css_class("meta");
+        rotulo.set_xalign(0.0);
+        rotulo.set_margin_all(10);
+        linha.set_child(Some(&rotulo));
+        lista.append(&linha);
+        return;
+    }
+
+    for feed in feeds {
+        let linha = gtk::ListBoxRow::new();
+        linha.set_activatable(false);
+        linha.set_selectable(false);
+
+        let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        caixa.set_margin_all(6);
+
+        let rotulo = gtk::Label::new(Some(&feed));
+        rotulo.set_xalign(0.0);
+        rotulo.set_hexpand(true);
+        rotulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        rotulo.set_tooltip_text(Some(&feed));
+
+        let remover = gtk::Button::from_icon_name("user-trash-symbolic");
+        remover.add_css_class("flat");
+        remover.set_tooltip_text(Some("Remover inscrição"));
+
+        let lista_remover = lista.clone();
+        let status_remover = status.clone();
+        let sender_remover = sender.clone();
+        remover.connect_clicked(move |_| {
+            match biblioteca::remover_inscricao(&feed) {
+                Ok(()) => {
+                    status_remover.set_text("Inscrição removida.");
+                    status_remover.remove_css_class("erro");
+                }
+                Err(erro) => {
+                    status_remover.set_text(&format!("Falha ao remover: {erro}"));
+                    status_remover.add_css_class("erro");
+                }
+            }
+            preencher_lista_inscricoes(&lista_remover, &status_remover, &sender_remover);
+            let _ = sender_remover
+                .input_sender()
+                .send(Mensagem::InscricoesAlteradas);
+        });
+
+        caixa.append(&rotulo);
+        caixa.append(&remover);
+        linha.set_child(Some(&caixa));
+        lista.append(&linha);
+    }
+}
+
 /// Mostra a janela "Sobre" nativa do libadwaita.
 pub(super) fn mostrar_sobre(janela: &gtk::ApplicationWindow) {
     let sobre = adw::AboutWindow::builder()

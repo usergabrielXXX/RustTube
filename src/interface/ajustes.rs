@@ -54,10 +54,14 @@ pub(super) fn rotulo_velocidade(velocidade: f64) -> &'static str {
 }
 
 pub(super) fn indice_velocidade(velocidade: f64) -> u32 {
+    let padrao = VELOCIDADES
+        .iter()
+        .position(|(valor, _)| (*valor - 1.0).abs() < 0.01)
+        .unwrap_or(0);
     VELOCIDADES
         .iter()
         .position(|(valor, _)| (velocidade - *valor).abs() < 0.01)
-        .unwrap_or(2) as u32
+        .unwrap_or(padrao) as u32
 }
 
 pub(super) fn velocidade_do_indice(indice: u32) -> f64 {
@@ -67,11 +71,28 @@ pub(super) fn velocidade_do_indice(indice: u32) -> f64 {
         .unwrap_or(1.0)
 }
 
-const VELOCIDADES: [(f64, &str); 6] = [
+const VELOCIDADES: [(f64, &str); 8] = [
+    (0.25, "0,25x"),
     (0.5, "0,5x"),
     (0.75, "0,75x"),
     (1.0, "1x"),
     (1.25, "1,25x"),
     (1.5, "1,5x"),
+    (1.75, "1,75x"),
     (2.0, "2x"),
 ];
+
+#[cfg(test)]
+mod testes {
+    use super::{indice_velocidade, rotulo_velocidade, velocidade_do_indice};
+
+    #[test]
+    fn velocidades_extras_mapeiam_indice() {
+        for (indice, velocidade) in [(0, 0.25), (6, 1.75), (7, 2.0)] {
+            assert_eq!(indice_velocidade(velocidade), indice);
+            assert_eq!(velocidade_do_indice(indice), velocidade);
+        }
+        assert_eq!(rotulo_velocidade(0.25), "0,25x");
+        assert_eq!(rotulo_velocidade(1.75), "1,75x");
+    }
+}

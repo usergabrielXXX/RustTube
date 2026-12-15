@@ -27,6 +27,10 @@ impl JanelaPrincipal {
             self.filtros.set_visible(false);
             self.rolagem.set_visible(false);
             self.coluna_direita.set_visible(!cheia);
+            // Em tela cheia o vídeo precisa estar sempre visível.
+            if cheia {
+                self.definir_video_recolhido(false, sender);
+            }
             self.revelador_video.set_vexpand(true);
             self.area_video.set_vexpand(true);
         } else {
@@ -41,6 +45,7 @@ impl JanelaPrincipal {
         let sender_ajuste = sender.clone();
         gtk::glib::timeout_add_local_once(Duration::from_millis(180), move || {
             let _ = sender_ajuste.input_sender().send(Mensagem::AjustarVideo);
+            let _ = sender_ajuste.input_sender().send(Mensagem::ReflowGrade);
         });
     }
 
@@ -58,6 +63,7 @@ impl JanelaPrincipal {
 
     /// Reflete na barra o retrato enviado pelo observador do mpv.
     pub(super) fn aplicar_estado(&mut self, estado: &player::EstadoPlayer) {
+        self.video_ocioso.set(estado.ocioso);
         if let Some(video) = &self.video_embutido {
             if self.revelador_video.reveals_child() {
                 video.ajustar(&self.janela, &self.area_video);
