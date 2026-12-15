@@ -288,6 +288,7 @@ pub(super) fn montar_corpo(
         comentarios_box,
         botao_mais_comentarios,
         botao_toggle_descricao,
+        capitulos_box,
     ) = montar_painel_assistindo(sender);
 
     // Coluna de recomendações do modo "assistindo" (oculta fora dele).
@@ -310,6 +311,7 @@ pub(super) fn montar_corpo(
             categorias_dropdown,
             cabecalho_canal: cabecalho_canal.caixa,
             canal_avatar: cabecalho_canal.avatar,
+            canal_avatar_imagem: cabecalho_canal.avatar_imagem,
             canal_titulo: cabecalho_canal.titulo,
             canal_detalhe: cabecalho_canal.detalhe,
             canal_descricao: cabecalho_canal.descricao,
@@ -324,6 +326,7 @@ pub(super) fn montar_corpo(
             comentarios_box,
             botao_mais_comentarios,
             botao_toggle_descricao,
+            capitulos_box,
             botao_mais,
             coluna_direita,
             titulo_lateral,
@@ -518,6 +521,7 @@ pub(super) fn montar_painel_assistindo(
     gtk::Box,
     gtk::Button,
     gtk::Button,
+    gtk::Box,
 ) {
     let caixa = gtk::Box::new(gtk::Orientation::Vertical, 8);
     caixa.add_css_class("painel-assistindo");
@@ -561,6 +565,11 @@ pub(super) fn montar_painel_assistindo(
     let s = sender.clone();
     botao_toggle_descricao.connect_clicked(move |_| enviar(&s, Mensagem::AlternarDescricao));
     caixa.append(&botao_toggle_descricao);
+
+    let capitulos_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    capitulos_box.add_css_class("capitulos-box");
+    capitulos_box.set_visible(false);
+    caixa.append(&capitulos_box);
 
     let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
     sep.set_margin_top(8);
@@ -632,6 +641,7 @@ pub(super) fn montar_painel_assistindo(
         comentarios_box,
         botao_mais_comentarios,
         botao_toggle_descricao,
+        capitulos_box,
     )
 }
 
@@ -673,6 +683,7 @@ pub(super) fn montar_coluna_direita(
 pub(super) struct CabecalhoCanalWidgets {
     pub caixa: gtk::Box,
     pub avatar: gtk::Label,
+    pub avatar_imagem: gtk::Picture,
     pub titulo: gtk::Label,
     pub detalhe: gtk::Label,
     pub descricao: gtk::Label,
@@ -690,13 +701,23 @@ pub(super) fn montar_cabecalho_canal(
     caixa.set_visible(false);
 
     let topo = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let avatar_caixa = gtk::Overlay::new();
+    avatar_caixa.set_size_request(56, 56);
+    avatar_caixa.set_halign(gtk::Align::Center);
+    avatar_caixa.set_valign(gtk::Align::Start);
     let avatar = gtk::Label::new(Some("?"));
     avatar.add_css_class("avatar-canal");
     avatar.add_css_class("avatar-1");
     avatar.set_size_request(56, 56);
-    avatar.set_halign(gtk::Align::Center);
-    avatar.set_valign(gtk::Align::Start);
-    topo.append(&avatar);
+    avatar_caixa.set_child(Some(&avatar));
+    let avatar_imagem = gtk::Picture::new();
+    avatar_imagem.set_content_fit(gtk::ContentFit::Cover);
+    avatar_imagem.set_can_shrink(true);
+    avatar_imagem.set_size_request(56, 56);
+    avatar_imagem.add_css_class("avatar-canal-imagem");
+    avatar_imagem.set_visible(false);
+    avatar_caixa.add_overlay(&avatar_imagem);
+    topo.append(&avatar_caixa);
 
     let textos = gtk::Box::new(gtk::Orientation::Vertical, 4);
     textos.set_hexpand(true);
@@ -751,6 +772,7 @@ pub(super) fn montar_cabecalho_canal(
     CabecalhoCanalWidgets {
         caixa,
         avatar,
+        avatar_imagem,
         titulo,
         detalhe,
         descricao,

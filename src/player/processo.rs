@@ -11,7 +11,7 @@ pub(crate) const FORMATO_YTDLP: &str =
     "bv*[height<=720][vcodec^=avc1]+ba/b[height<=720][vcodec^=avc1]/bv*[height<=720]+ba/b[height<=720]/best";
 
 /// Qualidade configurada pelo usuário (`auto`, `720`, `480`, `360`, `1080`,
-/// `best`). Valores desconhecidos caem em `auto`.
+/// `1440`, `2160`, `best`). Valores desconhecidos caem em `auto`.
 pub fn qualidade_atual() -> String {
     let valor = crate::biblioteca::carregar_preferencias()
         .qualidade
@@ -25,6 +25,8 @@ pub(crate) fn normalizar_qualidade(valor: &str) -> &'static str {
         "480" => "480",
         "720" => "720",
         "1080" => "1080",
+        "1440" => "1440",
+        "2160" => "2160",
         "best" => "best",
         _ => "auto",
     }
@@ -35,6 +37,8 @@ pub(crate) fn formato_ytdlp(qualidade: &str) -> String {
         "360" => "bv*[height<=360][vcodec^=avc1]+ba/b[height<=360][vcodec^=avc1]/bv*[height<=360]+ba/b[height<=360]/best".to_string(),
         "480" => "bv*[height<=480][vcodec^=avc1]+ba/b[height<=480][vcodec^=avc1]/bv*[height<=480]+ba/b[height<=480]/best".to_string(),
         "1080" => "bv*[height<=1080][vcodec^=avc1]+ba/b[height<=1080][vcodec^=avc1]/bv*[height<=1080]+ba/b[height<=1080]/best".to_string(),
+        "1440" => "bv*[height<=1440]+ba/b[height<=1440]/best".to_string(),
+        "2160" => "bv*[height<=2160]+ba/b[height<=2160]/best".to_string(),
         "best" => "bv*+ba/b".to_string(),
         "720" => FORMATO_YTDLP.to_string(),
         _ => FORMATO_YTDLP.to_string(),

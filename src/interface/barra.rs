@@ -167,7 +167,9 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
     qualidade_grade.set_column_homogeneous(true);
     qualidade_grade.set_column_spacing(4);
     qualidade_grade.set_row_spacing(4);
-    let rotulos_qualidade = ["Auto", "720p", "480p", "360p", "1080p", "Melhor"];
+    let rotulos_qualidade = [
+        "Auto", "720p", "480p", "360p", "1080p", "1440p", "2160p", "Melhor",
+    ];
     let atual_qualidade = indice_qualidade(&player::qualidade_atual());
     let mut grupo_qualidade: Option<gtk::ToggleButton> = None;
     for (indice, rotulo) in rotulos_qualidade.iter().enumerate() {
@@ -187,7 +189,7 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
             );
             menu_fechar.popdown();
         });
-        qualidade_grade.attach(&botao, (indice % 3) as i32, (indice / 3) as i32, 1, 1);
+        qualidade_grade.attach(&botao, (indice % 4) as i32, (indice / 4) as i32, 1, 1);
     }
     menu_player_caixa.append(&qualidade_grade);
 

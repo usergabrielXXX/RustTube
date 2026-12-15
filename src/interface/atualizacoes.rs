@@ -640,6 +640,8 @@ impl JanelaPrincipal {
                     .map(|c| c.to_uppercase().collect::<String>())
                     .unwrap_or_else(|| "?".to_string());
                 self.canal_avatar.set_text(&inicial);
+                self.canal_avatar.set_visible(true);
+                self.canal_avatar_imagem.set_visible(false);
                 self.canal_titulo.set_text(&canal.titulo);
                 self.canal_detalhe
                     .set_text(&formato::inscritos(canal.inscritos));
@@ -651,6 +653,30 @@ impl JanelaPrincipal {
                     .unwrap_or("Sem descrição pública.");
                 self.canal_descricao.set_text(descricao);
                 self.cabecalho_canal.set_visible(true);
+
+                if let Some(url) = canal.miniatura.clone() {
+                    let id = canal.id.clone();
+                    let sender_avatar = sender.clone();
+                    thread::spawn(move || {
+                        if let Some(caminho) = youtube::baixar_imagem_cache(&url, &id, false) {
+                            let _ =
+                                sender_avatar
+                                    .input_sender()
+                                    .send(Mensagem::AvatarCanalCarregado {
+                                        canal_id: id,
+                                        caminho,
+                                    });
+                        }
+                    });
+                }
+            }
+            Mensagem::AvatarCanalCarregado { canal_id, caminho } => {
+                if self.canal_atual.as_deref() != Some(canal_id.as_str()) {
+                    return;
+                }
+                self.canal_avatar_imagem.set_filename(Some(&caminho));
+                self.canal_avatar_imagem.set_visible(true);
+                self.canal_avatar.set_visible(false);
             }
             Mensagem::CanalUploadsProntos {
                 geracao,

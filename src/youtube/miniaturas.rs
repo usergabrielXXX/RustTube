@@ -33,6 +33,12 @@ pub fn caminho_miniatura(id: &str) -> PathBuf {
 /// miniatura padrão do YouTube. Devolve `None` em caso de falha, para a
 /// interface usar o cartão neutro.
 pub fn baixar_miniatura(url: &str, id: &str) -> Option<PathBuf> {
+    baixar_imagem_cache(url, id, true)
+}
+
+/// Baixa uma imagem para o cache por id. Quando `fallback_video` é verdadeiro,
+/// tenta a miniatura padrão do YouTube em caso de falha.
+pub fn baixar_imagem_cache(url: &str, id: &str, fallback_video: bool) -> Option<PathBuf> {
     let destino = caminho_miniatura(id);
 
     if destino.is_file() {
@@ -47,8 +53,13 @@ pub fn baixar_miniatura(url: &str, id: &str) -> Option<PathBuf> {
     let _ = fs::remove_file(&temporario);
 
     if baixar(url, &temporario).is_err() {
-        let reserva = format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", identificar(id));
-        if baixar(&reserva, &temporario).is_err() {
+        let ok = if fallback_video {
+            let reserva = format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", identificar(id));
+            baixar(&reserva, &temporario).is_ok()
+        } else {
+            false
+        };
+        if !ok {
             let _ = fs::remove_file(&temporario);
             return None;
         }

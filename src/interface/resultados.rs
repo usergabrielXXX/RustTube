@@ -131,6 +131,60 @@ impl JanelaPrincipal {
                 .send(Mensagem::AbrirCanal(id.to_string()));
             return;
         }
+        if let Some(usuario) = termo
+            .split("/user/")
+            .nth(1)
+            .map(|s| s.split(&['/', '?', '&'][..]).next().unwrap_or("").trim())
+            .filter(|s| !s.is_empty())
+        {
+            self.atualizar_estado(&format!("Buscando canal /user/{usuario}…"), false);
+            let sender = sender.clone();
+            let usuario = usuario.to_string();
+            thread::spawn(move || {
+                let resultado = youtube::canal_por_usuario(&usuario);
+                match resultado {
+                    Ok(Some(canal)) => enviar(&sender, Mensagem::AbrirCanal(canal.id)),
+                    Ok(None) => enviar(
+                        &sender,
+                        Mensagem::Aviso(format!("Nenhum canal encontrado para /user/{usuario}.")),
+                    ),
+                    Err(erro) => enviar(
+                        &sender,
+                        Mensagem::Aviso(format!("Não foi possível buscar /user/{usuario}: {erro}")),
+                    ),
+                }
+            });
+            return;
+        }
+        if let Some(nome) = termo
+            .split("/c/")
+            .nth(1)
+            .map(|s| s.split(&['/', '?', '&'][..]).next().unwrap_or("").trim())
+            .filter(|s| !s.is_empty())
+        {
+            self.atualizar_estado(&format!("Buscando canal /c/{nome}…"), false);
+            let sender = sender.clone();
+            let nome = nome.to_string();
+            thread::spawn(move || {
+                // URLs /c/ são legadas; tenta como handle e depois como usuário.
+                let resultado = match youtube::canal_por_handle(&nome) {
+                    Ok(Some(canal)) => Ok(Some(canal)),
+                    Ok(None) | Err(_) => youtube::canal_por_usuario(&nome),
+                };
+                match resultado {
+                    Ok(Some(canal)) => enviar(&sender, Mensagem::AbrirCanal(canal.id)),
+                    Ok(None) => enviar(
+                        &sender,
+                        Mensagem::Aviso(format!("Nenhum canal encontrado para /c/{nome}.")),
+                    ),
+                    Err(erro) => enviar(
+                        &sender,
+                        Mensagem::Aviso(format!("Não foi possível buscar /c/{nome}: {erro}")),
+                    ),
+                }
+            });
+            return;
+        }
         if let Some(lista) = extrair_parametro_url(&termo, "list") {
             if lista.starts_with("PL")
                 || lista.starts_with("UU")
@@ -656,6 +710,38 @@ impl JanelaPrincipal {
         self.descricao_completa = descricao;
         self.descricao_expandida = false;
         self.atualizar_descricao();
+        self.preencher_capitulos();
+    }
+
+    fn preencher_capitulos(&self) {
+        while let Some(filho) = self.capitulos_box.first_child() {
+            self.capitulos_box.remove(&filho);
+        }
+        let capitulos = formato::capitulos_da_descricao(&self.descricao_completa);
+        let tem = !capitulos.is_empty();
+        self.capitulos_box.set_visible(tem);
+        if !tem {
+            return;
+        }
+        for (segundos, titulo) in capitulos.into_iter().take(40) {
+            let rotulo = format!("{}  {}", formato::duracao(Some(segundos as u64)), titulo);
+            let botao = gtk::Button::with_label(&rotulo);
+            botao.add_css_class("flat");
+            botao.add_css_class("botao-capitulo");
+            botao.set_halign(gtk::Align::Start);
+            // O rótulo pode ser longo; deixa o texto alinhado.
+            if let Some(child) = botao.child() {
+                if let Some(label) = child.downcast_ref::<gtk::Label>() {
+                    label.set_xalign(0.0);
+                    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                }
+            }
+            // Pula direto no player; se não houver player ativo, falha em silêncio.
+            botao.connect_clicked(move |_| {
+                let _ = player::ir_para(segundos);
+            });
+            self.capitulos_box.append(&botao);
+        }
     }
 
     pub(super) fn alternar_descricao(&mut self) {

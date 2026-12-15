@@ -41,6 +41,25 @@ pub(crate) fn requisitar(recurso: &str, parametros: &[(&str, &str)]) -> Result<V
         return Err(erro);
     }
 
+    match recurso {
+        "search" => {
+            CONTADOR_BUSCAS.fetch_add(1, Ordering::Relaxed);
+        }
+        "videos" => {
+            // `videos.list` é usado tanto para detalhes quanto para tendências.
+            // Aproximação: presença de `id` indica detalhes.
+            let detalhes = parametros.iter().any(|(n, _)| *n == "id");
+            if detalhes {
+                CONTADOR_DETALHES.fetch_add(1, Ordering::Relaxed);
+            } else {
+                CONTADOR_LISTAGENS.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        _ => {
+            CONTADOR_LISTAGENS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     Ok(valor)
 }
 

@@ -22,6 +22,27 @@ const LIMITE_MAXIMO: usize = 50;
 
 const BASE_API: &str = "https://www.googleapis.com/youtube/v3";
 
+static CONTADOR_BUSCAS: AtomicU64 = AtomicU64::new(0);
+static CONTADOR_DETALHES: AtomicU64 = AtomicU64::new(0);
+static CONTADOR_LISTAGENS: AtomicU64 = AtomicU64::new(0);
+
+/// Estatísticas simples de uso da API nesta sessão.
+#[derive(Debug, Clone, Default)]
+pub struct UsoApi {
+    pub buscas: u64,
+    pub detalhes_videos: u64,
+    pub listagens: u64,
+}
+
+/// Retorna o uso estimado da API nesta sessão.
+pub fn uso_api() -> UsoApi {
+    UsoApi {
+        buscas: CONTADOR_BUSCAS.load(Ordering::Relaxed),
+        detalhes_videos: CONTADOR_DETALHES.load(Ordering::Relaxed),
+        listagens: CONTADOR_LISTAGENS.load(Ordering::Relaxed),
+    }
+}
+
 mod http;
 mod miniaturas;
 mod parsers;
@@ -238,6 +259,23 @@ pub fn canal_por_handle(handle: &str) -> Result<Option<CanalResumo>, Erro> {
         &[
             ("part", "snippet,statistics,contentDetails"),
             ("forHandle", handle.as_str()),
+            ("maxResults", "1"),
+        ],
+    )?;
+    Ok(interpretar_canais(&resposta).into_iter().next())
+}
+
+/// Busca um canal público pelo nome de usuário legado (`/user/...`).
+pub fn canal_por_usuario(usuario: &str) -> Result<Option<CanalResumo>, Erro> {
+    let usuario = usuario.trim();
+    if usuario.is_empty() {
+        return Ok(None);
+    }
+    let resposta = requisitar(
+        "channels",
+        &[
+            ("part", "snippet,statistics,contentDetails"),
+            ("forUsername", usuario),
             ("maxResults", "1"),
         ],
     )?;

@@ -187,6 +187,69 @@ fn dias_desde_epoca(ano: i64, mes: i64, dia: i64) -> i64 {
     era * 146_097 + dia_era - 719_468
 }
 
+/// Extrai capítulos/timestamps de uma descrição (`0:00 Intro`).
+pub fn capitulos_da_descricao(texto: &str) -> Vec<(f64, String)> {
+    let mut capitulos = Vec::new();
+    for linha in texto.lines() {
+        let linha = linha.trim();
+        if linha.is_empty() {
+            continue;
+        }
+        // Aceita "0:00 Título", "[0:00] Título", "(0:00) Título".
+        let mut partes = linha.splitn(2, char::is_whitespace);
+        let primeiro = partes
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c| c == '[' || c == ']' || c == '(' || c == ')');
+        let resto = partes.next().unwrap_or("").trim();
+        let segundos = parse_timestamp(primeiro);
+        let (segundos, titulo) = if let Some(s) = segundos {
+            (s, resto.to_string())
+        } else {
+            // Formato "Título 0:00" é menos comum; tenta último token.
+            let mut pedacos: Vec<&str> = linha.rsplitn(2, char::is_whitespace).collect();
+            if pedacos.len() == 2 {
+                let possivel =
+                    pedacos[0].trim_matches(|c| c == '[' || c == ']' || c == '(' || c == ')');
+                if let Some(s) = parse_timestamp(possivel) {
+                    pedacos.reverse();
+                    (s, pedacos[0].trim().to_string())
+                } else {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+        };
+        if titulo.is_empty() {
+            continue;
+        }
+        capitulos.push((segundos, titulo));
+    }
+    // Só considera capítulos se houver pelo menos 2 e o primeiro começar perto de 0.
+    if capitulos.len() < 2 {
+        return Vec::new();
+    }
+    if capitulos[0].0 > 10.0 {
+        // Alguns textos têm timestamps soltos; exige início no começo.
+        return Vec::new();
+    }
+    capitulos
+}
+
+fn parse_timestamp(texto: &str) -> Option<f64> {
+    let partes: Vec<&str> = texto.split(':').collect();
+    let (h, m, s): (u64, u64, u64) = match partes.as_slice() {
+        [m, s] => (0, m.parse().ok()?, s.parse().ok()?),
+        [h, m, s] => (h.parse().ok()?, m.parse().ok()?, s.parse().ok()?),
+        _ => return None,
+    };
+    if m >= 60 || s >= 60 {
+        return None;
+    }
+    Some((h * 3600 + m * 60 + s) as f64)
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -285,5 +348,15 @@ mod testes {
             tempo_relativo_em("2026-12-11T03:00:30Z", agora).as_deref(),
             Some("agora")
         );
+    }
+
+    #[test]
+    fn extrai_capitulos_da_descricao() {
+        let texto = "Intro\n0:00 Começo\n1:30 Meio\n10:05 Fim\n";
+        let caps = capitulos_da_descricao(texto);
+        assert_eq!(caps.len(), 3);
+        assert_eq!(caps[0], (0.0, "Começo".to_string()));
+        assert_eq!(caps[1], (90.0, "Meio".to_string()));
+        assert_eq!(caps[2], (605.0, "Fim".to_string()));
     }
 }

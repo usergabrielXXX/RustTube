@@ -7,6 +7,8 @@ pub(super) fn normalizar_qualidade(valor: &str) -> &'static str {
         "480" => "480",
         "720" => "720",
         "1080" => "1080",
+        "1440" => "1440",
+        "2160" => "2160",
         "best" => "best",
         _ => "auto",
     }
@@ -18,6 +20,8 @@ pub(super) fn rotulo_qualidade(qualidade: &str) -> &'static str {
         "480" => "Qualidade: 480p",
         "720" => "Qualidade: 720p",
         "1080" => "Qualidade: 1080p",
+        "1440" => "Qualidade: 1440p",
+        "2160" => "Qualidade: 2160p",
         "best" => "Qualidade: melhor disponível",
         _ => "Qualidade: automática (H.264 ≤720p)",
     }
@@ -29,7 +33,9 @@ pub(super) fn indice_qualidade(qualidade: &str) -> u32 {
         "480" => 2,
         "360" => 3,
         "1080" => 4,
-        "best" => 5,
+        "1440" => 5,
+        "2160" => 6,
+        "best" => 7,
         _ => 0,
     }
 }
@@ -40,7 +46,9 @@ pub(super) fn qualidade_do_indice(indice: u32) -> &'static str {
         2 => "480",
         3 => "360",
         4 => "1080",
-        5 => "best",
+        5 => "1440",
+        6 => "2160",
+        7 => "best",
         _ => "auto",
     }
 }

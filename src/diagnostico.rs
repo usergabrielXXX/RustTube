@@ -99,6 +99,14 @@ fn imprimir_ambiente() {
     }
     println!("qualidade de vídeo: {}", player::qualidade_atual());
 
+    let uso = youtube::uso_api();
+    println!();
+    println!("Uso da API nesta sessão (estimado):");
+    println!("  buscas (search.list): {}", uso.buscas);
+    println!("  detalhes (videos.list por ID): {}", uso.detalhes_videos);
+    println!("  outras listagens: {}", uso.listagens);
+    println!("  observação: search.list tem bucket próprio de 100 buscas/dia.");
+
     let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "desconhecida".to_string());
     println!("sessão gráfica: {sessao}");
     println!("fallback de busca: yt-dlp (se a API falhar ou a cota acabar)");

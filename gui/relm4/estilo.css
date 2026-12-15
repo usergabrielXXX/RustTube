@@ -766,6 +766,15 @@ popover.menu-player togglebutton:checked {
   font-size: 13px;
 }
 
+.avatar-canal-imagem {
+  border-radius: 28px;
+}
+
+button.botao-capitulo {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
 .watch-comentarios-titulo {
   font-size: 16px;
   font-weight: 700;
