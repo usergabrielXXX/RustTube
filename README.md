@@ -23,6 +23,10 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
 - **Filtros de busca:** ordem, duração, categoria, HD, legenda, incorporável e
   período (última hora a 30 dias); cartões mostram selos HD/CC, espectadores ao
   vivo e contagem de comentários.
+- **Comentários:** ordenação por relevância/mais recentes e carregamento de
+  respostas.
+- **Canais:** página do canal com avatar, inscritos, descrição, uploads
+  paginados, playlists e inscrição RSS; busca por `@handle` e URLs de canal.
 - **Modo assistindo:** vídeo à esquerda e recomendações/resultados à direita;
   pesquisar durante a reprodução mantém o vídeo tocando.
 - **Tela cheia:** F11 ou botão da barra; `Esc` sai da tela cheia.
@@ -39,8 +43,10 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
   toasts do libadwaita para ações rápidas, e janelas nativas de “Atalhos do
   teclado” e “Sobre o RustTube”.
 - **Opções do player (engrenagem):** qualidade (automática/720p/480p/360p/
-  1080p/melhor), velocidade (0,25x–2x), repetir vídeo, SponsorBlock, abrir canal,
-  próximo da fila, log do mpv e parar a reprodução.
+  1080p/1440p/2160p/melhor), velocidade (0,25x–2x), repetir vídeo, SponsorBlock,
+  abrir canal, próximo da fila, log do mpv e parar a reprodução.
+- **Capítulos:** timestamps da descrição viram botões de seek no painel do vídeo.
+- **Região/idioma:** menu “Região e idioma…” usa `i18nRegions`/`i18nLanguages`.
 - **Erros acionáveis:** falhas do yt-dlp/mpv mostram dica (anti-bot, 403,
   vídeo privado, rede, extração) e o log fica em `~/.cache/rusttube/mpv.log`.
 - **Download opcional:** só por comando explícito, em `~/Vídeos/RustTube/`.
@@ -184,14 +190,18 @@ tendências/categorias dependem da API.
 - O campo de busca sugere termos do YouTube e buscas recentes; use **↑/↓**
   para navegar, **Enter** para aceitar e **Esc** para fechar. O **×** remove
   uma busca recente.
-- Colar URL de vídeo (`watch`/`youtu.be`/`shorts`) ou playlist (`list=`) na busca abre o conteúdo.
+- Colar URL de vídeo (`watch`/`youtu.be`/`shorts`), playlist (`list=`), canal
+  (`/channel/UC...`, `/@handle`, `/user/`, `/c/`) ou `@handle` na busca abre o conteúdo.
+- Menu do avatar: região/idioma, inscrições RSS, gerenciar inscrições, atalhos e sobre.
 - Clicar em um cartão abre o vídeo no modo **assistindo**: player à esquerda,
   detalhes/comentários abaixo e lista “A seguir”/resultados à direita.
 - Ao rolar os comentários, o vídeo recolhe para cima e libera a tela; voltar ao
   topo ou usar o botão de olho na barra do player reexibe o vídeo.
-- A página de assistir mostra título, canal, views/data, likes (contagem pública),
-  descrição (mostrar mais/menos) e comentários públicos (com “carregar mais”).
+- A página de assistir mostra título, canal, views/data, likes/comentários
+  (contagem pública), descrição (mostrar mais/menos), capítulos clicáveis e
+  comentários públicos (ordem + respostas + “carregar mais”).
 - Pesquisar enquanto assiste atualiza a coluna lateral sem parar o vídeo.
+- A página do canal mostra avatar, inscritos, descrição, uploads e playlists.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
 - O menu dá acesso a histórico, inscrições RSS (com janela para adicionar e
   remover feeds), como atualizar, configuração, atalhos, sobre e sair.
