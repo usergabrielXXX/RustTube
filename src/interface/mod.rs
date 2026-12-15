@@ -20,11 +20,10 @@ const COLUNAS_PADRAO: usize = 3;
 
 fn colunas_para_largura(largura: i32) -> usize {
     match largura {
-        0..=649 => 1,
-        650..=949 => 2,
-        950..=1349 => 3,
-        1350..=1749 => 4,
-        _ => 5,
+        0..=699 => 1,
+        700..=1099 => 2,
+        1100..=1599 => 3,
+        _ => 4,
     }
 }
 
