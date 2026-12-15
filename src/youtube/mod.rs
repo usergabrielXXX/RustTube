@@ -86,6 +86,10 @@ pub fn em_alta_pagina(
         ("chart", "mostPopular"),
         ("regionCode", regiao),
         ("maxResults", limite.as_str()),
+        (
+            "fields",
+            "nextPageToken,items(id,snippet(title,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url),description),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable),liveStreamingDetails(concurrentViewers))",
+        ),
     ];
 
     if let Some(idioma) = idioma.filter(|valor| !valor.trim().is_empty()) {
@@ -149,6 +153,10 @@ pub fn buscar_pagina(
         ("order", "relevance"),
         ("safeSearch", "moderate"),
         ("maxResults", limite_texto.as_str()),
+        (
+            "fields",
+            "nextPageToken,items(id/videoId,snippet(title,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))))",
+        ),
     ];
     if let Some(idioma) = idioma.filter(|valor| !valor.trim().is_empty()) {
         parametros.push(("relevanceLanguage", idioma));
@@ -203,6 +211,10 @@ pub fn detalhes(ids: &[String]) -> Result<Vec<VideoResumo>, Erro> {
             ),
             ("id", lista.as_str()),
             ("maxResults", "50"),
+            (
+                "fields",
+                "items(id,snippet(title,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url),description),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable),liveStreamingDetails(concurrentViewers))",
+            ),
         ],
     )?;
 
@@ -389,6 +401,10 @@ pub fn buscar_avancado_pagina(
         ("type", "video"),
         ("maxResults", limite.as_str()),
         ("safeSearch", "moderate"),
+        (
+            "fields",
+            "nextPageToken,items(id/videoId,snippet(title,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))))",
+        ),
     ];
     if !termo.is_empty() {
         parametros.push(("q", termo));
@@ -539,6 +555,10 @@ pub fn listar_comentarios_publicos(
         ("maxResults", limite.as_str()),
         ("order", ordem),
         ("textFormat", "plainText"),
+        (
+            "fields",
+            "nextPageToken,items(snippet(totalReplyCount,topLevelComment(id,snippet(authorDisplayName,textDisplay,textOriginal,likeCount,publishedAt))))",
+        ),
     ];
     if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
         parametros.push(("pageToken", pagina));
@@ -562,6 +582,10 @@ pub fn listar_respostas_comentario(
         ("parentId", id_comentario),
         ("maxResults", limite.as_str()),
         ("textFormat", "plainText"),
+        (
+            "fields",
+            "nextPageToken,items(id,snippet(authorDisplayName,textDisplay,textOriginal,likeCount,publishedAt))",
+        ),
     ];
     if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
         parametros.push(("pageToken", pagina));

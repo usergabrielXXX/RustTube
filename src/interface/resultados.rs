@@ -714,8 +714,15 @@ impl JanelaPrincipal {
     }
 
     fn preencher_capitulos(&self) {
-        while let Some(filho) = self.capitulos_box.first_child() {
-            self.capitulos_box.remove(&filho);
+        // Mantém o primeiro filho (título "Capítulos") e remove os botões.
+        let mut filho = self.capitulos_box.first_child();
+        let primeiro = filho.clone();
+        while let Some(widget) = filho {
+            let proximo = widget.next_sibling();
+            if Some(&widget) != primeiro.as_ref() {
+                self.capitulos_box.remove(&widget);
+            }
+            filho = proximo;
         }
         let capitulos = formato::capitulos_da_descricao(&self.descricao_completa);
         let tem = !capitulos.is_empty();
@@ -966,7 +973,7 @@ pub(super) fn montar_card_comentario(
 }
 
 /// Extrai um handle de canal (`@nome`) de um termo ou URL do YouTube.
-fn extrair_handle(termo: &str) -> Option<String> {
+pub(super) fn extrair_handle(termo: &str) -> Option<String> {
     let termo = termo.trim();
     if termo.is_empty() {
         return None;
@@ -1015,4 +1022,19 @@ fn publicado_apos(periodo: &str) -> Option<String> {
         .and_then(|limite| limite.format_iso8601())
         .ok()
         .map(|texto| texto.to_string())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::extrair_handle;
+
+    #[test]
+    fn extrai_handle_de_texto_e_url() {
+        assert_eq!(extrair_handle("@Canal").as_deref(), Some("@Canal"));
+        assert_eq!(
+            extrair_handle("https://www.youtube.com/@Canal/videos").as_deref(),
+            Some("@Canal")
+        );
+        assert_eq!(extrair_handle("sem handle"), None);
+    }
 }

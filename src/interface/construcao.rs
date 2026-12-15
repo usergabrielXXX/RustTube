@@ -569,6 +569,10 @@ pub(super) fn montar_painel_assistindo(
     let capitulos_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     capitulos_box.add_css_class("capitulos-box");
     capitulos_box.set_visible(false);
+    let capitulos_titulo = gtk::Label::new(Some("Capítulos"));
+    capitulos_titulo.add_css_class("watch-comentarios-titulo");
+    capitulos_titulo.set_xalign(0.0);
+    capitulos_box.append(&capitulos_titulo);
     caixa.append(&capitulos_box);
 
     let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
