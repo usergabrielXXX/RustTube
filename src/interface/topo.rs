@@ -257,6 +257,11 @@ pub(super) fn montar_topo(
     let sender_u = sender.clone();
     atualizar_app.connect_clicked(move |_| enviar(&sender_u, Mensagem::BuscarAtualizacao));
 
+    let uso_api = gtk::Button::with_label("Uso da API");
+    uso_api.add_css_class("flat");
+    let sender_uso = sender.clone();
+    uso_api.connect_clicked(move |_| enviar(&sender_uso, Mensagem::MostrarUsoApi));
+
     let atalhos = gtk::Button::with_label("Atalhos do teclado");
     atalhos.add_css_class("flat");
     let janela_atalhos = janela.clone();
@@ -299,6 +304,7 @@ pub(super) fn montar_topo(
     menu_caixa.append(&voltar_lista);
     menu_caixa.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     menu_caixa.append(&atualizar_app);
+    menu_caixa.append(&uso_api);
     menu_caixa.append(&preferencias);
     menu_caixa.append(&abrir_config);
     menu_caixa.append(&atalhos);

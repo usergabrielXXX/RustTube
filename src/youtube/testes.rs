@@ -217,3 +217,51 @@ fn interpreta_respostas_de_comentario() {
     assert_eq!(respostas[0].texto, "Resposta");
     assert_eq!(respostas[0].respostas, None);
 }
+
+#[test]
+fn interpreta_playlists_do_canal() {
+    let valor: Value = serde_json::from_str(
+        r#"{
+            "items": [
+                {
+                    "id": "PL123",
+                    "snippet": {
+                        "title": "Minha playlist",
+                        "channelTitle": "Canal"
+                    },
+                    "contentDetails": { "itemCount": 7 }
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let pls = interpretar_playlists(&valor);
+    assert_eq!(pls.len(), 1);
+    assert_eq!(pls[0].id, "PL123");
+    assert_eq!(pls[0].titulo, "Minha playlist");
+    assert_eq!(pls[0].quantidade_videos, Some(7));
+}
+
+#[test]
+fn interpreta_itens_playlist() {
+    let valor: Value = serde_json::from_str(
+        r#"{
+            "items": [
+                {
+                    "snippet": {
+                        "title": "Vídeo na playlist",
+                        "channelTitle": "Canal",
+                        "resourceId": { "videoId": "vid1" }
+                    }
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let videos = interpretar_itens_playlist(&valor).unwrap();
+    assert_eq!(videos.len(), 1);
+    assert_eq!(videos[0].id, "vid1");
+    assert_eq!(videos[0].titulo, "Vídeo na playlist");
+}

@@ -1108,6 +1108,13 @@ impl JanelaPrincipal {
                 self.atualizar_estado(msg, false);
                 self.mostrar_toast("Atualização manual: git pull + cargo build --release");
             }
+            Mensagem::MostrarUsoApi => {
+                let uso = youtube::uso_api();
+                self.mostrar_toast(&format!(
+                    "API nesta sessão: {} buscas, {} detalhes, {} listagens (search: 100/dia).",
+                    uso.buscas, uso.detalhes_videos, uso.listagens
+                ));
+            }
         }
     }
 }

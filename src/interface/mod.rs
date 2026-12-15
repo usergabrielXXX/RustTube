@@ -413,6 +413,7 @@ enum Mensagem {
     AbrirCanalAtual,
     VoltarLista,
     BuscarAtualizacao,
+    MostrarUsoApi,
 }
 
 impl SimpleComponent for JanelaPrincipal {
