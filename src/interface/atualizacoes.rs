@@ -559,7 +559,7 @@ impl JanelaPrincipal {
                 }
             }
             Mensagem::InscricoesAlteradas => {
-                if self.cabecalho == "Inscrições (RSS)" {
+                if self.cabecalho == "Inscrições" {
                     self.carregar_inscricoes(&sender);
                 }
             }
@@ -710,9 +710,12 @@ impl JanelaPrincipal {
                     self.mostrar_toast("Nenhum canal selecionado.");
                     return;
                 };
-                let url = format!("https://www.youtube.com/feeds/videos.xml?channel_id={canal_id}");
-                match biblioteca::adicionar_inscricao(&url) {
-                    Ok(()) => self.mostrar_toast("Inscrição RSS adicionada."),
+                let nome = self.canal_titulo.text().to_string();
+                match biblioteca::adicionar_inscricao_canal(&canal_id, &nome, None) {
+                    Ok(_) => {
+                        self.mostrar_toast("Canal inscrito.");
+                        let _ = sender.input_sender().send(Mensagem::InscricoesAlteradas);
+                    }
                     Err(e) => self.mostrar_erro("Falha ao inscrever", &e),
                 }
             }

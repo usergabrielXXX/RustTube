@@ -152,13 +152,8 @@ fn montar_barra_lateral(sender: &ComponentSender<JanelaPrincipal>) -> BarraLater
     rotulos.push(lbl);
 
     let (config, lbl) = botao("emblem-system-symbolic", "Config.");
-    config.connect_clicked(move |_| {
-        let caminho = crate::configuracao::caminho_configuracao();
-        if let Some(pai) = caminho.parent() {
-            let _ = std::fs::create_dir_all(pai);
-            let _ = std::process::Command::new("xdg-open").arg(pai).spawn();
-        }
-    });
+    let s = sender.clone();
+    config.connect_clicked(move |_| enviar(&s, Mensagem::AbrirConfiguracoes));
     barra.append(&config);
     rotulos.push(lbl);
 

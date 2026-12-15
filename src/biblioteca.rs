@@ -42,11 +42,115 @@ pub fn carregar_historico() -> Vec<VideoResumo> {
         .collect()
 }
 
-pub fn listar_inscricoes() -> Vec<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inscricao {
+    pub id: String,
+    pub nome: String,
+    pub feed: String,
+    pub avatar: Option<String>,
+}
+
+impl Inscricao {
+    pub fn feed_do_canal(id: &str) -> String {
+        format!("https://www.youtube.com/feeds/videos.xml?channel_id={id}")
+    }
+
+    fn de_valor(v: &Value) -> Option<Self> {
+        if let Some(feed) = v.as_str() {
+            let feed = feed.trim().to_string();
+            if feed.is_empty() {
+                return None;
+            }
+            let id = extrair_parametro(&feed, "channel_id").unwrap_or_else(|| feed.clone());
+            let nome = if id == feed {
+                "Canal inscrito".to_string()
+            } else {
+                format!("Canal {id}")
+            };
+            return Some(Self {
+                id,
+                nome,
+                feed,
+                avatar: None,
+            });
+        }
+        let obj = v.as_object()?;
+        let feed = obj.get("feed").and_then(Value::as_str)?.trim().to_string();
+        if feed.is_empty() {
+            return None;
+        }
+        let id = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| extrair_parametro(&feed, "channel_id"))
+            .unwrap_or_else(|| feed.clone());
+        let nome = obj
+            .get("nome")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                if id == feed {
+                    "Canal inscrito".to_string()
+                } else {
+                    format!("Canal {id}")
+                }
+            });
+        let avatar = obj
+            .get("avatar")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        Some(Self {
+            id,
+            nome,
+            feed,
+            avatar,
+        })
+    }
+
+    fn para_valor(&self) -> Value {
+        json!({
+            "id": self.id,
+            "nome": self.nome,
+            "feed": self.feed,
+            "avatar": self.avatar,
+        })
+    }
+}
+
+fn extrair_parametro(url: &str, nome: &str) -> Option<String> {
+    let consulta = url.split('?').nth(1).unwrap_or(url);
+    for par in consulta.split('&') {
+        let mut partes = par.splitn(2, '=');
+        let chave = partes.next().unwrap_or_default();
+        let valor = partes.next().unwrap_or_default();
+        if chave == nome && !valor.trim().is_empty() {
+            return Some(valor.trim().to_string());
+        }
+    }
+    None
+}
+
+fn carregar_inscricoes_raw() -> Vec<Inscricao> {
     carregar_lista(&arquivo("inscricoes.json"))
         .into_iter()
-        .filter_map(|v| v.as_str().map(str::to_string))
+        .filter_map(|v| Inscricao::de_valor(&v))
         .collect()
+}
+
+fn salvar_inscricoes(itens: &[Inscricao]) -> Result<(), Erro> {
+    let valores: Vec<Value> = itens.iter().map(Inscricao::para_valor).collect();
+    salvar_lista(&arquivo("inscricoes.json"), &valores)
+}
+
+pub fn listar_inscricoes() -> Vec<Inscricao> {
+    carregar_inscricoes_raw()
 }
 
 /// Quantidade máxima de buscas recentes guardadas para o autocomplete.
@@ -93,32 +197,96 @@ pub fn remover_busca(termo: &str) -> Result<(), Erro> {
     salvar_lista(&caminho, &itens)
 }
 
-pub fn adicionar_inscricao(url: &str) -> Result<(), Erro> {
+pub fn adicionar_inscricao_feed(url: &str) -> Result<Inscricao, Erro> {
     let url = url.trim().to_string();
     if url.is_empty() {
-        return Ok(());
+        return Err(Erro::ArgumentoInvalido(
+            "Informe a URL do feed RSS do canal.".to_string(),
+        ));
     }
-    let caminho = arquivo("inscricoes.json");
-    let mut itens = carregar_lista(&caminho);
-    if !itens.iter().any(|v| v.as_str() == Some(url.as_str())) {
-        itens.insert(0, Value::String(url));
+    let mut itens = carregar_inscricoes_raw();
+    if let Some(existente) = itens.iter().find(|i| i.feed == url || i.id == url).cloned() {
+        return Ok(existente);
     }
-    salvar_lista(&caminho, &itens)
+    let id = extrair_parametro(&url, "channel_id").unwrap_or_else(|| url.clone());
+    let inscricao = Inscricao {
+        nome: if id == url {
+            "Canal inscrito".to_string()
+        } else {
+            format!("Canal {id}")
+        },
+        id,
+        feed: url,
+        avatar: None,
+    };
+    itens.insert(0, inscricao.clone());
+    salvar_inscricoes(&itens)?;
+    Ok(inscricao)
+}
+
+pub fn adicionar_inscricao_canal(
+    id: &str,
+    nome: &str,
+    avatar: Option<&str>,
+) -> Result<Inscricao, Erro> {
+    let id = id.trim().to_string();
+    if id.is_empty() {
+        return Err(Erro::ArgumentoInvalido(
+            "Nenhum canal selecionado.".to_string(),
+        ));
+    }
+    let mut itens = carregar_inscricoes_raw();
+    if let Some(existente) = itens.iter_mut().find(|i| i.id == id) {
+        if !nome.trim().is_empty() {
+            existente.nome = nome.trim().to_string();
+        }
+        if let Some(a) = avatar.map(str::trim).filter(|s| !s.is_empty()) {
+            existente.avatar = Some(a.to_string());
+        }
+        let existente = existente.clone();
+        salvar_inscricoes(&itens)?;
+        return Ok(existente);
+    }
+    let inscricao = Inscricao {
+        feed: Inscricao::feed_do_canal(&id),
+        nome: if nome.trim().is_empty() {
+            format!("Canal {id}")
+        } else {
+            nome.trim().to_string()
+        },
+        id,
+        avatar: avatar
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+    };
+    itens.insert(0, inscricao.clone());
+    salvar_inscricoes(&itens)?;
+    Ok(inscricao)
+}
+
+pub fn remover_inscricao(chave: &str) -> Result<(), Erro> {
+    let mut itens = carregar_inscricoes_raw();
+    itens.retain(|i| i.id != chave && i.feed != chave);
+    salvar_inscricoes(&itens)
 }
 
 #[allow(dead_code)]
-pub fn remover_inscricao(url: &str) -> Result<(), Erro> {
-    let caminho = arquivo("inscricoes.json");
-    let mut itens = carregar_lista(&caminho);
-    itens.retain(|v| v.as_str() != Some(url));
-    salvar_lista(&caminho, &itens)
-}
-
 pub fn videos_de_inscricoes() -> Result<Vec<VideoResumo>, Erro> {
     let feeds = listar_inscricoes();
     let mut videos = Vec::new();
-    for feed in feeds {
-        if let Ok(mut itens) = carregar_feed_rss(&feed) {
+    for ins in feeds {
+        if let Ok(mut itens) = carregar_feed_rss(&ins.feed) {
+            if let Some(canal_id) = Some(ins.id.clone()) {
+                for v in &mut itens {
+                    if v.canal_id.is_none() {
+                        v.canal_id = Some(canal_id.clone());
+                    }
+                    if v.canal.is_none() {
+                        v.canal = Some(ins.nome.clone());
+                    }
+                }
+            }
             videos.append(&mut itens);
         }
     }
@@ -142,6 +310,7 @@ fn parse_atom(xml: &str) -> Vec<VideoResumo> {
         }
         let titulo = extrair_tag(bloco, "title").unwrap_or_else(|| "Sem título".to_string());
         let canal = extrair_tag(bloco, "name");
+        let canal_id = extrair_tag(bloco, "yt:channelId");
         let publicado_em = extrair_tag(bloco, "published");
         let url = format!("https://www.youtube.com/watch?v={id}");
         let miniatura = Some(format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"));
@@ -149,7 +318,7 @@ fn parse_atom(xml: &str) -> Vec<VideoResumo> {
             id: id.clone(),
             titulo,
             canal,
-            canal_id: None,
+            canal_id,
             duracao_segundos: None,
             visualizacoes: None,
             publicado_em,

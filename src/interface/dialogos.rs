@@ -150,14 +150,14 @@ pub(super) fn mostrar_gerenciar_inscricoes(
         }
         if biblioteca::listar_inscricoes()
             .iter()
-            .any(|feed| feed == &url)
+            .any(|i| i.feed == url)
         {
             status_add.set_text("Essa inscrição já está na lista.");
             status_add.remove_css_class("erro");
             return;
         }
-        match biblioteca::adicionar_inscricao(&url) {
-            Ok(()) => {
+        match biblioteca::adicionar_inscricao_feed(&url) {
+            Ok(_) => {
                 entrada_add.set_text("");
                 status_add.set_text("Inscrição adicionada.");
                 status_add.remove_css_class("erro");
@@ -187,8 +187,8 @@ fn preencher_lista_inscricoes(
         lista.remove(&filho);
     }
 
-    let feeds = biblioteca::listar_inscricoes();
-    if feeds.is_empty() {
+    let inscricoes = biblioteca::listar_inscricoes();
+    if inscricoes.is_empty() {
         let linha = gtk::ListBoxRow::new();
         linha.set_activatable(false);
         linha.set_selectable(false);
@@ -201,7 +201,7 @@ fn preencher_lista_inscricoes(
         return;
     }
 
-    for feed in feeds {
+    for ins in inscricoes {
         let linha = gtk::ListBoxRow::new();
         linha.set_activatable(false);
         linha.set_selectable(false);
@@ -209,11 +209,18 @@ fn preencher_lista_inscricoes(
         let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         caixa.set_margin_all(6);
 
-        let rotulo = gtk::Label::new(Some(&feed));
-        rotulo.set_xalign(0.0);
-        rotulo.set_hexpand(true);
-        rotulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        rotulo.set_tooltip_text(Some(&feed));
+        let texto = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        texto.set_hexpand(true);
+        let nome = gtk::Label::new(Some(&ins.nome));
+        nome.set_xalign(0.0);
+        nome.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let detalhe = gtk::Label::new(Some(&ins.feed));
+        detalhe.add_css_class("meta");
+        detalhe.set_xalign(0.0);
+        detalhe.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        detalhe.set_tooltip_text(Some(&ins.feed));
+        texto.append(&nome);
+        texto.append(&detalhe);
 
         let remover = gtk::Button::from_icon_name("user-trash-symbolic");
         remover.add_css_class("flat");
@@ -222,8 +229,9 @@ fn preencher_lista_inscricoes(
         let lista_remover = lista.clone();
         let status_remover = status.clone();
         let sender_remover = sender.clone();
+        let chave = ins.id.clone();
         remover.connect_clicked(move |_| {
-            match biblioteca::remover_inscricao(&feed) {
+            match biblioteca::remover_inscricao(&chave) {
                 Ok(()) => {
                     status_remover.set_text("Inscrição removida.");
                     status_remover.remove_css_class("erro");
@@ -239,14 +247,14 @@ fn preencher_lista_inscricoes(
                 .send(Mensagem::InscricoesAlteradas);
         });
 
-        caixa.append(&rotulo);
+        caixa.append(&texto);
         caixa.append(&remover);
         linha.set_child(Some(&caixa));
         lista.append(&linha);
     }
 }
 
-/// Mostra a janela de configurações de região e idioma.
+/// Mostra a janela de configurações (região/idioma e atalhos úteis).
 pub(super) fn mostrar_configuracoes(
     janela: &gtk::ApplicationWindow,
     sender: &ComponentSender<JanelaPrincipal>,
@@ -256,9 +264,9 @@ pub(super) fn mostrar_configuracoes(
     let dialogo = gtk::Window::builder()
         .transient_for(janela)
         .modal(true)
-        .title("Região e idioma")
-        .default_width(460)
-        .default_height(260)
+        .title("Configurações")
+        .default_width(520)
+        .default_height(420)
         .build();
     dialogo.add_css_class("janela");
     dialogo.set_destroy_with_parent(true);
@@ -266,10 +274,16 @@ pub(super) fn mostrar_configuracoes(
     let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
     raiz.set_margin_all(18);
 
-    let titulo = gtk::Label::new(Some("Preferências de conteúdo"));
+    let titulo = gtk::Label::new(Some("Configurações"));
     titulo.add_css_class("titulo-dialogo");
     titulo.set_xalign(0.0);
     raiz.append(&titulo);
+
+    // --- Conteúdo ---
+    let sec_conteudo = gtk::Label::new(Some("Conteúdo"));
+    sec_conteudo.add_css_class("heading");
+    sec_conteudo.set_xalign(0.0);
+    raiz.append(&sec_conteudo);
 
     let dica = gtk::Label::new(Some(
         "A região afeta tendências e a busca. O idioma afeta nomes de categorias e resultados.",
@@ -307,14 +321,87 @@ pub(super) fn mostrar_configuracoes(
 
     let botoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     botoes.set_halign(gtk::Align::End);
-    let cancelar = gtk::Button::with_label("Cancelar");
-    let salvar = gtk::Button::with_label("Salvar");
+    let salvar = gtk::Button::with_label("Salvar região/idioma");
     salvar.add_css_class("suggested-action");
-    let dialogo_cancelar = dialogo.clone();
-    cancelar.connect_clicked(move |_| dialogo_cancelar.close());
-    botoes.append(&cancelar);
     botoes.append(&salvar);
     raiz.append(&botoes);
+
+    raiz.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+    // --- Inscrições e dados ---
+    let sec_dados = gtk::Label::new(Some("Inscrições e dados"));
+    sec_dados.add_css_class("heading");
+    sec_dados.set_xalign(0.0);
+    raiz.append(&sec_dados);
+
+    let linha_dados = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    linha_dados.set_homogeneous(true);
+    let gerenciar = gtk::Button::with_label("Gerenciar inscrições");
+    let abrir_pasta = gtk::Button::with_label("Abrir pasta de configuração");
+    linha_dados.append(&gerenciar);
+    linha_dados.append(&abrir_pasta);
+    raiz.append(&linha_dados);
+
+    let sender_gerenciar = sender.clone();
+    gerenciar.connect_clicked(move |_| {
+        let _ = sender_gerenciar
+            .input_sender()
+            .send(Mensagem::GerenciarInscricoes);
+    });
+    abrir_pasta.connect_clicked(move |_| {
+        let caminho = crate::configuracao::caminho_configuracao();
+        if let Some(pai) = caminho.parent() {
+            let _ = std::fs::create_dir_all(pai);
+            let _ = std::process::Command::new("xdg-open").arg(pai).spawn();
+        }
+    });
+
+    raiz.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+    // --- Ajuda e diagnóstico ---
+    let sec_ajuda = gtk::Label::new(Some("Ajuda e diagnóstico"));
+    sec_ajuda.add_css_class("heading");
+    sec_ajuda.set_xalign(0.0);
+    raiz.append(&sec_ajuda);
+
+    let grade_ajuda = gtk::FlowBox::new();
+    grade_ajuda.set_selection_mode(gtk::SelectionMode::None);
+    grade_ajuda.set_max_children_per_line(3);
+    grade_ajuda.set_min_children_per_line(2);
+    grade_ajuda.set_column_spacing(8);
+    grade_ajuda.set_row_spacing(8);
+
+    let uso_api = gtk::Button::with_label("Uso da API");
+    let atalhos = gtk::Button::with_label("Atalhos");
+    let sobre = gtk::Button::with_label("Sobre");
+    let atualizar = gtk::Button::with_label("Como atualizar");
+    for b in [&uso_api, &atalhos, &sobre, &atualizar] {
+        b.add_css_class("flat");
+        grade_ajuda.insert(b, -1);
+    }
+    raiz.append(&grade_ajuda);
+
+    let sender_uso = sender.clone();
+    uso_api.connect_clicked(move |_| {
+        let _ = sender_uso.input_sender().send(Mensagem::MostrarUsoApi);
+    });
+    let janela_atalhos = janela.clone();
+    atalhos.connect_clicked(move |_| mostrar_atalhos(&janela_atalhos));
+    let janela_sobre = janela.clone();
+    sobre.connect_clicked(move |_| mostrar_sobre(&janela_sobre));
+    let sender_atualizar = sender.clone();
+    atualizar.connect_clicked(move |_| {
+        let _ = sender_atualizar
+            .input_sender()
+            .send(Mensagem::BuscarAtualizacao);
+    });
+
+    let fechar = gtk::Button::with_label("Fechar");
+    fechar.add_css_class("flat");
+    fechar.set_halign(gtk::Align::End);
+    let dialogo_fechar = dialogo.clone();
+    fechar.connect_clicked(move |_| dialogo_fechar.close());
+    raiz.append(&fechar);
 
     dialogo.set_child(Some(&raiz));
 
@@ -326,7 +413,7 @@ pub(super) fn mostrar_configuracoes(
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
 
     let sender_salvar = sender.clone();
-    let dialogo_salvar = dialogo.clone();
+    let status_salvar = status.clone();
     let dropdown_regiao_salvar = dropdown_regiao.clone();
     let dropdown_idioma_salvar = dropdown_idioma.clone();
     let regioes_ids_salvar = regioes_ids.clone();
@@ -345,7 +432,7 @@ pub(super) fn mostrar_configuracoes(
         let _ = sender_salvar
             .input_sender()
             .send(Mensagem::DefinirRegiaoIdioma { regiao, idioma });
-        dialogo_salvar.close();
+        status_salvar.set_text("Preferências salvas.");
     });
 
     // Carrega regiões/idiomas em segundo plano.

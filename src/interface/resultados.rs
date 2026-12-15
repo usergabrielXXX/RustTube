@@ -32,29 +32,69 @@ impl JanelaPrincipal {
         self.carregar_consulta(false, sender);
     }
 
-    pub(super) fn carregar_inscricoes(&mut self, sender: &ComponentSender<Self>) {
+    pub(super) fn carregar_inscricoes(&mut self, _sender: &ComponentSender<Self>) {
         self.ocultar_cabecalho_canal();
         self.geracao += 1;
-        let geracao = self.geracao;
-        self.cabecalho = "Inscrições (RSS)".to_string();
+        self.cabecalho = "Inscrições".to_string();
         self.proxima_pagina = None;
         self.botao_mais.set_visible(false);
         self.definir_nav_ativo(Some("inscricoes"));
         self.limpar_grade();
         self.videos.clear();
-        self.atualizar_estado("Carregando inscrições por RSS…", false);
-        let sender = sender.clone();
-        thread::spawn(move || {
-            let resultado = biblioteca::videos_de_inscricoes().map(|v| (v, None));
-            enviar(
-                &sender,
-                Mensagem::Resultados {
-                    geracao,
-                    videos: resultado,
-                    anexar: false,
-                },
+        self.modo_playlists_canal = false;
+
+        let inscricoes = biblioteca::listar_inscricoes();
+        if inscricoes.is_empty() {
+            self.atualizar_estado(
+                "Nenhum canal inscrito. Abra um canal e use “Inscrever”, ou adicione pelo menu.",
+                false,
             );
-        });
+            return;
+        }
+
+        let total = inscricoes.len();
+        for (i, ins) in inscricoes.into_iter().enumerate() {
+            let card = gtk::Button::new();
+            card.add_css_class("flat");
+            card.add_css_class("card-inscricao");
+            card.set_halign(gtk::Align::Fill);
+            card.set_hexpand(true);
+            let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            caixa.set_margin_all(10);
+
+            let avatar = gtk::Label::new(Some("📺"));
+            avatar.add_css_class("avatar-canal");
+            avatar.set_size_request(40, 40);
+            avatar.set_halign(gtk::Align::Center);
+            avatar.set_valign(gtk::Align::Center);
+
+            let texto = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            texto.set_hexpand(true);
+            texto.set_valign(gtk::Align::Center);
+            let nome = gtk::Label::new(Some(&ins.nome));
+            nome.add_css_class("card-title");
+            nome.set_xalign(0.0);
+            nome.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            let detalhe = gtk::Label::new(Some(&format!("ID: {}", ins.id)));
+            detalhe.add_css_class("card-meta");
+            detalhe.set_xalign(0.0);
+            detalhe.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            texto.append(&nome);
+            texto.append(&detalhe);
+
+            caixa.append(&avatar);
+            caixa.append(&texto);
+            card.set_child(Some(&caixa));
+
+            let sender_canal = _sender.clone();
+            let canal_id = ins.id.clone();
+            card.connect_clicked(move |_| {
+                enviar(&sender_canal, Mensagem::AbrirCanal(canal_id.clone()));
+            });
+            self.grade.attach(&card, 0, i as i32, 1, 1);
+        }
+
+        self.atualizar_estado(&format!("{total} canal(is) inscrito(s)."), false);
     }
 
     pub(super) fn carregar_busca(&mut self, termo: String, sender: &ComponentSender<Self>) {
@@ -111,9 +151,12 @@ impl JanelaPrincipal {
             return;
         }
         if termo.contains("feeds/videos.xml") {
-            match biblioteca::adicionar_inscricao(&termo) {
-                Ok(()) => self.atualizar_estado(
-                    "Inscrição RSS adicionada. Abra “Inscrições (RSS)” no menu.",
+            match biblioteca::adicionar_inscricao_feed(&termo) {
+                Ok(ins) => self.atualizar_estado(
+                    &format!(
+                        "Inscrição adicionada: {}. Abra “Inscrições” no menu.",
+                        ins.nome
+                    ),
                     false,
                 ),
                 Err(e) => self.mostrar_erro("Falha ao salvar inscrição", &e),

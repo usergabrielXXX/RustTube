@@ -242,55 +242,20 @@ pub(super) fn montar_topo(
     let sender_h = sender.clone();
     historico.connect_clicked(move |_| enviar(&sender_h, Mensagem::MostrarHistorico));
 
-    let inscricoes = gtk::Button::with_label("Inscrições (RSS)");
+    let inscricoes = gtk::Button::with_label("Inscrições");
     inscricoes.add_css_class("flat");
     let sender_i = sender.clone();
     inscricoes.connect_clicked(move |_| enviar(&sender_i, Mensagem::MostrarInscricoes));
-
-    let gerenciar = gtk::Button::with_label("Gerenciar inscrições");
-    gerenciar.add_css_class("flat");
-    let sender_g = sender.clone();
-    gerenciar.connect_clicked(move |_| enviar(&sender_g, Mensagem::GerenciarInscricoes));
-
-    let atualizar_app = gtk::Button::with_label("Como atualizar");
-    atualizar_app.add_css_class("flat");
-    let sender_u = sender.clone();
-    atualizar_app.connect_clicked(move |_| enviar(&sender_u, Mensagem::BuscarAtualizacao));
-
-    let uso_api = gtk::Button::with_label("Uso da API");
-    uso_api.add_css_class("flat");
-    let sender_uso = sender.clone();
-    uso_api.connect_clicked(move |_| enviar(&sender_uso, Mensagem::MostrarUsoApi));
-
-    let atalhos = gtk::Button::with_label("Atalhos do teclado");
-    atalhos.add_css_class("flat");
-    let janela_atalhos = janela.clone();
-    atalhos.connect_clicked(move |_| mostrar_atalhos(&janela_atalhos));
-
-    let sobre = gtk::Button::with_label("Sobre o RustTube");
-    sobre.add_css_class("flat");
-    let janela_sobre = janela.clone();
-    sobre.connect_clicked(move |_| mostrar_sobre(&janela_sobre));
-
-    let preferencias = gtk::Button::with_label("Região e idioma…");
-    preferencias.add_css_class("flat");
-    let sender_pref = sender.clone();
-    preferencias.connect_clicked(move |_| enviar(&sender_pref, Mensagem::AbrirConfiguracoes));
-
-    let abrir_config = gtk::Button::with_label("Abrir configuração");
-    abrir_config.add_css_class("flat");
-    abrir_config.connect_clicked(move |_| {
-        let caminho = crate::configuracao::caminho_configuracao();
-        if let Some(pai) = caminho.parent() {
-            let _ = std::fs::create_dir_all(pai);
-            let _ = std::process::Command::new("xdg-open").arg(pai).spawn();
-        }
-    });
 
     let voltar_lista = gtk::Button::with_label("Voltar à posição da lista");
     voltar_lista.add_css_class("flat");
     let sender_vl = sender.clone();
     voltar_lista.connect_clicked(move |_| enviar(&sender_vl, Mensagem::VoltarLista));
+
+    let configuracoes = gtk::Button::with_label("Configurações…");
+    configuracoes.add_css_class("flat");
+    let sender_cfg = sender.clone();
+    configuracoes.connect_clicked(move |_| enviar(&sender_cfg, Mensagem::AbrirConfiguracoes));
 
     let sair = gtk::Button::with_label("Sair");
     sair.add_css_class("flat");
@@ -300,15 +265,9 @@ pub(super) fn montar_topo(
     menu_caixa.append(&atualizar);
     menu_caixa.append(&historico);
     menu_caixa.append(&inscricoes);
-    menu_caixa.append(&gerenciar);
     menu_caixa.append(&voltar_lista);
     menu_caixa.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    menu_caixa.append(&atualizar_app);
-    menu_caixa.append(&uso_api);
-    menu_caixa.append(&preferencias);
-    menu_caixa.append(&abrir_config);
-    menu_caixa.append(&atalhos);
-    menu_caixa.append(&sobre);
+    menu_caixa.append(&configuracoes);
     menu_caixa.append(&sair);
 
     let scroll = gtk::ScrolledWindow::new();
