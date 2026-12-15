@@ -222,6 +222,28 @@ pub fn canais_por_ids(ids: &[String]) -> Result<Vec<CanalResumo>, Erro> {
     Ok(interpretar_canais(&resposta))
 }
 
+/// Busca um canal público pelo handle (ex.: `@canal`).
+pub fn canal_por_handle(handle: &str) -> Result<Option<CanalResumo>, Erro> {
+    let handle = handle.trim();
+    if handle.is_empty() {
+        return Ok(None);
+    }
+    let handle = if handle.starts_with('@') {
+        handle.to_string()
+    } else {
+        format!("@{handle}")
+    };
+    let resposta = requisitar(
+        "channels",
+        &[
+            ("part", "snippet,statistics,contentDetails"),
+            ("forHandle", handle.as_str()),
+            ("maxResults", "1"),
+        ],
+    )?;
+    Ok(interpretar_canais(&resposta).into_iter().next())
+}
+
 /// Lista playlists públicas de um canal.
 #[allow(dead_code)]
 pub fn playlists_do_canal(id_canal: &str, limite: usize) -> Result<Vec<PlaylistResumo>, Erro> {

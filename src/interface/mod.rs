@@ -347,6 +347,11 @@ enum Mensagem {
     TocarFila,
     AbrirCanal(String),
     AbrirPlaylist(String),
+    AbrirConfiguracoes,
+    DefinirRegiaoIdioma {
+        regiao: String,
+        idioma: String,
+    },
     MostrarUploadsCanal,
     MostrarPlaylistsCanal,
     PlaylistsCanalCarregadas {

@@ -505,6 +505,31 @@ impl JanelaPrincipal {
             Mensagem::GerenciarInscricoes => {
                 super::dialogos::mostrar_gerenciar_inscricoes(&self.janela, &sender);
             }
+            Mensagem::AbrirConfiguracoes => {
+                super::dialogos::mostrar_configuracoes(
+                    &self.janela,
+                    &sender,
+                    &self.regiao,
+                    &self.idioma,
+                );
+            }
+            Mensagem::DefinirRegiaoIdioma { regiao, idioma } => {
+                let mudou = self.regiao != regiao || self.idioma != idioma;
+                self.regiao = regiao;
+                self.idioma = idioma;
+                self.salvar_preferencias();
+                self.mostrar_toast(&format!(
+                    "Região: {} · Idioma: {}",
+                    self.regiao, self.idioma
+                ));
+                if mudou {
+                    if matches!(self.consulta, Consulta::Tendencias) {
+                        self.carregar_tendencias(&sender);
+                    } else if let Consulta::Busca(t) = self.consulta.clone() {
+                        self.carregar_busca(t, &sender);
+                    }
+                }
+            }
             Mensagem::InscricoesAlteradas => {
                 if self.cabecalho == "Inscrições (RSS)" {
                     self.carregar_inscricoes(&sender);

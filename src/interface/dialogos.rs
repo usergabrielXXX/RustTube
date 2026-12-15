@@ -246,6 +246,177 @@ fn preencher_lista_inscricoes(
     }
 }
 
+/// Mostra a janela de configurações de região e idioma.
+pub(super) fn mostrar_configuracoes(
+    janela: &gtk::ApplicationWindow,
+    sender: &ComponentSender<JanelaPrincipal>,
+    regiao_atual: &str,
+    idioma_atual: &str,
+) {
+    let dialogo = gtk::Window::builder()
+        .transient_for(janela)
+        .modal(true)
+        .title("Região e idioma")
+        .default_width(460)
+        .default_height(260)
+        .build();
+    dialogo.add_css_class("janela");
+    dialogo.set_destroy_with_parent(true);
+
+    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    raiz.set_margin_all(18);
+
+    let titulo = gtk::Label::new(Some("Preferências de conteúdo"));
+    titulo.add_css_class("titulo-dialogo");
+    titulo.set_xalign(0.0);
+    raiz.append(&titulo);
+
+    let dica = gtk::Label::new(Some(
+        "A região afeta tendências e a busca. O idioma afeta nomes de categorias e resultados.",
+    ));
+    dica.add_css_class("meta");
+    dica.set_xalign(0.0);
+    dica.set_wrap(true);
+    raiz.append(&dica);
+
+    let linha_regiao = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let rotulo_regiao = gtk::Label::new(Some("Região:"));
+    rotulo_regiao.set_xalign(0.0);
+    rotulo_regiao.set_width_chars(10);
+    linha_regiao.append(&rotulo_regiao);
+    let dropdown_regiao = gtk::DropDown::from_strings(&["Carregando…"]);
+    dropdown_regiao.set_hexpand(true);
+    linha_regiao.append(&dropdown_regiao);
+    raiz.append(&linha_regiao);
+
+    let linha_idioma = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let rotulo_idioma = gtk::Label::new(Some("Idioma:"));
+    rotulo_idioma.set_xalign(0.0);
+    rotulo_idioma.set_width_chars(10);
+    linha_idioma.append(&rotulo_idioma);
+    let dropdown_idioma = gtk::DropDown::from_strings(&["Carregando…"]);
+    dropdown_idioma.set_hexpand(true);
+    linha_idioma.append(&dropdown_idioma);
+    raiz.append(&linha_idioma);
+
+    let status = gtk::Label::new(None);
+    status.add_css_class("meta");
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    raiz.append(&status);
+
+    let botoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    botoes.set_halign(gtk::Align::End);
+    let cancelar = gtk::Button::with_label("Cancelar");
+    let salvar = gtk::Button::with_label("Salvar");
+    salvar.add_css_class("suggested-action");
+    let dialogo_cancelar = dialogo.clone();
+    cancelar.connect_clicked(move |_| dialogo_cancelar.close());
+    botoes.append(&cancelar);
+    botoes.append(&salvar);
+    raiz.append(&botoes);
+
+    dialogo.set_child(Some(&raiz));
+
+    let regiao_atual = regiao_atual.to_string();
+    let idioma_atual = idioma_atual.to_string();
+    let regioes_ids: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let idiomas_ids: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+
+    let sender_salvar = sender.clone();
+    let dialogo_salvar = dialogo.clone();
+    let dropdown_regiao_salvar = dropdown_regiao.clone();
+    let dropdown_idioma_salvar = dropdown_idioma.clone();
+    let regioes_ids_salvar = regioes_ids.clone();
+    let idiomas_ids_salvar = idiomas_ids.clone();
+    salvar.connect_clicked(move |_| {
+        let regiao = regioes_ids_salvar
+            .borrow()
+            .get(dropdown_regiao_salvar.selected() as usize)
+            .cloned()
+            .unwrap_or_else(|| "BR".to_string());
+        let idioma = idiomas_ids_salvar
+            .borrow()
+            .get(dropdown_idioma_salvar.selected() as usize)
+            .cloned()
+            .unwrap_or_else(|| "pt-BR".to_string());
+        let _ = sender_salvar
+            .input_sender()
+            .send(Mensagem::DefinirRegiaoIdioma { regiao, idioma });
+        dialogo_salvar.close();
+    });
+
+    // Carrega regiões/idiomas em segundo plano.
+    let status_async = status.clone();
+    let dropdown_regiao_async = dropdown_regiao.clone();
+    let dropdown_idioma_async = dropdown_idioma.clone();
+    let regioes_ids_async = regioes_ids.clone();
+    let idiomas_ids_async = idiomas_ids.clone();
+    let regiao_sel = regiao_atual.clone();
+    let idioma_sel = idioma_atual.clone();
+    gtk::glib::spawn_future_local(async move {
+        status_async.set_text("Carregando regiões e idiomas…");
+        let (regioes, idiomas) =
+            gtk::gio::spawn_blocking(|| (youtube::regioes(), youtube::idiomas()))
+                .await
+                .unwrap_or((Err(Erro::ChaveApiAusente), Err(Erro::ChaveApiAusente)));
+
+        match regioes {
+            Ok(lista) if !lista.is_empty() => {
+                let nomes: Vec<String> = lista
+                    .iter()
+                    .map(|item| format!("{} ({})", item.nome, item.codigo))
+                    .collect();
+                let ids: Vec<String> = lista.into_iter().map(|item| item.codigo).collect();
+                let refs: Vec<&str> = nomes.iter().map(String::as_str).collect();
+                dropdown_regiao_async.set_model(Some(&gtk::StringList::new(&refs)));
+                let indice = ids
+                    .iter()
+                    .position(|id| id.eq_ignore_ascii_case(&regiao_sel))
+                    .unwrap_or(0);
+                dropdown_regiao_async.set_selected(indice as u32);
+                *regioes_ids_async.borrow_mut() = ids;
+            }
+            _ => {
+                let fallback = vec![regiao_sel.clone()];
+                let refs: Vec<&str> = fallback.iter().map(String::as_str).collect();
+                dropdown_regiao_async.set_model(Some(&gtk::StringList::new(&refs)));
+                *regioes_ids_async.borrow_mut() = fallback;
+            }
+        }
+
+        match idiomas {
+            Ok(lista) if !lista.is_empty() => {
+                let nomes: Vec<String> = lista
+                    .iter()
+                    .map(|item| format!("{} ({})", item.nome, item.codigo))
+                    .collect();
+                let ids: Vec<String> = lista.into_iter().map(|item| item.codigo).collect();
+                let refs: Vec<&str> = nomes.iter().map(String::as_str).collect();
+                dropdown_idioma_async.set_model(Some(&gtk::StringList::new(&refs)));
+                let indice = ids
+                    .iter()
+                    .position(|id| id.eq_ignore_ascii_case(&idioma_sel))
+                    .unwrap_or(0);
+                dropdown_idioma_async.set_selected(indice as u32);
+                *idiomas_ids_async.borrow_mut() = ids;
+            }
+            _ => {
+                let fallback = vec![idioma_sel.clone()];
+                let refs: Vec<&str> = fallback.iter().map(String::as_str).collect();
+                dropdown_idioma_async.set_model(Some(&gtk::StringList::new(&refs)));
+                *idiomas_ids_async.borrow_mut() = fallback;
+            }
+        }
+
+        status_async.set_text("");
+    });
+
+    dialogo.present();
+}
+
 /// Mostra a janela "Sobre" nativa do libadwaita.
 pub(super) fn mostrar_sobre(janela: &gtk::ApplicationWindow) {
     let sobre = adw::AboutWindow::builder()

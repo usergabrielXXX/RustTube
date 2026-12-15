@@ -87,6 +87,28 @@ impl JanelaPrincipal {
             }
             return;
         }
+        if let Some(handle) = extrair_handle(&termo) {
+            self.atualizar_estado(&format!("Buscando canal {handle}…"), false);
+            let sender = sender.clone();
+            let handle_clone = handle.clone();
+            thread::spawn(move || {
+                let resultado = youtube::canal_por_handle(&handle_clone);
+                match resultado {
+                    Ok(Some(canal)) => enviar(&sender, Mensagem::AbrirCanal(canal.id)),
+                    Ok(None) => enviar(
+                        &sender,
+                        Mensagem::Aviso(format!("Nenhum canal encontrado para {handle_clone}.")),
+                    ),
+                    Err(erro) => enviar(
+                        &sender,
+                        Mensagem::Aviso(format!(
+                            "Não foi possível buscar o canal {handle_clone}: {erro}"
+                        )),
+                    ),
+                }
+            });
+            return;
+        }
         if termo.contains("feeds/videos.xml") {
             match biblioteca::adicionar_inscricao(&termo) {
                 Ok(()) => self.atualizar_estado(
@@ -852,6 +874,40 @@ pub(super) fn montar_card_comentario(
     }
 
     (card, caixa_respostas, botao_respostas)
+}
+
+/// Extrai um handle de canal (`@nome`) de um termo ou URL do YouTube.
+fn extrair_handle(termo: &str) -> Option<String> {
+    let termo = termo.trim();
+    if termo.is_empty() {
+        return None;
+    }
+    if termo.starts_with('@') {
+        let handle = termo
+            .trim_start_matches('@')
+            .split(&['/', '?', '&', ' '][..])
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !handle.is_empty() {
+            return Some(format!("@{handle}"));
+        }
+        return None;
+    }
+
+    let marcador = "youtube.com/@";
+    let pos = termo.find(marcador)?;
+    let resto = &termo[pos + marcador.len()..];
+    let handle = resto
+        .split(&['/', '?', '&', ' '][..])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if handle.is_empty() {
+        None
+    } else {
+        Some(format!("@{handle}"))
+    }
 }
 
 /// Converte o período escolhido no filtro em um carimbo RFC 3339 para

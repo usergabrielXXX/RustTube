@@ -267,6 +267,11 @@ pub(super) fn montar_topo(
     let janela_sobre = janela.clone();
     sobre.connect_clicked(move |_| mostrar_sobre(&janela_sobre));
 
+    let preferencias = gtk::Button::with_label("Região e idioma…");
+    preferencias.add_css_class("flat");
+    let sender_pref = sender.clone();
+    preferencias.connect_clicked(move |_| enviar(&sender_pref, Mensagem::AbrirConfiguracoes));
+
     let abrir_config = gtk::Button::with_label("Abrir configuração");
     abrir_config.add_css_class("flat");
     abrir_config.connect_clicked(move |_| {
@@ -294,6 +299,7 @@ pub(super) fn montar_topo(
     menu_caixa.append(&voltar_lista);
     menu_caixa.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     menu_caixa.append(&atualizar_app);
+    menu_caixa.append(&preferencias);
     menu_caixa.append(&abrir_config);
     menu_caixa.append(&atalhos);
     menu_caixa.append(&sobre);
