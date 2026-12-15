@@ -134,16 +134,22 @@ pub(super) fn montar_cartao(
         foto.set_content_fit(gtk::ContentFit::Cover);
         foto.set_can_shrink(true);
         foto.set_hexpand(true);
+        foto.set_vexpand(true);
         foto.set_halign(gtk::Align::Fill);
         foto.set_valign(gtk::Align::Fill);
         miniatura.attach(&foto, 0, 0, 1, 1);
     } else {
         let fundo = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        fundo.add_css_class("logo-nome");
-        fundo.set_halign(gtk::Align::Center);
-        fundo.set_valign(gtk::Align::Center);
+        fundo.add_css_class("miniatura-placeholder");
+        fundo.set_hexpand(true);
+        fundo.set_vexpand(true);
+        fundo.set_halign(gtk::Align::Fill);
+        fundo.set_valign(gtk::Align::Fill);
         let texto = gtk::Label::new(Some("RustTube"));
         texto.add_css_class("logo-nome");
+        texto.set_halign(gtk::Align::Center);
+        texto.set_valign(gtk::Align::Center);
+        texto.set_vexpand(true);
         fundo.append(&texto);
         miniatura.attach(&fundo, 0, 0, 1, 1);
     }
@@ -276,7 +282,7 @@ pub(super) fn preencher_miniatura(miniatura: &gtk::Grid, id: &str) -> bool {
     let mut filho = miniatura.first_child();
     while let Some(widget) = filho {
         let proximo = widget.next_sibling();
-        if !widget.has_css_class("logo-nome") {
+        if !widget.has_css_class("logo-nome") && !widget.has_css_class("miniatura-placeholder") {
             sobreposicoes.push(widget.clone());
         }
         miniatura.remove(&widget);
@@ -288,6 +294,7 @@ pub(super) fn preencher_miniatura(miniatura: &gtk::Grid, id: &str) -> bool {
     foto.set_content_fit(gtk::ContentFit::Cover);
     foto.set_can_shrink(true);
     foto.set_hexpand(true);
+    foto.set_vexpand(true);
     foto.set_halign(gtk::Align::Fill);
     foto.set_valign(gtk::Align::Fill);
     miniatura.attach(&foto, 0, 0, 1, 1);
