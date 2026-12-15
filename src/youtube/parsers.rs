@@ -387,44 +387,67 @@ pub(crate) fn interpretar_comentarios(valor: &Value) -> Vec<ComentarioVideo> {
             items
                 .iter()
                 .filter_map(|item| {
-                    let sn = item
-                        .get("snippet")?
-                        .get("topLevelComment")?
-                        .get("snippet")?;
-                    let autor = sn
-                        .get("authorDisplayName")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Usuário")
-                        .to_string();
-                    let texto = sn
-                        .get("textDisplay")
-                        .or_else(|| sn.get("textOriginal"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    if texto.trim().is_empty() {
-                        return None;
-                    }
-                    let curtidas = sn.get("likeCount").and_then(Value::as_u64);
-                    let publicado_em = sn
-                        .get("publishedAt")
-                        .and_then(Value::as_str)
-                        .map(str::to_string);
-                    let respostas = item
-                        .get("snippet")?
-                        .get("totalReplyCount")
-                        .and_then(Value::as_u64);
-                    Some(ComentarioVideo {
-                        autor,
-                        texto,
-                        curtidas,
-                        publicado_em,
-                        respostas,
-                    })
+                    let topo = item.get("snippet")?.get("topLevelComment")?;
+                    let id = topo.get("id").and_then(Value::as_str).map(str::to_string);
+                    let sn = topo.get("snippet")?;
+                    montar_comentario(id, sn, item.get("snippet")?.get("totalReplyCount"))
                 })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Interpreta respostas de `comments.list` (filhas de um thread).
+pub(crate) fn interpretar_respostas(valor: &Value) -> Vec<ComentarioVideo> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = item.get("id").and_then(Value::as_str).map(str::to_string);
+                    let sn = item.get("snippet")?;
+                    montar_comentario(id, sn, None)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn montar_comentario(
+    id: Option<String>,
+    sn: &Value,
+    respostas: Option<&Value>,
+) -> Option<ComentarioVideo> {
+    let autor = sn
+        .get("authorDisplayName")
+        .and_then(Value::as_str)
+        .unwrap_or("Usuário")
+        .to_string();
+    let texto = sn
+        .get("textDisplay")
+        .or_else(|| sn.get("textOriginal"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if texto.trim().is_empty() {
+        return None;
+    }
+    let curtidas = sn.get("likeCount").and_then(Value::as_u64);
+    let publicado_em = sn
+        .get("publishedAt")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let respostas = respostas.and_then(Value::as_u64);
+    Some(ComentarioVideo {
+        id,
+        autor,
+        texto,
+        curtidas,
+        publicado_em,
+        respostas,
+    })
 }
 
 pub(crate) fn escolher_miniatura(snippet: &Value) -> Option<String> {

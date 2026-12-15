@@ -768,6 +768,17 @@ popover.menu-player togglebutton:checked {
   color: #dddddd;
   font-size: 13px;
 }
+
+.respostas-comentario {
+  border-left: 2px solid #333333;
+  padding-left: 10px;
+  margin-top: 6px;
+}
+
+button.botao-respostas {
+  padding: 2px 8px;
+  font-size: 12px;
+}
 .watch-toggle-descricao {
   padding: 2px 0;
   font-weight: 600;

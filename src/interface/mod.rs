@@ -108,6 +108,10 @@ struct JanelaPrincipal {
     descricao_expandida: bool,
     botao_toggle_descricao: gtk::Button,
     comentarios_proxima_pagina: Option<String>,
+    /// Ordem dos comentários: `relevance` ou `time`.
+    comentarios_ordem: String,
+    /// Caixas onde as respostas de cada comentário são exibidas.
+    caixas_respostas: std::collections::HashMap<String, (gtk::Box, gtk::Button)>,
     /// Volume atual conhecido (0-130).
     volume_atual: f64,
     /// Volume para restaurar ao sair do mudo.
@@ -347,6 +351,12 @@ enum Mensagem {
         anexar: bool,
     },
     CarregarMaisComentarios,
+    DefinirOrdemComentarios(String),
+    CarregarRespostasComentario(String),
+    RespostasComentarioCarregadas {
+        id_comentario: String,
+        respostas: Result<Vec<youtube::ComentarioVideo>, String>,
+    },
     AlternarDescricao,
     AbrirCanalAtual,
     VoltarLista,
@@ -441,6 +451,8 @@ impl SimpleComponent for JanelaPrincipal {
             descricao_expandida: false,
             botao_toggle_descricao: widgets.botao_toggle_descricao,
             comentarios_proxima_pagina: None,
+            comentarios_ordem: "relevance".to_string(),
+            caixas_respostas: std::collections::HashMap::new(),
             volume_atual: volume_inicial,
             volume_antes_mudo: if volume_inicial > 0.0 {
                 volume_inicial

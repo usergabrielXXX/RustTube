@@ -415,6 +415,8 @@ pub struct ItemI18n {
 /// Comentário público de um vídeo (lido via API key, sem OAuth).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComentarioVideo {
+    /// ID do thread/comentário (usado para buscar respostas).
+    pub id: Option<String>,
     pub autor: String,
     pub texto: String,
     pub curtidas: Option<u64>,
@@ -434,13 +436,18 @@ pub fn listar_comentarios_publicos(
     id_video: &str,
     limite: usize,
     pagina: Option<&str>,
+    ordem: &str,
 ) -> Result<PaginaComentarios, Erro> {
     let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let ordem = match ordem {
+        "time" => "time",
+        _ => "relevance",
+    };
     let mut parametros: Vec<(&str, &str)> = vec![
         ("part", "snippet"),
         ("videoId", id_video),
         ("maxResults", limite.as_str()),
-        ("order", "relevance"),
+        ("order", ordem),
         ("textFormat", "plainText"),
     ];
     if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
@@ -451,4 +458,22 @@ pub fn listar_comentarios_publicos(
         comentarios: interpretar_comentarios(&resposta),
         proxima_pagina: texto_opcional(&resposta, "nextPageToken"),
     })
+}
+
+/// Lista respostas públicas de um comentário (sem login).
+pub fn listar_respostas_comentario(
+    id_comentario: &str,
+    limite: usize,
+) -> Result<Vec<ComentarioVideo>, Erro> {
+    let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let resposta = requisitar(
+        "comments",
+        &[
+            ("part", "snippet"),
+            ("parentId", id_comentario),
+            ("maxResults", limite.as_str()),
+            ("textFormat", "plainText"),
+        ],
+    )?;
+    Ok(interpretar_respostas(&resposta))
 }

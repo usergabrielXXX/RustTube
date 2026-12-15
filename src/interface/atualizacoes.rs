@@ -236,9 +236,11 @@ impl JanelaPrincipal {
 
                     let id_com = id.clone();
                     let sender_com = sender.clone();
+                    let ordem = self.comentarios_ordem.clone();
                     std::thread::spawn(move || {
-                        let comentarios = youtube::listar_comentarios_publicos(&id_com, 20, None)
-                            .map_err(|e| e.to_string());
+                        let comentarios =
+                            youtube::listar_comentarios_publicos(&id_com, 20, None, &ordem)
+                                .map_err(|e| e.to_string());
                         let _ = sender_com
                             .input_sender()
                             .send(Mensagem::ComentariosCarregados {
@@ -720,7 +722,7 @@ impl JanelaPrincipal {
                 self.botao_mais_comentarios.set_sensitive(true);
                 match comentarios {
                     Ok(pagina) => {
-                        self.mostrar_comentarios(&pagina.comentarios, anexar);
+                        self.mostrar_comentarios(&pagina.comentarios, anexar, &sender);
                         self.comentarios_proxima_pagina = pagina.proxima_pagina;
                         self.botao_mais_comentarios
                             .set_visible(self.comentarios_proxima_pagina.is_some());
@@ -751,9 +753,11 @@ impl JanelaPrincipal {
                     .set_text("Carregando mais comentários…");
                 self.comentarios_status.set_visible(true);
                 let sender_com = sender.clone();
+                let ordem = self.comentarios_ordem.clone();
                 std::thread::spawn(move || {
-                    let comentarios = youtube::listar_comentarios_publicos(&id, 20, Some(&pagina))
-                        .map_err(|e| e.to_string());
+                    let comentarios =
+                        youtube::listar_comentarios_publicos(&id, 20, Some(&pagina), &ordem)
+                            .map_err(|e| e.to_string());
                     let _ = sender_com
                         .input_sender()
                         .send(Mensagem::ComentariosCarregados {
@@ -762,6 +766,83 @@ impl JanelaPrincipal {
                             anexar: true,
                         });
                 });
+            }
+            Mensagem::DefinirOrdemComentarios(ordem) => {
+                if self.comentarios_ordem == ordem {
+                    return;
+                }
+                self.comentarios_ordem = ordem;
+                let Some(id) = self.video_atual.clone() else {
+                    return;
+                };
+                self.comentarios_proxima_pagina = None;
+                self.botao_mais_comentarios.set_visible(false);
+                self.botao_mais_comentarios.set_sensitive(true);
+                self.limpar_comentarios();
+                self.comentarios_status.set_text("Carregando comentários…");
+                self.comentarios_status.set_visible(true);
+                let sender_com = sender.clone();
+                let ordem = self.comentarios_ordem.clone();
+                std::thread::spawn(move || {
+                    let comentarios = youtube::listar_comentarios_publicos(&id, 20, None, &ordem)
+                        .map_err(|e| e.to_string());
+                    let _ = sender_com
+                        .input_sender()
+                        .send(Mensagem::ComentariosCarregados {
+                            id,
+                            comentarios,
+                            anexar: false,
+                        });
+                });
+            }
+            Mensagem::CarregarRespostasComentario(id_comentario) => {
+                let Some((_, botao)) = self.caixas_respostas.get(&id_comentario) else {
+                    return;
+                };
+                botao.set_sensitive(false);
+                botao.set_label("Carregando respostas…");
+                let sender_res = sender.clone();
+                std::thread::spawn(move || {
+                    let respostas = youtube::listar_respostas_comentario(&id_comentario, 20)
+                        .map_err(|e| e.to_string());
+                    let _ =
+                        sender_res
+                            .input_sender()
+                            .send(Mensagem::RespostasComentarioCarregadas {
+                                id_comentario,
+                                respostas,
+                            });
+                });
+            }
+            Mensagem::RespostasComentarioCarregadas {
+                id_comentario,
+                respostas,
+            } => {
+                let Some((caixa, botao)) = self.caixas_respostas.get(&id_comentario).cloned()
+                else {
+                    return;
+                };
+                match respostas {
+                    Ok(itens) => {
+                        for resposta in &itens {
+                            caixa.append(
+                                &super::resultados::montar_card_comentario(
+                                    resposta, false, &sender,
+                                )
+                                .0,
+                            );
+                        }
+                        if itens.is_empty() {
+                            botao.set_label("Sem respostas");
+                        } else {
+                            botao.set_visible(false);
+                        }
+                    }
+                    Err(_) => {
+                        botao.set_label("Falha ao carregar respostas");
+                        botao.set_sensitive(true);
+                    }
+                }
             }
             Mensagem::AlternarDescricao => {
                 self.alternar_descricao();

@@ -504,10 +504,26 @@ pub(super) fn montar_painel_assistindo(
     sep.set_margin_bottom(4);
     caixa.append(&sep);
 
+    let cabecalho_comentarios = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let titulo_comentarios = gtk::Label::new(Some("Comentários"));
     titulo_comentarios.add_css_class("watch-comentarios-titulo");
     titulo_comentarios.set_xalign(0.0);
-    caixa.append(&titulo_comentarios);
+    titulo_comentarios.set_hexpand(true);
+    cabecalho_comentarios.append(&titulo_comentarios);
+
+    let ordem_comentarios = gtk::DropDown::from_strings(&["Mais relevantes", "Mais recentes"]);
+    ordem_comentarios.set_selected(0);
+    ordem_comentarios.set_tooltip_text(Some("Ordem dos comentários"));
+    let s = sender.clone();
+    ordem_comentarios.connect_selected_notify(move |d| {
+        let valor = match d.selected() {
+            1 => "time",
+            _ => "relevance",
+        };
+        enviar(&s, Mensagem::DefinirOrdemComentarios(valor.to_string()));
+    });
+    cabecalho_comentarios.append(&ordem_comentarios);
+    caixa.append(&cabecalho_comentarios);
 
     let comentarios_status = gtk::Label::new(Some(""));
     comentarios_status.add_css_class("meta");

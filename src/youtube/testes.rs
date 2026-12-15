@@ -157,3 +157,63 @@ fn sanitiza_identificador() {
     assert_eq!(identificar("abc-_123"), "abc-_123");
     assert_eq!(identificar("../../etc/passwd"), "etcpasswd");
 }
+
+#[test]
+fn interpreta_comentarios_com_id_e_respostas() {
+    let valor: Value = serde_json::from_str(
+        r#"{
+            "items": [
+                {
+                    "snippet": {
+                        "totalReplyCount": 2,
+                        "topLevelComment": {
+                            "id": "c1",
+                            "snippet": {
+                                "authorDisplayName": "Ana",
+                                "textDisplay": "Olá",
+                                "likeCount": 3,
+                                "publishedAt": "2026-12-10T12:00:00Z"
+                            }
+                        }
+                    }
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let comentarios = interpretar_comentarios(&valor);
+    assert_eq!(comentarios.len(), 1);
+    assert_eq!(comentarios[0].id.as_deref(), Some("c1"));
+    assert_eq!(comentarios[0].autor, "Ana");
+    assert_eq!(comentarios[0].texto, "Olá");
+    assert_eq!(comentarios[0].curtidas, Some(3));
+    assert_eq!(comentarios[0].respostas, Some(2));
+}
+
+#[test]
+fn interpreta_respostas_de_comentario() {
+    let valor: Value = serde_json::from_str(
+        r#"{
+            "items": [
+                {
+                    "id": "r1",
+                    "snippet": {
+                        "authorDisplayName": "Beto",
+                        "textDisplay": "Resposta",
+                        "likeCount": 1,
+                        "publishedAt": "2026-12-10T13:00:00Z"
+                    }
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+
+    let respostas = interpretar_respostas(&valor);
+    assert_eq!(respostas.len(), 1);
+    assert_eq!(respostas[0].id.as_deref(), Some("r1"));
+    assert_eq!(respostas[0].autor, "Beto");
+    assert_eq!(respostas[0].texto, "Resposta");
+    assert_eq!(respostas[0].respostas, None);
+}

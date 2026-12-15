@@ -650,16 +650,18 @@ impl JanelaPrincipal {
             });
     }
 
-    pub(super) fn limpar_comentarios(&self) {
+    pub(super) fn limpar_comentarios(&mut self) {
+        self.caixas_respostas.clear();
         while let Some(filho) = self.comentarios_box.first_child() {
             self.comentarios_box.remove(&filho);
         }
     }
 
     pub(super) fn mostrar_comentarios(
-        &self,
+        &mut self,
         comentarios: &[youtube::ComentarioVideo],
         anexar: bool,
+        sender: &ComponentSender<Self>,
     ) {
         if !anexar {
             self.limpar_comentarios();
@@ -674,42 +676,11 @@ impl JanelaPrincipal {
             self.comentarios_status.set_visible(false);
         }
         for c in comentarios {
-            let card = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            card.add_css_class("comentario");
-
-            let topo = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let autor = gtk::Label::new(Some(&c.autor));
-            autor.add_css_class("comentario-autor");
-            autor.set_xalign(0.0);
-            autor.set_hexpand(true);
-            autor.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            topo.append(&autor);
-
-            let mut meta_parts = Vec::new();
-            if let Some(cur) = c.curtidas {
-                if cur > 0 {
-                    meta_parts.push(format!("👍 {cur}"));
-                }
+            let (card, caixa_respostas, botao_respostas) = montar_card_comentario(c, true, sender);
+            if let (Some(id), Some(caixa), Some(botao)) = (&c.id, caixa_respostas, botao_respostas)
+            {
+                self.caixas_respostas.insert(id.clone(), (caixa, botao));
             }
-            if let Some(resp) = c.respostas {
-                if resp > 0 {
-                    meta_parts.push(format!("{resp} respostas"));
-                }
-            }
-            if !meta_parts.is_empty() {
-                let m = gtk::Label::new(Some(&meta_parts.join(" · ")));
-                m.add_css_class("meta");
-                topo.append(&m);
-            }
-            card.append(&topo);
-
-            let texto = gtk::Label::new(Some(&c.texto));
-            texto.add_css_class("comentario-texto");
-            texto.set_xalign(0.0);
-            texto.set_wrap(true);
-            texto.set_selectable(true);
-            card.append(&texto);
-
             self.comentarios_box.append(&card);
         }
     }
@@ -779,6 +750,96 @@ impl JanelaPrincipal {
             self.atualizar_lateral(sender);
         }
     }
+}
+
+/// Monta um cartão de comentário. Quando `permitir_respostas` é verdadeiro e o
+/// comentário tem respostas, inclui botão "Ver respostas" e uma caixa vazia.
+pub(super) fn montar_card_comentario(
+    comentario: &youtube::ComentarioVideo,
+    permitir_respostas: bool,
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> (gtk::Box, Option<gtk::Box>, Option<gtk::Button>) {
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    card.add_css_class("comentario");
+
+    let topo = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let autor = gtk::Label::new(Some(&comentario.autor));
+    autor.add_css_class("comentario-autor");
+    autor.set_xalign(0.0);
+    autor.set_hexpand(true);
+    autor.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    topo.append(&autor);
+
+    let mut meta_parts = Vec::new();
+    if let Some(publicado) = comentario
+        .publicado_em
+        .as_deref()
+        .and_then(formato::tempo_relativo)
+    {
+        meta_parts.push(publicado);
+    }
+    if let Some(cur) = comentario.curtidas {
+        if cur > 0 {
+            meta_parts.push(format!("👍 {cur}"));
+        }
+    }
+    if let Some(resp) = comentario.respostas {
+        if resp > 0 && permitir_respostas {
+            meta_parts.push(format!(
+                "{resp} {}",
+                if resp == 1 { "resposta" } else { "respostas" }
+            ));
+        }
+    }
+    if !meta_parts.is_empty() {
+        let m = gtk::Label::new(Some(&meta_parts.join(" · ")));
+        m.add_css_class("meta");
+        topo.append(&m);
+    }
+    card.append(&topo);
+
+    let texto = gtk::Label::new(Some(&comentario.texto));
+    texto.add_css_class("comentario-texto");
+    texto.set_xalign(0.0);
+    texto.set_wrap(true);
+    texto.set_selectable(true);
+    card.append(&texto);
+
+    let mut caixa_respostas = None;
+    let mut botao_respostas = None;
+    if permitir_respostas {
+        if let (Some(id), Some(qtd)) = (&comentario.id, comentario.respostas) {
+            if qtd > 0 {
+                let botao = gtk::Button::with_label(&format!(
+                    "Ver {} {}",
+                    qtd,
+                    if qtd == 1 { "resposta" } else { "respostas" }
+                ));
+                botao.add_css_class("flat");
+                botao.add_css_class("botao-respostas");
+                botao.set_halign(gtk::Align::Start);
+                let sender_click = sender.clone();
+                let id_click = id.clone();
+                botao.connect_clicked(move |_| {
+                    enviar(
+                        &sender_click,
+                        Mensagem::CarregarRespostasComentario(id_click.clone()),
+                    );
+                });
+
+                let caixa = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                caixa.add_css_class("respostas-comentario");
+                caixa.set_margin_start(18);
+
+                card.append(&botao);
+                card.append(&caixa);
+                caixa_respostas = Some(caixa);
+                botao_respostas = Some(botao);
+            }
+        }
+    }
+
+    (card, caixa_respostas, botao_respostas)
 }
 
 /// Converte o período escolhido no filtro em um carimbo RFC 3339 para
