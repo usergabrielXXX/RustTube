@@ -159,7 +159,9 @@ mostram essa mesma instrução.
 
 ### Cota da API
 
-A cota padrão é de **10.000 unidades por dia**:
+A cota padrão é de **10.000 unidades por dia** para a maioria dos métodos, mais
+**batidas separadas** de 100 `search.list` e 100 `videos.insert` por dia (cada
+chamada desses dois custa 1):
 
 | Chamada | Uso no RustTube | Custo |
 | --- | --- | --- |
@@ -167,11 +169,12 @@ A cota padrão é de **10.000 unidades por dia**:
 | `videos.list` (por IDs) | detalhes (duração, views, ao vivo) | 1 |
 | `videoCategories.list` | categorias | 1 |
 | `channels.list` / `playlists.list` / `playlistItems.list` | canais/playlists | 1 |
-| `search.list` | busca por termo | 100 |
+| `search.list` | busca por termo | 1 (bucket próprio de 100 buscas/dia) |
 
-Uma busca custa até **101 unidades** (busca + detalhes). Quando a API falha
-(cota, rede ou chave), a busca cai para o `yt-dlp`; tendências/categorias
-dependem da API.
+Uma busca consome **1 chamada do bucket de buscas + 1 unidade geral** para os
+detalhes (até 50 vídeos); cada página adicional gasta mais uma chamada. Quando a
+API falha (cota, rede ou chave), a busca cai para o `yt-dlp`;
+tendências/categorias dependem da API.
 
 ## Como usar a interface
 

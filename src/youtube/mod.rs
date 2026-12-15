@@ -95,9 +95,9 @@ pub struct PaginaVideos {
 
 /// Busca vídeos pela API oficial.
 ///
-/// A busca custa 100 unidades; os detalhes (duração, views e ao vivo) custam
-/// mais 1 unidade por até 50 vídeos. Se os detalhes falharem, a lista básica da
-/// busca ainda é devolvida.
+/// A busca usa o bucket próprio de 100 `search.list`/dia (1 por chamada); os
+/// detalhes (duração, views e ao vivo) custam 1 unidade geral por até 50 vídeos.
+/// Se os detalhes falharem, a lista básica da busca ainda é devolvida.
 pub fn buscar(termo: &str, limite: usize) -> Result<Vec<VideoResumo>, Erro> {
     Ok(buscar_pagina(termo, limite, None, None)?.videos)
 }
