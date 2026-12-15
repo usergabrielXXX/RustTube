@@ -142,6 +142,31 @@ impl JanelaPrincipal {
         }
     }
 
+    /// Mantém o capítulo ativo visível no painel lateral.
+    fn rolar_para_capitulo(&self, botao: &gtk::Button) {
+        let Some(conteudo) = self.painel_assistindo.child() else {
+            return;
+        };
+        let ponto = gtk::graphene::Point::new(0.0, 0.0);
+        let Some(p) = botao.compute_point(&conteudo, &ponto) else {
+            return;
+        };
+        let y = p.y() as f64;
+        let adj = self.painel_assistindo.vadjustment();
+        let topo = adj.value();
+        let altura_visivel = adj.page_size();
+        let fundo_visivel = topo + altura_visivel;
+        let altura_botao = botao.height() as f64;
+        let margem = 8.0;
+        if y < topo + margem {
+            adj.set_value((y - margem).max(adj.lower()));
+        } else if y + altura_botao > fundo_visivel - margem {
+            let alvo = y + altura_botao - altura_visivel + margem;
+            let maximo = (adj.upper() - adj.page_size()).max(adj.lower());
+            adj.set_value(alvo.min(maximo));
+        }
+    }
+
     /// Destaca o capítulo correspondente à posição atual, sem trabalho extra
     /// quando o capítulo não mudou.
     fn atualizar_capitulo_ativo(&mut self, posicao: f64) {
@@ -172,6 +197,7 @@ impl JanelaPrincipal {
             if let Some(botao) = widget.downcast_ref::<gtk::Button>() {
                 if Some(i) == indice {
                     botao.add_css_class("capitulo-ativo");
+                    self.rolar_para_capitulo(botao);
                 } else {
                     botao.remove_css_class("capitulo-ativo");
                 }

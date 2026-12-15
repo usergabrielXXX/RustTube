@@ -1040,7 +1040,7 @@ fn publicado_apos(periodo: &str) -> Option<String> {
 
 #[cfg(test)]
 mod testes {
-    use super::extrair_handle;
+    use super::{extrair_handle, publicado_apos};
 
     #[test]
     fn extrai_handle_de_texto_e_url() {
@@ -1050,5 +1050,16 @@ mod testes {
             Some("@Canal")
         );
         assert_eq!(extrair_handle("sem handle"), None);
+    }
+
+    #[test]
+    fn publicado_apos_reconhece_periodos() {
+        assert!(publicado_apos("any").is_none());
+        assert!(publicado_apos("desconhecido").is_none());
+        let hora = publicado_apos("hour").unwrap();
+        assert!(hora.contains('T'));
+        assert!(publicado_apos("day").is_some());
+        assert!(publicado_apos("week").is_some());
+        assert!(publicado_apos("month").is_some());
     }
 }

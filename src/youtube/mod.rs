@@ -88,7 +88,7 @@ pub fn em_alta_pagina(
         ("maxResults", limite.as_str()),
         (
             "fields",
-            "nextPageToken,items(id,snippet(title,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url),description),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable),liveStreamingDetails(concurrentViewers))",
+            "nextPageToken,items(id,snippet(title,description,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable),liveStreamingDetails(concurrentViewers))",
         ),
     ];
 
@@ -213,7 +213,7 @@ pub fn detalhes(ids: &[String]) -> Result<Vec<VideoResumo>, Erro> {
             ("maxResults", "50"),
             (
                 "fields",
-                "items(id,snippet(title,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url),description),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable),liveStreamingDetails(concurrentViewers))",
+                "items(id,snippet(title,description,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable),liveStreamingDetails(concurrentViewers))",
             ),
         ],
     )?;
