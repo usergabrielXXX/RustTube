@@ -1,11 +1,79 @@
 #!/usr/bin/env bash
 # Gera o pacote .deb do RustTube em dist/.
-# Uso: scripts/empacotar.sh
+# Uso: scripts/empacotar.sh [--no-build]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VER=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
+usage() {
+  cat <<'EOF'
+Uso: scripts/empacotar.sh [opções]
+
+Opções:
+  --no-build   Não compila; usa target/release/rusttube existente
+  -h, --help   Mostra esta ajuda
+EOF
+}
+
+NO_BUILD=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-build) NO_BUILD=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Opção desconhecida: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+for cmd in dpkg-deb dpkg install; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Erro: comando obrigatório não encontrado: $cmd" >&2
+    echo "Este script precisa de ferramentas Debian (dpkg-deb/dpkg)." >&2
+    exit 1
+  fi
+done
+
+if [ ! -f Cargo.toml ]; then
+  echo "Erro: Cargo.toml não encontrado (rode a partir do projeto)." >&2
+  exit 1
+fi
+
+VER=""
+if command -v cargo >/dev/null 2>&1; then
+  VER=$(cargo metadata --no-deps --format-version 1 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin)['packages'][0]['version'])" 2>/dev/null || true)
+fi
+if [ -z "$VER" ]; then
+  VER=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
+fi
+if [ -z "$VER" ]; then
+  echo "Erro: não foi possível determinar a versão." >&2
+  exit 1
+fi
+
 ARCH=$(dpkg --print-architecture)
+BIN="target/release/rusttube"
+
+if [ "$NO_BUILD" -eq 0 ]; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "Erro: cargo não encontrado para compilar." >&2
+    exit 1
+  fi
+  echo "Compilando release..."
+  cargo build --release
+fi
+
+if [ ! -x "$BIN" ]; then
+  echo "Erro: binário não encontrado: $BIN" >&2
+  echo "Rode: cargo build --release" >&2
+  exit 1
+fi
+
+for arq in README.md LICENSE assets/rusttube-256.png assets/rusttube-512.png; do
+  if [ ! -f "$arq" ]; then
+    echo "Erro: arquivo obrigatório ausente: $arq" >&2
+    exit 1
+  fi
+done
+
 PKGDIR=$(mktemp -d "/tmp/rusttube_${VER}_${ARCH}.XXXXXX")
 trap 'rm -rf "$PKGDIR"' EXIT
 
@@ -15,7 +83,7 @@ mkdir -p "$PKGDIR/DEBIAN" "$PKGDIR/usr/bin" \
          "$PKGDIR/usr/share/icons/hicolor/512x512/apps" \
          "$PKGDIR/usr/share/pixmaps"
 
-install -m 755 target/release/rusttube "$PKGDIR/usr/bin/rusttube"
+install -m 755 "$BIN" "$PKGDIR/usr/bin/rusttube"
 install -m 644 README.md LICENSE "$PKGDIR/usr/share/doc/rusttube/"
 install -m 644 assets/rusttube-256.png "$PKGDIR/usr/share/icons/hicolor/256x256/apps/rusttube.png"
 install -m 644 assets/rusttube-512.png "$PKGDIR/usr/share/icons/hicolor/512x512/apps/rusttube.png"
@@ -33,15 +101,21 @@ Categories=AudioVideo;Video;Player;
 StartupNotify=true
 DESK
 
+INSTALLED_SIZE=$(du -sk "$PKGDIR/usr" | cut -f1)
+MAINTAINER="${MAINTAINER:-Gabriel <gabriel@local>}"
+HOMEPAGE="${HOMEPAGE:-https://github.com/usergabrielXXX/RustTube}"
+
 cat > "$PKGDIR/DEBIAN/control" <<CTRL
 Package: rusttube
 Version: ${VER}
 Section: video
 Priority: optional
 Architecture: ${ARCH}
+Installed-Size: ${INSTALLED_SIZE}
 Depends: libgtk-4-1 (>= 4.10), libadwaita-1-0 (>= 1.4), mpv, curl
 Recommends: yt-dlp
-Maintainer: Gabriel <gabriel@local>
+Maintainer: ${MAINTAINER}
+Homepage: ${HOMEPAGE}
 Description: Player de YouTube leve para Linux
  Cliente leve de YouTube em Rust com GTK4/libadwaita, mpv e yt-dlp.
 CTRL
@@ -50,4 +124,8 @@ mkdir -p dist
 ARQ="dist/rusttube_${VER}_${ARCH}.deb"
 dpkg-deb --build --root-owner-group "$PKGDIR" "$ARQ"
 
+echo
 ls -lh "$ARQ"
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum "$ARQ"
+fi

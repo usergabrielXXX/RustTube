@@ -57,6 +57,10 @@ pkg_versao() {
   pkg-config --modversion "$1" 2>/dev/null
 }
 
+pkg_ao_menos() {
+  tem pkg-config && pkg-config --atleast-version="$2" "$1" 2>/dev/null
+}
+
 echo
 negrito "RustTube — verificação de ambiente"; echo
 echo "Sistema: $(uname -srm 2>/dev/null || echo '?')"
@@ -65,6 +69,8 @@ if [ -f /etc/os-release ]; then
   . /etc/os-release
   echo "Distro:  ${PRETTY_NAME:-${NAME:-?}}"
 fi
+SESSAO="${XDG_SESSION_TYPE:-desconhecida}"
+echo "Sessão gráfica: ${SESSAO} (DISPLAY=${DISPLAY:-não} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-não})"
 echo
 
 negrito "Compilação (obrigatório)"; echo
@@ -81,6 +87,18 @@ if tem rustc; then
 else
   marcar_fail "rustc (Rust toolchain)"
   echo "    Instale Rust: https://rustup.rs"
+fi
+
+if tem git; then
+  marcar_ok "git: $(versao git --version)"
+else
+  marcar_warn "git (clonar/atualizar código) — recomendado"
+  dica_pacotes \
+    "sudo apt install git" \
+    "sudo dnf install git" \
+    "sudo pacman -S git" \
+    "sudo zypper install git" \
+    "sudo apk add git"
 fi
 
 if tem pkg-config; then
@@ -114,7 +132,12 @@ else
 fi
 
 if pkg_existe gtk4; then
-  marcar_ok "GTK4 (dev): $(pkg_versao gtk4)"
+  v=$(pkg_versao gtk4)
+  if pkg_ao_menos gtk4 4.10; then
+    marcar_ok "GTK4 (dev): ${v}"
+  else
+    marcar_fail "GTK4 ${v} encontrado, mas o projeto pede >= 4.10"
+  fi
 else
   marcar_fail "GTK4 desenvolvimento (gtk4 >= 4.10)"
   dica_pacotes \
@@ -126,7 +149,12 @@ else
 fi
 
 if pkg_existe libadwaita-1; then
-  marcar_ok "libadwaita (dev): $(pkg_versao libadwaita-1)"
+  v=$(pkg_versao libadwaita-1)
+  if pkg_ao_menos libadwaita-1 1.4; then
+    marcar_ok "libadwaita (dev): ${v}"
+  else
+    marcar_fail "libadwaita ${v} encontrado, mas o projeto pede >= 1.4"
+  fi
 else
   marcar_fail "libadwaita desenvolvimento (>= 1.4)"
   dica_pacotes \
@@ -165,7 +193,7 @@ else
 fi
 
 if tem yt-dlp; then
-  marcar_ok "yt-dlp: $(versao yt-dlp --version)"
+  marcar_ok "yt-dlp: $(versao yt-dlp --version) ($(command -v yt-dlp))"
 else
   marcar_warn "yt-dlp (fallback de busca/extração) — recomendado"
   echo "    Instale a versão mais recente: https://github.com/yt-dlp/yt-dlp"
@@ -187,6 +215,46 @@ if tem xdg-open; then
   marcar_ok "xdg-open: disponível"
 else
   marcar_warn "xdg-open (abrir links/pastas) — opcional"
+fi
+
+echo
+negrito "Extras (opcionais)"; echo
+
+if tem deno; then
+  marcar_ok "deno (runtime JS do yt-dlp): $(versao deno --version)"
+elif tem node; then
+  marcar_ok "node (runtime JS do yt-dlp): $(versao node --version)"
+elif tem qjs; then
+  marcar_ok "qjs (runtime JS do yt-dlp): disponível"
+else
+  marcar_warn "runtime JS para yt-dlp (deno/node/qjs) — recomendado"
+  echo "    O yt-dlp pode precisar de um runtime JS para alguns vídeos."
+fi
+
+if tem rustfmt || cargo fmt --version >/dev/null 2>&1; then
+  marcar_ok "rustfmt: disponível"
+else
+  marcar_warn "rustfmt (contribuição) — opcional"
+fi
+
+if cargo clippy --version >/dev/null 2>&1; then
+  marcar_ok "clippy: disponível"
+else
+  marcar_warn "clippy (contribuição) — opcional"
+fi
+
+if [ "$SESSAO" = "wayland" ]; then
+  marcar_warn "Sessão Wayland: o embed X11 do mpv pode precisar de GDK_BACKEND=x11"
+elif [ "$SESSAO" = "x11" ]; then
+  marcar_ok "Sessão X11: compatível com embed do mpv"
+else
+  marcar_warn "Sessão gráfica não identificada; o embed do mpv depende de X11"
+fi
+
+if tem dpkg-deb; then
+  marcar_ok "dpkg-deb: disponível (empacotamento .deb)"
+else
+  marcar_warn "dpkg-deb (empacotamento .deb) — opcional"
 fi
 
 echo
