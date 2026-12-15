@@ -48,6 +48,10 @@ pub(super) fn montar_cartao_lateral(
         miniatura.add_overlay(&etiqueta);
     }
 
+    if let Some(selos) = selos_miniatura(video) {
+        miniatura.add_overlay(&selos);
+    }
+
     let textos = gtk::Box::new(gtk::Orientation::Vertical, 0);
     textos.set_hexpand(true);
     textos.set_valign(gtk::Align::Start);
@@ -68,14 +72,7 @@ pub(super) fn montar_cartao_lateral(
     canal_rotulo.set_xalign(0.0);
     canal_rotulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
 
-    let mut partes = vec![formato::visualizacoes_compactas(video.visualizacoes)];
-    if let Some(publicado) = video
-        .publicado_em
-        .as_deref()
-        .and_then(formato::tempo_relativo)
-    {
-        partes.push(publicado);
-    }
+    let partes = partes_meta(video);
     let meta = gtk::Label::new(Some(&partes.join(" • ")));
     meta.add_css_class("meta");
     meta.set_xalign(0.0);
@@ -142,6 +139,7 @@ pub(super) fn montar_cartao(
         miniatura.attach(&foto, 0, 0, 1, 1);
     } else {
         let fundo = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        fundo.add_css_class("logo-nome");
         fundo.set_halign(gtk::Align::Center);
         fundo.set_valign(gtk::Align::Center);
         let texto = gtk::Label::new(Some("RustTube"));
@@ -157,6 +155,10 @@ pub(super) fn montar_cartao(
     } else if let Some(segundos) = video.duracao_segundos {
         let etiqueta = etiqueta_miniatura(&formato::duracao(Some(segundos)));
         miniatura.attach(&etiqueta, 0, 0, 1, 1);
+    }
+
+    if let Some(selos) = selos_miniatura(video) {
+        miniatura.attach(&selos, 0, 0, 1, 1);
     }
 
     // A moldura 16:9 mantém a miniatura proporcional em qualquer largura de
@@ -268,13 +270,14 @@ pub(super) fn preencher_miniatura(miniatura: &gtk::Grid, id: &str) -> bool {
         return false;
     }
 
-    // Separa as etiquetas para recolocá-las por cima da foto.
-    let mut etiquetas = Vec::new();
+    // Remove o espaço reservado e separa etiquetas/selos para recolocá-los
+    // por cima da foto.
+    let mut sobreposicoes: Vec<gtk::Widget> = Vec::new();
     let mut filho = miniatura.first_child();
     while let Some(widget) = filho {
         let proximo = widget.next_sibling();
-        if let Some(etiqueta) = widget.downcast_ref::<gtk::Label>() {
-            etiquetas.push(etiqueta.clone());
+        if !widget.has_css_class("logo-nome") {
+            sobreposicoes.push(widget.clone());
         }
         miniatura.remove(&widget);
         filho = proximo;
@@ -289,11 +292,66 @@ pub(super) fn preencher_miniatura(miniatura: &gtk::Grid, id: &str) -> bool {
     foto.set_valign(gtk::Align::Fill);
     miniatura.attach(&foto, 0, 0, 1, 1);
 
-    for etiqueta in etiquetas {
-        miniatura.attach(&etiqueta, 0, 0, 1, 1);
+    for sobreposicao in sobreposicoes {
+        miniatura.attach(&sobreposicao, 0, 0, 1, 1);
     }
 
     true
+}
+
+/// Monta a linha de metadados do cartão: visualizações, data e extras
+/// (espectadores ao vivo e contagem de comentários).
+pub(super) fn partes_meta(video: &VideoResumo) -> Vec<String> {
+    let mut partes = vec![formato::visualizacoes_compactas(video.visualizacoes)];
+    if let Some(publicado) = video
+        .publicado_em
+        .as_deref()
+        .and_then(formato::tempo_relativo)
+    {
+        partes.push(publicado);
+    }
+    if let Some(espectadores) = video.espectadores_ao_vivo {
+        partes.push(format!(
+            "{} assistindo",
+            formato::numero_compacto(espectadores)
+        ));
+    }
+    if let Some(comentarios) = video.contagem_comentarios {
+        partes.push(format!(
+            "{} comentários",
+            formato::numero_compacto(comentarios)
+        ));
+    }
+    partes
+}
+
+/// Selos exibidos no canto superior da miniatura (HD e legenda).
+pub(super) fn selos_miniatura(video: &VideoResumo) -> Option<gtk::Box> {
+    let mut textos: Vec<&str> = Vec::new();
+    if video.hd {
+        textos.push("HD");
+    }
+    if video.legendas {
+        textos.push("CC");
+    }
+    if textos.is_empty() {
+        return None;
+    }
+
+    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    caixa.add_css_class("selos-miniatura");
+    caixa.set_halign(gtk::Align::Start);
+    caixa.set_valign(gtk::Align::Start);
+    caixa.set_margin_start(8);
+    caixa.set_margin_top(8);
+
+    for texto in textos {
+        let etiqueta = gtk::Label::new(Some(texto));
+        etiqueta.add_css_class("etiqueta-extra");
+        caixa.append(&etiqueta);
+    }
+
+    Some(caixa)
 }
 
 pub(super) fn etiqueta_miniatura(texto: &str) -> gtk::Label {

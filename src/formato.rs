@@ -68,6 +68,14 @@ fn compacto(valor: u64, divisor: u64) -> String {
     }
 }
 
+pub fn numero_compacto(valor: u64) -> String {
+    match valor {
+        0..=999 => valor.to_string(),
+        1_000..=999_499 => format!("{} mil", compacto(valor, 1_000)),
+        _ => format!("{} mi", compacto(valor, 1_000_000)),
+    }
+}
+
 /// Formata a contagem de inscritos de um canal (`1,2 mi de inscritos`).
 pub fn inscritos(total: Option<u64>) -> String {
     match total {
@@ -230,6 +238,15 @@ mod testes {
             visualizacoes_compactas(Some(23_674_965)),
             "24 mi de visualizações"
         );
+    }
+
+    #[test]
+    fn formata_numero_compacto() {
+        assert_eq!(numero_compacto(0), "0");
+        assert_eq!(numero_compacto(999), "999");
+        assert_eq!(numero_compacto(1_200), "1,2 mil");
+        assert_eq!(numero_compacto(842_000), "842 mil");
+        assert_eq!(numero_compacto(1_234_567), "1,2 mi");
     }
 
     #[test]

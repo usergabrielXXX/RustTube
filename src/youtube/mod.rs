@@ -45,24 +45,31 @@ pub fn em_alta(
     categoria: Option<&str>,
     limite: usize,
 ) -> Result<Vec<VideoResumo>, Erro> {
-    Ok(em_alta_pagina(regiao, categoria, limite, None)?.videos)
+    Ok(em_alta_pagina(regiao, categoria, limite, None, None)?.videos)
 }
 
-/// Tendências com suporte a paginação.
+/// Tendências com suporte a paginação e idioma.
 pub fn em_alta_pagina(
     regiao: &str,
     categoria: Option<&str>,
     limite: usize,
+    idioma: Option<&str>,
     pagina: Option<&str>,
 ) -> Result<PaginaVideos, Erro> {
     let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
     let mut parametros = vec![
-        ("part", "snippet,contentDetails,statistics"),
+        (
+            "part",
+            "snippet,contentDetails,statistics,status,liveStreamingDetails",
+        ),
         ("chart", "mostPopular"),
         ("regionCode", regiao),
         ("maxResults", limite.as_str()),
     ];
 
+    if let Some(idioma) = idioma.filter(|valor| !valor.trim().is_empty()) {
+        parametros.push(("hl", idioma));
+    }
     if let Some(categoria) = categoria {
         parametros.push(("videoCategoryId", categoria));
     }
@@ -92,14 +99,15 @@ pub struct PaginaVideos {
 /// mais 1 unidade por até 50 vídeos. Se os detalhes falharem, a lista básica da
 /// busca ainda é devolvida.
 pub fn buscar(termo: &str, limite: usize) -> Result<Vec<VideoResumo>, Erro> {
-    Ok(buscar_pagina(termo, limite, None)?.videos)
+    Ok(buscar_pagina(termo, limite, None, None)?.videos)
 }
 
-/// Busca vídeos com suporte a paginação.
+/// Busca vídeos com suporte a paginação e idioma.
 pub fn buscar_pagina(
     termo: &str,
     limite: usize,
     pagina: Option<&str>,
+    idioma: Option<&str>,
 ) -> Result<PaginaVideos, Erro> {
     let termo = termo.trim();
 
@@ -121,6 +129,9 @@ pub fn buscar_pagina(
         ("safeSearch", "moderate"),
         ("maxResults", limite_texto.as_str()),
     ];
+    if let Some(idioma) = idioma.filter(|valor| !valor.trim().is_empty()) {
+        parametros.push(("relevanceLanguage", idioma));
+    }
     if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
         parametros.push(("pageToken", pagina));
     }
@@ -165,7 +176,10 @@ pub fn detalhes(ids: &[String]) -> Result<Vec<VideoResumo>, Erro> {
     let resposta = requisitar(
         "videos",
         &[
-            ("part", "snippet,contentDetails,statistics"),
+            (
+                "part",
+                "snippet,contentDetails,statistics,status,liveStreamingDetails",
+            ),
             ("id", lista.as_str()),
             ("maxResults", "50"),
         ],
@@ -175,10 +189,10 @@ pub fn detalhes(ids: &[String]) -> Result<Vec<VideoResumo>, Erro> {
 }
 
 /// Lista categorias de vídeo disponíveis para a região.
-pub fn categorias_video(regiao: &str) -> Result<Vec<CategoriaVideo>, Erro> {
+pub fn categorias_video(regiao: &str, idioma: &str) -> Result<Vec<CategoriaVideo>, Erro> {
     let resposta = requisitar(
         "videoCategories",
-        &[("part", "snippet"), ("regionCode", regiao), ("hl", "pt_BR")],
+        &[("part", "snippet"), ("regionCode", regiao), ("hl", idioma)],
     )?;
     Ok(interpretar_categorias(&resposta))
 }
@@ -272,7 +286,7 @@ pub fn buscar_avancado_pagina(
     pagina: Option<&str>,
 ) -> Result<PaginaVideos, Erro> {
     let termo = opcoes.termo.trim();
-    if termo.is_empty() && opcoes.canal_id.is_none() && opcoes.relacionado_a.is_none() {
+    if termo.is_empty() && opcoes.canal_id.is_none() {
         return Ok(PaginaVideos {
             videos: Vec::new(),
             proxima_pagina: None,
@@ -282,7 +296,7 @@ pub fn buscar_avancado_pagina(
     let limite = opcoes.limite.clamp(1, LIMITE_MAXIMO).to_string();
     let mut parametros: Vec<(&str, &str)> = vec![
         ("part", "snippet"),
-        ("type", opcoes.tipo.as_deref().unwrap_or("video")),
+        ("type", "video"),
         ("maxResults", limite.as_str()),
         ("safeSearch", "moderate"),
     ];
@@ -291,6 +305,9 @@ pub fn buscar_avancado_pagina(
     }
     let regiao = opcoes.regiao.as_deref().unwrap_or(REGIAO_PADRAO);
     parametros.push(("regionCode", regiao));
+    if let Some(idioma) = opcoes.idioma.as_deref() {
+        parametros.push(("relevanceLanguage", idioma));
+    }
     if let Some(ordem) = opcoes.ordem.as_deref() {
         parametros.push(("order", ordem));
     }
@@ -306,8 +323,17 @@ pub fn buscar_avancado_pagina(
     if let Some(publicado_apos) = opcoes.publicado_apos.as_deref() {
         parametros.push(("publishedAfter", publicado_apos));
     }
-    if let Some(relacionado) = opcoes.relacionado_a.as_deref() {
-        parametros.push(("relatedToVideoId", relacionado));
+    if let Some(definicao) = opcoes.definicao.as_deref() {
+        parametros.push(("videoDefinition", definicao));
+    }
+    if let Some(legenda) = opcoes.legenda.as_deref() {
+        parametros.push(("videoCaption", legenda));
+    }
+    if opcoes.incorporavel {
+        parametros.push(("videoEmbeddable", "true"));
+    }
+    if let Some(categoria) = opcoes.categoria.as_deref() {
+        parametros.push(("videoCategoryId", categoria));
     }
     if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
         parametros.push(("pageToken", pagina));
@@ -339,13 +365,16 @@ pub struct BuscaAvancada {
     pub termo: String,
     pub limite: usize,
     pub regiao: Option<String>,
+    pub idioma: Option<String>,
     pub ordem: Option<String>, // date, rating, relevance, title, viewCount
     pub canal_id: Option<String>,
     pub evento_ao_vivo: Option<String>, // live, completed, upcoming
     pub duracao: Option<String>,        // short, medium, long
     pub publicado_apos: Option<String>, // RFC3339
-    pub relacionado_a: Option<String>,
-    pub tipo: Option<String>, // video, channel, playlist
+    pub definicao: Option<String>,      // high, standard
+    pub legenda: Option<String>,        // closedCaption
+    pub incorporavel: bool,
+    pub categoria: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

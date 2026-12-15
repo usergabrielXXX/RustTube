@@ -46,6 +46,17 @@ pub enum Erro {
     },
 }
 
+impl Erro {
+    /// Indica se a falha foi causada por cota da API esgotada.
+    pub fn cota_excedida(&self) -> bool {
+        matches!(
+            self,
+            Self::ApiYouTube { motivo, .. }
+                if motivo == "quotaExceeded" || motivo == "dailyLimitExceeded"
+        )
+    }
+}
+
 impl fmt::Display for Erro {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -117,5 +128,34 @@ impl std::error::Error for Erro {
             Self::Ambiente { fonte, .. } => Some(fonte),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn identifica_cota_excedida() {
+        let cota = Erro::ApiYouTube {
+            codigo: 403,
+            motivo: "quotaExceeded".to_string(),
+            mensagem: "Quota exceeded".to_string(),
+        };
+        let limite = Erro::ApiYouTube {
+            codigo: 403,
+            motivo: "dailyLimitExceeded".to_string(),
+            mensagem: "Daily limit".to_string(),
+        };
+        let outro = Erro::ApiYouTube {
+            codigo: 400,
+            motivo: "badRequest".to_string(),
+            mensagem: "Requisição inválida".to_string(),
+        };
+
+        assert!(cota.cota_excedida());
+        assert!(limite.cota_excedida());
+        assert!(!outro.cota_excedida());
+        assert!(!Erro::ChaveApiAusente.cota_excedida());
     }
 }

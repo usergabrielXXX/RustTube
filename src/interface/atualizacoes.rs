@@ -186,6 +186,11 @@ impl JanelaPrincipal {
                         descricao: None,
                         curtidas: None,
                         contagem_comentarios: None,
+                        legendas: false,
+                        hd: false,
+                        incorporavel: None,
+                        espectadores_ao_vivo: None,
+                        restricao_regional: None,
                     });
                 let _ = biblioteca::registrar_historico(&video_hist);
 
@@ -223,7 +228,10 @@ impl JanelaPrincipal {
                             .and_then(|mut v| v.pop());
                         let _ = sender_det
                             .input_sender()
-                            .send(Mensagem::DetalhesVideoCarregados { id: id_det, video });
+                            .send(Mensagem::DetalhesVideoCarregados {
+                                id: id_det,
+                                video: Box::new(video),
+                            });
                     });
 
                     let id_com = id.clone();
@@ -630,6 +638,25 @@ impl JanelaPrincipal {
                     self.carregar_busca(t, &sender);
                 }
             }
+            Mensagem::DefinirFiltroDefinicao(v) => {
+                self.definicao_busca = v;
+                self.recarregar_busca_atual(&sender);
+            }
+            Mensagem::DefinirFiltroLegenda(v) => {
+                self.legenda_busca = v;
+                self.recarregar_busca_atual(&sender);
+            }
+            Mensagem::DefinirFiltroIncorporavel(v) => {
+                self.incorporavel_busca = v;
+                self.recarregar_busca_atual(&sender);
+            }
+            Mensagem::DefinirFiltroPeriodo(v) => {
+                self.periodo_busca = v;
+                self.recarregar_busca_atual(&sender);
+            }
+            Mensagem::Aviso(texto) => {
+                self.mostrar_toast(&texto);
+            }
             Mensagem::DefinirCategoriaIndice(indice) => {
                 let categoria = if indice == 0 {
                     None
@@ -638,8 +665,9 @@ impl JanelaPrincipal {
                 };
                 if self.categoria != categoria {
                     self.categoria = categoria;
-                    if matches!(self.consulta, Consulta::Tendencias) {
-                        self.carregar_tendencias(&sender);
+                    match self.consulta.clone() {
+                        Consulta::Tendencias => self.carregar_tendencias(&sender),
+                        Consulta::Busca(t) => self.carregar_busca(t, &sender),
                     }
                 }
             }
@@ -677,7 +705,7 @@ impl JanelaPrincipal {
                 if self.video_atual.as_deref() != Some(id.as_str()) {
                     return;
                 }
-                if let Some(video) = video {
+                if let Some(video) = *video {
                     self.aplicar_detalhes_video(&video);
                 }
             }

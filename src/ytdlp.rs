@@ -238,6 +238,19 @@ fn interpretar_entrada(entrada: &Value) -> Option<VideoResumo> {
         descricao: texto(entrada, "description"),
         curtidas: entrada.get("like_count").and_then(Value::as_u64),
         contagem_comentarios: entrada.get("comment_count").and_then(Value::as_u64),
+        legendas: entrada
+            .get("subtitles")
+            .and_then(Value::as_object)
+            .map(|mapa| !mapa.is_empty())
+            .unwrap_or(false),
+        hd: entrada
+            .get("height")
+            .and_then(Value::as_u64)
+            .map(|altura| altura >= 720)
+            .unwrap_or(false),
+        incorporavel: None,
+        espectadores_ao_vivo: entrada.get("concurrent_view_count").and_then(Value::as_u64),
+        restricao_regional: None,
     })
 }
 

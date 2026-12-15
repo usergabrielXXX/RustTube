@@ -20,8 +20,14 @@ const LISTA_EXEMPLO: &str = r#"{
                         "maxres": {"url": "https://i.ytimg.com/vi/TR_UpNvqrds/maxresdefault.jpg"}
                     }
                 },
-                "contentDetails": {"duration": "PT15M16S"},
-                "statistics": {"viewCount": "57000"}
+                "contentDetails": {
+                    "duration": "PT15M16S",
+                    "definition": "hd",
+                    "caption": "true",
+                    "regionRestriction": {"blocked": ["BR", "US"]}
+                },
+                "status": {"embeddable": false},
+                "statistics": {"viewCount": "57000", "commentCount": "321"}
             },
             {
                 "id": "ao-vivo",
@@ -32,6 +38,8 @@ const LISTA_EXEMPLO: &str = r#"{
                     "liveBroadcastContent": "live"
                 },
                 "contentDetails": {"duration": "P0D"},
+                "liveStreamingDetails": {"concurrentViewers": "8421"},
+                "status": {"embeddable": true},
                 "statistics": {"viewCount": "1234"}
             }
         ]
@@ -84,6 +92,27 @@ fn detecta_ao_vivo() {
 
     assert!(ao_vivo.ao_vivo);
     assert_eq!(ao_vivo.duracao_segundos, None);
+}
+
+#[test]
+fn interpreta_metadados_extras() {
+    let videos = interpretar_lista(&serde_json::from_str(LISTA_EXEMPLO).unwrap()).unwrap();
+    let primeiro = &videos[0];
+
+    assert!(primeiro.hd);
+    assert!(primeiro.legendas);
+    assert_eq!(primeiro.incorporavel, Some(false));
+    assert_eq!(primeiro.contagem_comentarios, Some(321));
+    assert_eq!(
+        primeiro.restricao_regional.as_deref(),
+        Some("Bloqueado em: BR, US")
+    );
+
+    let ao_vivo = &videos[1];
+    assert_eq!(ao_vivo.espectadores_ao_vivo, Some(8_421));
+    assert_eq!(ao_vivo.incorporavel, Some(true));
+    assert!(!ao_vivo.hd);
+    assert!(!ao_vivo.legendas);
 }
 
 #[test]

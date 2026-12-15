@@ -21,6 +21,16 @@ pub struct VideoResumo {
     pub descricao: Option<String>,
     pub curtidas: Option<u64>,
     pub contagem_comentarios: Option<u64>,
+    /// `contentDetails.caption`: o vídeo tem faixa de legenda disponível.
+    pub legendas: bool,
+    /// `contentDetails.definition`: o vídeo está em HD.
+    pub hd: bool,
+    /// `status.embeddable`: `Some(false)` indica vídeo não incorporável.
+    pub incorporavel: Option<bool>,
+    /// `liveStreamingDetails.concurrentViewers` em transmissões ao vivo.
+    pub espectadores_ao_vivo: Option<u64>,
+    /// Resumo legível de `contentDetails.regionRestriction`.
+    pub restricao_regional: Option<String>,
 }
 
 impl VideoResumo {

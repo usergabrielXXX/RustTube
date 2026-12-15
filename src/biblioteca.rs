@@ -159,6 +159,11 @@ fn parse_atom(xml: &str) -> Vec<VideoResumo> {
             descricao: None,
             curtidas: None,
             contagem_comentarios: None,
+            legendas: false,
+            hd: false,
+            incorporavel: None,
+            espectadores_ao_vivo: None,
+            restricao_regional: None,
         });
     }
     videos
@@ -346,5 +351,10 @@ fn item_para_video(v: Value) -> Option<VideoResumo> {
         descricao: None,
         curtidas: None,
         contagem_comentarios: None,
+        legendas: false,
+        hd: false,
+        incorporavel: None,
+        espectadores_ao_vivo: None,
+        restricao_regional: None,
     })
 }

@@ -143,6 +143,14 @@ struct JanelaPrincipal {
     ordem_busca: String,
     duracao_busca: String,
     ao_vivo_busca: bool,
+    /// `any` ou `high` (vídeos em HD).
+    definicao_busca: String,
+    /// Restringe a vídeos com legenda.
+    legenda_busca: bool,
+    /// Restringe a vídeos incorporáveis.
+    incorporavel_busca: bool,
+    /// `any`, `hour`, `day`, `week` ou `month`.
+    periodo_busca: String,
     categoria: Option<String>,
     categorias_ids: Vec<String>,
     fila: Vec<VideoResumo>,
@@ -308,7 +316,13 @@ enum Mensagem {
     DefinirFiltroOrdem(String),
     DefinirFiltroDuracao(String),
     DefinirFiltroAoVivo(bool),
+    DefinirFiltroDefinicao(String),
+    DefinirFiltroLegenda(bool),
+    DefinirFiltroIncorporavel(bool),
+    DefinirFiltroPeriodo(String),
     DefinirCategoriaIndice(u32),
+    /// Aviso não bloqueante vindo de uma thread (por exemplo, cota da API).
+    Aviso(String),
     CategoriasCarregadas(Vec<youtube::CategoriaVideo>),
     TocarFila,
     AbrirCanal(String),
@@ -325,7 +339,7 @@ enum Mensagem {
     DefinirPuloSegundos(u32),
     DetalhesVideoCarregados {
         id: String,
-        video: Option<VideoResumo>,
+        video: Box<Option<VideoResumo>>,
     },
     ComentariosCarregados {
         id: String,
@@ -451,6 +465,10 @@ impl SimpleComponent for JanelaPrincipal {
             ordem_busca: "relevance".to_string(),
             duracao_busca: "any".to_string(),
             ao_vivo_busca: false,
+            definicao_busca: "any".to_string(),
+            legenda_busca: false,
+            incorporavel_busca: false,
+            periodo_busca: "any".to_string(),
             categoria: None,
             categorias_ids: Vec::new(),
             fila: Vec::new(),
@@ -618,8 +636,11 @@ impl SimpleComponent for JanelaPrincipal {
 
         // Carrega categorias da API em segundo plano (para filtro de tendências).
         let sender_cat = sender.clone();
+        let idioma_categorias = model.idioma.clone();
         std::thread::spawn(move || {
-            if let Ok(categorias) = youtube::categorias_video(youtube::REGIAO_PADRAO) {
+            if let Ok(categorias) =
+                youtube::categorias_video(youtube::REGIAO_PADRAO, &idioma_categorias)
+            {
                 let _ = sender_cat
                     .input_sender()
                     .send(Mensagem::CategoriasCarregadas(categorias));

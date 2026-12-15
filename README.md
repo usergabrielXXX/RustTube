@@ -20,6 +20,9 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
   janela externa quando o embed não está disponível.
 - **API oficial + fallback:** YouTube Data API v3 para tendências/busca;
   fallback automático para `yt-dlp` na busca.
+- **Filtros de busca:** ordem, duração, categoria, HD, legenda, incorporável e
+  período (última hora a 30 dias); cartões mostram selos HD/CC, espectadores ao
+  vivo e contagem de comentários.
 - **Modo assistindo:** vídeo à esquerda e recomendações/resultados à direita;
   pesquisar durante a reprodução mantém o vídeo tocando.
 - **Tela cheia:** F11 ou botão da barra; `Esc` sai da tela cheia.

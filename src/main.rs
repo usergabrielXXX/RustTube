@@ -120,7 +120,7 @@ fn executar_busca(termo: &str) -> Result<(), erro::Erro> {
 }
 
 fn executar_categorias() -> Result<(), erro::Erro> {
-    let categorias = youtube::categorias_video(youtube::REGIAO_PADRAO)?;
+    let categorias = youtube::categorias_video(youtube::REGIAO_PADRAO, "pt_BR")?;
     if categorias.is_empty() {
         println!("nenhuma categoria encontrada");
         return Ok(());

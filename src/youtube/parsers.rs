@@ -166,6 +166,11 @@ pub(crate) fn interpretar_item_playlist(item: &Value) -> Option<VideoResumo> {
         descricao: None,
         curtidas: None,
         contagem_comentarios: None,
+        legendas: false,
+        hd: false,
+        incorporavel: None,
+        espectadores_ao_vivo: None,
+        restricao_regional: None,
     })
 }
 
@@ -259,13 +264,82 @@ pub(crate) fn interpretar_video(item: &Value) -> Option<VideoResumo> {
         .and_then(|e| e.get("commentCount"))
         .and_then(Value::as_str)
         .and_then(|t| t.parse().ok());
+    let legendas = detalhes
+        .and_then(|d| d.get("caption"))
+        .and_then(Value::as_str)
+        .map(|valor| valor == "true")
+        .unwrap_or(false);
+    let hd = detalhes
+        .and_then(|d| d.get("definition"))
+        .and_then(Value::as_str)
+        .map(|valor| valor == "hd")
+        .unwrap_or(false);
+    let incorporavel = item
+        .get("status")
+        .and_then(|status| status.get("embeddable"))
+        .and_then(Value::as_bool);
+    let espectadores_ao_vivo = item
+        .get("liveStreamingDetails")
+        .and_then(|detalhes| detalhes.get("concurrentViewers"))
+        .and_then(Value::as_str)
+        .and_then(|texto| texto.parse().ok());
+    let restricao_regional = detalhes.and_then(descrever_restricao);
 
     montar_video(id, snippet, duracao, ao_vivo).map(|mut video| {
         video.visualizacoes = visualizacoes;
         video.curtidas = curtidas;
         video.contagem_comentarios = contagem_comentarios;
+        video.legendas = legendas;
+        video.hd = hd;
+        video.incorporavel = incorporavel;
+        video.espectadores_ao_vivo = espectadores_ao_vivo;
+        video.restricao_regional = restricao_regional;
         video
     })
+}
+
+/// Resume `contentDetails.regionRestriction` para exibição na interface.
+fn descrever_restricao(detalhes: &Value) -> Option<String> {
+    let restricao = detalhes.get("regionRestriction")?;
+    let lista = |chave: &str| -> Vec<String> {
+        restricao
+            .get(chave)
+            .and_then(Value::as_array)
+            .map(|itens| {
+                itens
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    let bloqueadas = lista("blocked");
+    if !bloqueadas.is_empty() {
+        return Some(format!("Bloqueado em: {}", resumir_regioes(&bloqueadas)));
+    }
+    let permitidas = lista("allowed");
+    if !permitidas.is_empty() {
+        return Some(format!(
+            "Disponível somente em: {}",
+            resumir_regioes(&permitidas)
+        ));
+    }
+    None
+}
+
+fn resumir_regioes(regioes: &[String]) -> String {
+    const LIMITE: usize = 8;
+    if regioes.len() > LIMITE {
+        format!(
+            "{} e mais {}",
+            regioes[..LIMITE].join(", "),
+            regioes.len() - LIMITE
+        )
+    } else {
+        regioes.join(", ")
+    }
 }
 
 pub(crate) fn montar_video(
@@ -288,6 +362,11 @@ pub(crate) fn montar_video(
         descricao: texto(snippet, "description"),
         curtidas: None,
         contagem_comentarios: None,
+        legendas: false,
+        hd: false,
+        incorporavel: None,
+        espectadores_ao_vivo: None,
+        restricao_regional: None,
     })
 }
 

@@ -10,6 +10,14 @@ impl JanelaPrincipal {
         self.carregar_consulta(false, sender);
     }
 
+    /// Recarrega a busca atual após uma mudança de filtro. Em tendências ou
+    /// outras telas não faz nada.
+    pub(super) fn recarregar_busca_atual(&mut self, sender: &ComponentSender<Self>) {
+        if let Consulta::Busca(termo) = self.consulta.clone() {
+            self.carregar_busca(termo, sender);
+        }
+    }
+
     pub(super) fn abrir_playlist(&mut self, lista: String, sender: &ComponentSender<Self>) {
         self.geracao += 1;
         let geracao = self.geracao;
@@ -186,7 +194,13 @@ impl JanelaPrincipal {
         let ordem = self.ordem_busca.clone();
         let duracao = self.duracao_busca.clone();
         let ao_vivo = self.ao_vivo_busca;
+        let definicao = self.definicao_busca.clone();
+        let legenda = self.legenda_busca;
+        let incorporavel = self.incorporavel_busca;
+        let periodo = self.periodo_busca.clone();
+        let publicado_apos = publicado_apos(&periodo);
         let regiao = self.regiao.clone();
+        let idioma = self.idioma.clone();
         let categoria = self.categoria.clone();
         thread::spawn(move || {
             let resultado = match consulta {
@@ -194,19 +208,28 @@ impl JanelaPrincipal {
                     regiao.as_str(),
                     categoria.as_deref(),
                     fonte::LIMITE_INTERFACE,
+                    Some(idioma.as_str()),
                     pagina.as_deref(),
                 )
                 .map(|p| (p.videos, p.proxima_pagina)),
                 Consulta::Busca(termo) => {
                     // Busca usa API com paginação; fallback yt-dlp só na primeira página.
                     if youtube::configurada() {
-                        let usar_filtros = ordem != "relevance" || duracao != "any" || ao_vivo;
+                        let usar_filtros = ordem != "relevance"
+                            || duracao != "any"
+                            || ao_vivo
+                            || definicao != "any"
+                            || legenda
+                            || incorporavel
+                            || periodo != "any"
+                            || categoria.is_some();
                         let r = if usar_filtros {
                             youtube::buscar_avancado_pagina(
                                 &youtube::BuscaAvancada {
                                     termo: termo.clone(),
                                     limite: fonte::LIMITE_INTERFACE,
                                     regiao: Some(regiao.clone()),
+                                    idioma: Some(idioma.clone()),
                                     ordem: Some(ordem.clone()),
                                     duracao: if duracao == "any" {
                                         None
@@ -218,6 +241,19 @@ impl JanelaPrincipal {
                                     } else {
                                         None
                                     },
+                                    definicao: if definicao == "any" {
+                                        None
+                                    } else {
+                                        Some(definicao.clone())
+                                    },
+                                    legenda: if legenda {
+                                        Some("closedCaption".to_string())
+                                    } else {
+                                        None
+                                    },
+                                    incorporavel,
+                                    categoria: categoria.clone(),
+                                    publicado_apos: publicado_apos.clone(),
                                     ..Default::default()
                                 },
                                 pagina.as_deref(),
@@ -228,16 +264,32 @@ impl JanelaPrincipal {
                                 &termo,
                                 fonte::LIMITE_INTERFACE,
                                 pagina.as_deref(),
+                                Some(idioma.as_str()),
                             )
                             .map(|p| (p.videos, p.proxima_pagina))
                         };
                         match r {
                             Ok(v) => Ok(v),
                             Err(erro) => {
-                                if pagina.is_none() && !usar_filtros {
-                                    eprintln!("aviso: API do YouTube indisponível ({erro}); usando yt-dlp");
-                                    ytdlp::buscar(&termo, fonte::LIMITE_INTERFACE)
-                                        .map(|v| (v, None))
+                                if pagina.is_none() {
+                                    let aviso = if erro.cota_excedida() {
+                                        Some("Cota da API do YouTube esgotada; usando o yt-dlp.")
+                                    } else if !usar_filtros {
+                                        Some("API do YouTube indisponível; usando o yt-dlp.")
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(aviso) = aviso {
+                                        match ytdlp::buscar(&termo, fonte::LIMITE_INTERFACE) {
+                                            Ok(videos) => {
+                                                enviar(&sender, Mensagem::Aviso(aviso.to_string()));
+                                                Ok((videos, None))
+                                            }
+                                            Err(_) => Err(erro),
+                                        }
+                                    } else {
+                                        Err(erro)
+                                    }
                                 } else {
                                     Err(erro)
                                 }
@@ -431,8 +483,10 @@ impl JanelaPrincipal {
         }
     }
 
-    pub(super) fn preparar_painel_assistindo(&mut self, video: &VideoResumo) {
+    /// Preenche título, metadados e reações do painel de detalhes.
+    fn preencher_cabecalho_detalhe(&self, video: &VideoResumo) {
         self.detalhe_titulo.set_text(&video.titulo);
+
         let mut meta = Vec::new();
         if let Some(canal) = &video.canal {
             meta.push(canal.clone());
@@ -447,14 +501,34 @@ impl JanelaPrincipal {
                 meta.push(pub_em.chars().take(10).collect());
             }
         }
+        if let Some(espectadores) = video.espectadores_ao_vivo {
+            meta.push(format!(
+                "{} assistindo",
+                formato::numero_compacto(espectadores)
+            ));
+        }
+        if let Some(restricao) = &video.restricao_regional {
+            meta.push(restricao.clone());
+        }
+        if video.incorporavel == Some(false) {
+            meta.push("não incorporável".to_string());
+        }
         self.detalhe_meta.set_text(&meta.join(" • "));
 
-        let curtidas = match video.curtidas {
-            Some(n) => format!("👍 {}", formato::visualizacoes_compactas(Some(n))),
-            None => String::new(),
-        };
-        self.detalhe_curtidas.set_text(&curtidas);
-        self.detalhe_curtidas.set_visible(!curtidas.is_empty());
+        let mut reacoes = Vec::new();
+        if let Some(n) = video.curtidas {
+            reacoes.push(format!("👍 {}", formato::visualizacoes_compactas(Some(n))));
+        }
+        if let Some(n) = video.contagem_comentarios {
+            reacoes.push(format!("💬 {}", formato::numero_compacto(n)));
+        }
+        let reacoes = reacoes.join("   ");
+        self.detalhe_curtidas.set_text(&reacoes);
+        self.detalhe_curtidas.set_visible(!reacoes.is_empty());
+    }
+
+    pub(super) fn preparar_painel_assistindo(&mut self, video: &VideoResumo) {
+        self.preencher_cabecalho_detalhe(video);
 
         let descricao = video
             .descricao
@@ -532,29 +606,7 @@ impl JanelaPrincipal {
     }
 
     pub(super) fn aplicar_detalhes_video(&mut self, video: &VideoResumo) {
-        self.detalhe_titulo.set_text(&video.titulo);
-        let mut meta = Vec::new();
-        if let Some(canal) = &video.canal {
-            meta.push(canal.clone());
-        }
-        if let Some(vis) = video.visualizacoes {
-            meta.push(formato::visualizacoes(Some(vis)));
-        }
-        if let Some(pub_em) = &video.publicado_em {
-            if let Some(rel) = formato::tempo_relativo(pub_em) {
-                meta.push(rel);
-            } else {
-                meta.push(pub_em.chars().take(10).collect());
-            }
-        }
-        self.detalhe_meta.set_text(&meta.join(" • "));
-
-        let curtidas = match video.curtidas {
-            Some(n) => format!("👍 {}", formato::visualizacoes_compactas(Some(n))),
-            None => String::new(),
-        };
-        self.detalhe_curtidas.set_text(&curtidas);
-        self.detalhe_curtidas.set_visible(!curtidas.is_empty());
+        self.preencher_cabecalho_detalhe(video);
 
         let descricao = video
             .descricao
@@ -727,4 +779,22 @@ impl JanelaPrincipal {
             self.atualizar_lateral(sender);
         }
     }
+}
+
+/// Converte o período escolhido no filtro em um carimbo RFC 3339 para
+/// `publishedAfter`. `any` ou valores desconhecidos não restringem nada.
+fn publicado_apos(periodo: &str) -> Option<String> {
+    let horas = match periodo {
+        "hour" => 1,
+        "day" => 24,
+        "week" => 24 * 7,
+        "month" => 24 * 30,
+        _ => return None,
+    };
+
+    gtk::glib::DateTime::now_utc()
+        .and_then(|agora| agora.add_hours(-horas))
+        .and_then(|limite| limite.format_iso8601())
+        .ok()
+        .map(|texto| texto.to_string())
 }

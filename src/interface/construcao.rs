@@ -316,23 +316,27 @@ pub(super) fn montar_corpo(
 pub(super) fn montar_filtros(
     sender: &ComponentSender<JanelaPrincipal>,
 ) -> (gtk::Box, gtk::DropDown) {
-    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    // Duas linhas: a primeira vale para tendências e busca; a segunda refina
+    // apenas a busca.
+    let caixa = gtk::Box::new(gtk::Orientation::Vertical, 6);
     caixa.add_css_class("filtros");
     caixa.set_margin_start(16);
     caixa.set_margin_end(16);
 
+    let primeira = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+
     let rotulo = gtk::Label::new(Some("Filtros:"));
     rotulo.add_css_class("meta");
-    caixa.append(&rotulo);
+    primeira.append(&rotulo);
 
     let categoria = gtk::DropDown::from_strings(&["Todas as categorias"]);
     categoria.set_selected(0);
-    categoria.set_tooltip_text(Some("Categoria (tendências)"));
+    categoria.set_tooltip_text(Some("Categoria (tendências e busca)"));
     let s = sender.clone();
     categoria.connect_selected_notify(move |d| {
         enviar(&s, Mensagem::DefinirCategoriaIndice(d.selected()));
     });
-    caixa.append(&categoria);
+    primeira.append(&categoria);
 
     let ordem = gtk::DropDown::from_strings(&["Relevância", "Data", "Visualizações", "Avaliação"]);
     ordem.set_selected(0);
@@ -346,7 +350,7 @@ pub(super) fn montar_filtros(
         };
         enviar(&s, Mensagem::DefinirFiltroOrdem(v.to_string()));
     });
-    caixa.append(&ordem);
+    primeira.append(&ordem);
 
     let duracao = gtk::DropDown::from_strings(&[
         "Qualquer duração",
@@ -365,14 +369,76 @@ pub(super) fn montar_filtros(
         };
         enviar(&s, Mensagem::DefinirFiltroDuracao(v.to_string()));
     });
-    caixa.append(&duracao);
+    primeira.append(&duracao);
 
     let ao_vivo = gtk::CheckButton::with_label("Ao vivo");
     let s = sender.clone();
     ao_vivo.connect_toggled(move |c| {
         enviar(&s, Mensagem::DefinirFiltroAoVivo(c.is_active()));
     });
-    caixa.append(&ao_vivo);
+    primeira.append(&ao_vivo);
+
+    caixa.append(&primeira);
+
+    let segunda = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+
+    let rotulo_refinar = gtk::Label::new(Some("Refinar busca:"));
+    rotulo_refinar.add_css_class("meta");
+    segunda.append(&rotulo_refinar);
+
+    let definicao = gtk::DropDown::from_strings(&["Qualquer definição", "HD", "Somente SD"]);
+    definicao.set_selected(0);
+    definicao.set_tooltip_text(Some("Qualidade do vídeo"));
+    let s = sender.clone();
+    definicao.connect_selected_notify(move |d| {
+        let v = match d.selected() {
+            1 => "high",
+            2 => "standard",
+            _ => "any",
+        };
+        enviar(&s, Mensagem::DefinirFiltroDefinicao(v.to_string()));
+    });
+    segunda.append(&definicao);
+
+    let legenda = gtk::CheckButton::with_label("Com legenda");
+    legenda.set_tooltip_text(Some("Somente vídeos com legenda"));
+    let s = sender.clone();
+    legenda.connect_toggled(move |c| {
+        enviar(&s, Mensagem::DefinirFiltroLegenda(c.is_active()));
+    });
+    segunda.append(&legenda);
+
+    let incorporavel = gtk::CheckButton::with_label("Incorporável");
+    incorporavel.set_tooltip_text(Some("Somente vídeos que podem ser incorporados"));
+    let s = sender.clone();
+    incorporavel.connect_toggled(move |c| {
+        enviar(&s, Mensagem::DefinirFiltroIncorporavel(c.is_active()));
+    });
+    segunda.append(&incorporavel);
+
+    let periodo = gtk::DropDown::from_strings(&[
+        "Qualquer data",
+        "Última hora",
+        "Últimas 24 h",
+        "Últimos 7 dias",
+        "Últimos 30 dias",
+    ]);
+    periodo.set_selected(0);
+    periodo.set_tooltip_text(Some("Data de publicação"));
+    let s = sender.clone();
+    periodo.connect_selected_notify(move |d| {
+        let v = match d.selected() {
+            1 => "hour",
+            2 => "day",
+            3 => "week",
+            4 => "month",
+            _ => "any",
+        };
+        enviar(&s, Mensagem::DefinirFiltroPeriodo(v.to_string()));
+    });
+    segunda.append(&periodo);
+
+    caixa.append(&segunda);
 
     (caixa, categoria)
 }
