@@ -54,6 +54,9 @@ impl JanelaPrincipal {
 
         let total = inscricoes.len();
         for (i, ins) in inscricoes.into_iter().enumerate() {
+            let linha = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            linha.set_hexpand(true);
+
             let card = gtk::Button::new();
             card.add_css_class("flat");
             card.add_css_class("card-inscricao");
@@ -91,7 +94,28 @@ impl JanelaPrincipal {
             card.connect_clicked(move |_| {
                 enviar(&sender_canal, Mensagem::AbrirCanal(canal_id.clone()));
             });
-            self.grade.attach(&card, 0, i as i32, 1, 1);
+
+            let botao_feed = gtk::Button::with_label("Vídeos (RSS)");
+            botao_feed.add_css_class("flat");
+            botao_feed.set_valign(gtk::Align::Center);
+            let sender_feed = _sender.clone();
+            let nome_feed = ins.nome.clone();
+            let feed = ins.feed.clone();
+            let canal_id_feed = ins.id.clone();
+            botao_feed.connect_clicked(move |_| {
+                enviar(
+                    &sender_feed,
+                    Mensagem::MostrarFeedInscricao {
+                        nome: nome_feed.clone(),
+                        feed: feed.clone(),
+                        canal_id: canal_id_feed.clone(),
+                    },
+                );
+            });
+
+            linha.append(&card);
+            linha.append(&botao_feed);
+            self.grade.attach(&linha, 0, i as i32, 1, 1);
         }
 
         self.atualizar_estado(&format!("{total} canal(is) inscrito(s)."), false);
@@ -768,7 +792,7 @@ impl JanelaPrincipal {
             filho = proximo;
         }
         let capitulos = formato::capitulos_da_descricao(&self.descricao_completa);
-        self.capitulos_segundos.clear();
+        self.capitulos.clear();
         self.capitulo_ativo_indice = None;
         let tem = !capitulos.is_empty();
         self.capitulos_box.set_visible(tem);
@@ -776,7 +800,7 @@ impl JanelaPrincipal {
             return;
         }
         for (segundos, titulo) in capitulos.into_iter().take(40) {
-            self.capitulos_segundos.push(segundos);
+            self.capitulos.push((segundos, titulo.clone()));
             let rotulo = format!("{}  {}", formato::duracao(Some(segundos as u64)), titulo);
             let botao = gtk::Button::with_label(&rotulo);
             botao.add_css_class("flat");

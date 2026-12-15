@@ -530,6 +530,36 @@ impl JanelaPrincipal {
                 self.exibir_resultados(videos, None, false, &sender);
             }
             Mensagem::MostrarInscricoes => self.carregar_inscricoes(&sender),
+            Mensagem::MostrarFeedInscricao {
+                nome,
+                feed,
+                canal_id,
+            } => {
+                self.ocultar_cabecalho_canal();
+                self.geracao += 1;
+                let geracao = self.geracao;
+                self.cabecalho = format!("Inscrição: {nome}");
+                self.canal_atual = Some(canal_id);
+                self.modo_playlists_canal = false;
+                self.proxima_pagina = None;
+                self.botao_mais.set_visible(false);
+                self.definir_nav_ativo(Some("inscricoes"));
+                self.limpar_grade();
+                self.videos.clear();
+                self.atualizar_estado("Carregando vídeos do canal (RSS)…", false);
+                let sender_feed = sender.clone();
+                thread::spawn(move || {
+                    let resultado = biblioteca::videos_de_feed(&feed).map(|v| (v, None));
+                    enviar(
+                        &sender_feed,
+                        Mensagem::Resultados {
+                            geracao,
+                            videos: resultado,
+                            anexar: false,
+                        },
+                    );
+                });
+            }
             Mensagem::GerenciarInscricoes => {
                 super::dialogos::mostrar_gerenciar_inscricoes(&self.janela, &sender);
             }
@@ -633,6 +663,12 @@ impl JanelaPrincipal {
             Mensagem::CabecalhoCanal(canal) => {
                 self.canal_atual = Some(canal.id.clone());
                 self.canal_atual_uploads = canal.uploads_playlist.clone();
+                let inscrito = biblioteca::esta_inscrito(&canal.id);
+                self.botao_inscrever_canal.set_label(if inscrito {
+                    "Inscrito (remover)"
+                } else {
+                    "Inscrever"
+                });
                 let inicial = canal
                     .titulo
                     .trim()
@@ -689,8 +725,14 @@ impl JanelaPrincipal {
                 if geracao != self.geracao {
                     return;
                 }
-                self.canal_atual = Some(canal_id);
+                self.canal_atual = Some(canal_id.clone());
                 self.canal_atual_uploads = Some(uploads_playlist.clone());
+                let inscrito = biblioteca::esta_inscrito(&canal_id);
+                self.botao_inscrever_canal.set_label(if inscrito {
+                    "Inscrito (remover)"
+                } else {
+                    "Inscrever"
+                });
                 self.consulta = Consulta::CanalUploads(uploads_playlist);
                 self.exibir_resultados(videos, proxima_pagina, false, &sender);
             }
@@ -710,13 +752,25 @@ impl JanelaPrincipal {
                     self.mostrar_toast("Nenhum canal selecionado.");
                     return;
                 };
-                let nome = self.canal_titulo.text().to_string();
-                match biblioteca::adicionar_inscricao_canal(&canal_id, &nome, None) {
-                    Ok(_) => {
-                        self.mostrar_toast("Canal inscrito.");
-                        let _ = sender.input_sender().send(Mensagem::InscricoesAlteradas);
+                if biblioteca::esta_inscrito(&canal_id) {
+                    match biblioteca::remover_inscricao(&canal_id) {
+                        Ok(()) => {
+                            self.botao_inscrever_canal.set_label("Inscrever");
+                            self.mostrar_toast("Inscrição removida.");
+                            let _ = sender.input_sender().send(Mensagem::InscricoesAlteradas);
+                        }
+                        Err(e) => self.mostrar_erro("Falha ao remover inscrição", &e),
                     }
-                    Err(e) => self.mostrar_erro("Falha ao inscrever", &e),
+                } else {
+                    let nome = self.canal_titulo.text().to_string();
+                    match biblioteca::adicionar_inscricao_canal(&canal_id, &nome, None) {
+                        Ok(_) => {
+                            self.botao_inscrever_canal.set_label("Inscrito (remover)");
+                            self.mostrar_toast("Canal inscrito.");
+                            let _ = sender.input_sender().send(Mensagem::InscricoesAlteradas);
+                        }
+                        Err(e) => self.mostrar_erro("Falha ao inscrever", &e),
+                    }
                 }
             }
             Mensagem::MostrarPlaylistsCanal => {

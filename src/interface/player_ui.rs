@@ -170,11 +170,11 @@ impl JanelaPrincipal {
     /// Destaca o capítulo correspondente à posição atual, sem trabalho extra
     /// quando o capítulo não mudou.
     fn atualizar_capitulo_ativo(&mut self, posicao: f64) {
-        if self.capitulos_segundos.is_empty() {
+        if self.capitulos.is_empty() {
             return;
         }
         let mut indice: Option<usize> = None;
-        for (i, inicio) in self.capitulos_segundos.iter().enumerate() {
+        for (i, (inicio, _)) in self.capitulos.iter().enumerate() {
             if posicao + 0.25 >= *inicio {
                 indice = Some(i);
             } else {
@@ -185,6 +185,13 @@ impl JanelaPrincipal {
             return;
         }
         self.capitulo_ativo_indice = indice;
+        if let Some(i) = indice {
+            if let Some((_, titulo)) = self.capitulos.get(i) {
+                self.barra.tempo.set_tooltip_text(Some(titulo));
+            }
+        } else {
+            self.barra.tempo.set_tooltip_text(None);
+        }
 
         // Primeiro filho é o título "Capítulos".
         let mut filho = self

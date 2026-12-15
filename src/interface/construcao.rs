@@ -310,6 +310,7 @@ pub(super) fn montar_corpo(
             canal_titulo: cabecalho_canal.titulo,
             canal_detalhe: cabecalho_canal.detalhe,
             canal_descricao: cabecalho_canal.descricao,
+            botao_inscrever_canal: cabecalho_canal.botao_inscrever,
             area_video,
             revelador_video,
             painel_assistindo,
@@ -686,6 +687,7 @@ pub(super) struct CabecalhoCanalWidgets {
     pub titulo: gtk::Label,
     pub detalhe: gtk::Label,
     pub descricao: gtk::Label,
+    pub botao_inscrever: gtk::Button,
 }
 
 pub(super) fn montar_cabecalho_canal(
@@ -775,6 +777,7 @@ pub(super) fn montar_cabecalho_canal(
         titulo,
         detalhe,
         descricao,
+        botao_inscrever,
     }
 }
 

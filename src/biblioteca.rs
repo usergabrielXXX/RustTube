@@ -124,6 +124,19 @@ impl Inscricao {
     }
 }
 
+#[cfg(test)]
+mod testes {
+    use super::Inscricao;
+
+    #[test]
+    fn feed_do_canal_usa_id() {
+        assert_eq!(
+            Inscricao::feed_do_canal("UC123"),
+            "https://www.youtube.com/feeds/videos.xml?channel_id=UC123"
+        );
+    }
+}
+
 fn extrair_parametro(url: &str, nome: &str) -> Option<String> {
     let consulta = url.split('?').nth(1).unwrap_or(url);
     for par in consulta.split('&') {
@@ -151,6 +164,10 @@ fn salvar_inscricoes(itens: &[Inscricao]) -> Result<(), Erro> {
 
 pub fn listar_inscricoes() -> Vec<Inscricao> {
     carregar_inscricoes_raw()
+}
+
+pub fn esta_inscrito(id: &str) -> bool {
+    carregar_inscricoes_raw().iter().any(|i| i.id == id)
 }
 
 /// Quantidade máxima de buscas recentes guardadas para o autocomplete.
@@ -269,6 +286,10 @@ pub fn remover_inscricao(chave: &str) -> Result<(), Erro> {
     let mut itens = carregar_inscricoes_raw();
     itens.retain(|i| i.id != chave && i.feed != chave);
     salvar_inscricoes(&itens)
+}
+
+pub fn videos_de_feed(feed: &str) -> Result<Vec<VideoResumo>, Erro> {
+    carregar_feed_rss(feed)
 }
 
 #[allow(dead_code)]
