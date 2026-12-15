@@ -775,6 +775,10 @@ button.botao-capitulo {
   font-size: 12px;
 }
 
+button.botao-capitulo.capitulo-ativo {
+  background-color: #2A3A4A;
+}
+
 .watch-comentarios-titulo {
   font-size: 16px;
   font-weight: 700;

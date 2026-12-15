@@ -360,7 +360,7 @@ impl JanelaPrincipal {
                             Err(erro) => {
                                 if pagina.is_none() {
                                     let aviso = if erro.cota_excedida() {
-                                        Some("Cota da API do YouTube esgotada; usando o yt-dlp.")
+                                        Some("Cota da API esgotada (search: 100/dia). Usando yt-dlp; tente URL/@canal ou aguarde o reset.")
                                     } else if !usar_filtros {
                                         Some("API do YouTube indisponível; usando o yt-dlp.")
                                     } else {
@@ -744,7 +744,18 @@ impl JanelaPrincipal {
                 }
             }
             // Pula direto no player; se não houver player ativo, falha em silêncio.
-            botao.connect_clicked(move |_| {
+            botao.connect_clicked(move |b| {
+                if let Some(pai) = b.parent() {
+                    let mut filho = pai.first_child();
+                    while let Some(w) = filho {
+                        let proximo = w.next_sibling();
+                        if let Some(btn) = w.downcast_ref::<gtk::Button>() {
+                            btn.remove_css_class("capitulo-ativo");
+                        }
+                        filho = proximo;
+                    }
+                }
+                b.add_css_class("capitulo-ativo");
                 let _ = player::ir_para(segundos);
             });
             self.capitulos_box.append(&botao);
