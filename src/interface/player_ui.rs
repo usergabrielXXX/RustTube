@@ -113,6 +113,7 @@ impl JanelaPrincipal {
                 "{} / {total}",
                 formato::duracao(Some(posicao as u64))
             ));
+            self.atualizar_capitulo_ativo(posicao);
         }
 
         if let Some(volume) = estado.volume {
@@ -138,6 +139,45 @@ impl JanelaPrincipal {
         // (sem próximo vídeo) ela precisa sumir junto com o player.
         if self.modo_player && (!estado.ocioso || estado.fim) {
             self.barra.revelador.set_reveal_child(true);
+        }
+    }
+
+    /// Destaca o capítulo correspondente à posição atual, sem trabalho extra
+    /// quando o capítulo não mudou.
+    fn atualizar_capitulo_ativo(&mut self, posicao: f64) {
+        if self.capitulos_segundos.is_empty() {
+            return;
+        }
+        let mut indice: Option<usize> = None;
+        for (i, inicio) in self.capitulos_segundos.iter().enumerate() {
+            if posicao + 0.25 >= *inicio {
+                indice = Some(i);
+            } else {
+                break;
+            }
+        }
+        if indice == self.capitulo_ativo_indice {
+            return;
+        }
+        self.capitulo_ativo_indice = indice;
+
+        // Primeiro filho é o título "Capítulos".
+        let mut filho = self
+            .capitulos_box
+            .first_child()
+            .and_then(|w| w.next_sibling());
+        let mut i: usize = 0;
+        while let Some(widget) = filho {
+            let proximo = widget.next_sibling();
+            if let Some(botao) = widget.downcast_ref::<gtk::Button>() {
+                if Some(i) == indice {
+                    botao.add_css_class("capitulo-ativo");
+                } else {
+                    botao.remove_css_class("capitulo-ativo");
+                }
+                i += 1;
+            }
+            filho = proximo;
         }
     }
 

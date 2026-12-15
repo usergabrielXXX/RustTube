@@ -713,7 +713,7 @@ impl JanelaPrincipal {
         self.preencher_capitulos();
     }
 
-    fn preencher_capitulos(&self) {
+    fn preencher_capitulos(&mut self) {
         // Mantém o primeiro filho (título "Capítulos") e remove os botões.
         let mut filho = self.capitulos_box.first_child();
         let primeiro = filho.clone();
@@ -725,12 +725,15 @@ impl JanelaPrincipal {
             filho = proximo;
         }
         let capitulos = formato::capitulos_da_descricao(&self.descricao_completa);
+        self.capitulos_segundos.clear();
+        self.capitulo_ativo_indice = None;
         let tem = !capitulos.is_empty();
         self.capitulos_box.set_visible(tem);
         if !tem {
             return;
         }
         for (segundos, titulo) in capitulos.into_iter().take(40) {
+            self.capitulos_segundos.push(segundos);
             let rotulo = format!("{}  {}", formato::duracao(Some(segundos as u64)), titulo);
             let botao = gtk::Button::with_label(&rotulo);
             botao.add_css_class("flat");
