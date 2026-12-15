@@ -187,7 +187,8 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
                 &sender_qualidade,
                 Mensagem::DefinirQualidade(qualidade.clone()),
             );
-            menu_fechar.popdown();
+            let menu_fechar = menu_fechar.clone();
+            gtk::glib::idle_add_local_once(move || menu_fechar.popdown());
         });
         qualidade_grade.attach(&botao, (indice % 4) as i32, (indice / 4) as i32, 1, 1);
     }
@@ -217,7 +218,8 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
         let velocidade = velocidade_do_indice(indice as u32);
         botao.connect_clicked(move |_| {
             enviar(&sender_velocidade, Mensagem::DefinirVelocidade(velocidade));
-            menu_fechar.popdown();
+            let menu_fechar = menu_fechar.clone();
+            gtk::glib::idle_add_local_once(move || menu_fechar.popdown());
         });
         velocidade_grade.attach(&botao, (indice % 4) as i32, (indice / 4) as i32, 1, 1);
     }
@@ -254,7 +256,8 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
         let menu_fechar = menu_player.clone();
         botao.connect_clicked(move |_| {
             enviar(&sender_pulo, Mensagem::DefinirPuloSegundos(valor));
-            menu_fechar.popdown();
+            let menu_fechar = menu_fechar.clone();
+            gtk::glib::idle_add_local_once(move || menu_fechar.popdown());
         });
         pulo_grade.attach(&botao, indice as i32, 0, 1, 1);
     }
@@ -323,11 +326,14 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
 
     let menu_engrenagem = menu_player.clone();
     engrenagem.connect_clicked(move |_| {
-        if menu_engrenagem.is_visible() {
-            menu_engrenagem.popdown();
-        } else {
-            menu_engrenagem.popup();
-        }
+        let menu_engrenagem = menu_engrenagem.clone();
+        gtk::glib::idle_add_local_once(move || {
+            if menu_engrenagem.is_visible() {
+                menu_engrenagem.popdown();
+            } else {
+                menu_engrenagem.popup();
+            }
+        });
     });
     linha.append(&engrenagem);
 

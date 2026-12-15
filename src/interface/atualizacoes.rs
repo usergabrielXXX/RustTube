@@ -31,7 +31,8 @@ impl JanelaPrincipal {
                 // sozinho depois de o usuário fechar ou trocar o foco.
                 self.cancelar_debounce();
                 self.geracao_sugestoes += 1;
-                self.sugestoes_popover.popdown();
+                let pop = self.sugestoes_popover.clone();
+                gtk::glib::idle_add_local_once(move || pop.popdown());
             }
             Mensagem::TextoBusca(texto) => {
                 // Ao aceitar uma sugestão, o `set_text` emite `changed` duas

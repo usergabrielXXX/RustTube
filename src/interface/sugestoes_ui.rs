@@ -63,7 +63,8 @@ impl JanelaPrincipal {
     /// Fecha e esvazia o dropdown de sugestões.
     pub(super) fn limpar_sugestoes(&mut self) {
         self.cancelar_debounce();
-        self.sugestoes_popover.popdown();
+        let pop = self.sugestoes_popover.clone();
+        gtk::glib::idle_add_local_once(move || pop.popdown());
         while let Some(filho) = self.sugestoes_lista.first_child() {
             self.sugestoes_lista.remove(&filho);
         }
@@ -95,7 +96,8 @@ impl JanelaPrincipal {
         }
 
         if self.sugestoes.is_empty() {
-            self.sugestoes_popover.popdown();
+            let pop = self.sugestoes_popover.clone();
+            gtk::glib::idle_add_local_once(move || pop.popdown());
             return;
         }
 

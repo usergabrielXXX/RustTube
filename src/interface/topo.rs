@@ -314,23 +314,31 @@ pub(super) fn montar_topo(
     menu.set_parent(&avatar);
 
     // Fecha o menu ao escolher qualquer ação (os botões só existem aqui).
+    // O popdown é adiado para fora do clique, evitando o aviso de estado ativo
+    // quebrado do GTK quando o botão é desmontado/desativado durante o sinal.
     let mut filho = menu_caixa.first_child();
     while let Some(widget) = filho {
         let proximo = widget.next_sibling();
         if let Some(botao) = widget.downcast_ref::<gtk::Button>() {
             let menu_fechar = menu.clone();
-            botao.connect_clicked(move |_| menu_fechar.popdown());
+            botao.connect_clicked(move |_| {
+                let menu_fechar = menu_fechar.clone();
+                gtk::glib::idle_add_local_once(move || menu_fechar.popdown());
+            });
         }
         filho = proximo;
     }
 
     let menu_avatar = menu.clone();
     avatar.connect_clicked(move |_| {
-        if menu_avatar.is_visible() {
-            menu_avatar.popdown();
-        } else {
-            menu_avatar.popup();
-        }
+        let menu_avatar = menu_avatar.clone();
+        gtk::glib::idle_add_local_once(move || {
+            if menu_avatar.is_visible() {
+                menu_avatar.popdown();
+            } else {
+                menu_avatar.popup();
+            }
+        });
     });
 
     let fim = gtk::Box::new(gtk::Orientation::Horizontal, 10);
