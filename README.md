@@ -32,9 +32,9 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
 - **Sugestões de busca:** dropdown com histórico local (ícone de relógio e
   botão de remover) e sugestões do YouTube, com o termo digitado destacado;
   navegação por teclado e debounce de 200 ms.
-- **Interface polida:** grade virtualizada (`GtkGridView`) com colunas
-  responsivas (2–5) e miniaturas 16:9, toasts do libadwaita para ações rápidas,
-  e janelas nativas de “Atalhos do teclado” e “Sobre o RustTube”.
+- **Interface polida:** grade responsiva (1–5 colunas) com miniaturas 16:9,
+  toasts do libadwaita para ações rápidas, e janelas nativas de “Atalhos do
+  teclado” e “Sobre o RustTube”.
 - **Opções do player (engrenagem):** qualidade (automática/720p/480p/360p/
   1080p/melhor), velocidade (0,25x–2x), repetir vídeo, SponsorBlock, abrir canal,
   próximo da fila, log do mpv e parar a reprodução.
@@ -277,8 +277,13 @@ scripts/             utilitários (verificar ambiente, empacotar .deb)
 
 ## Documentos
 
-- [`PROCESSO.md`](PROCESSO.md): escopo, decisões, fases e riscos.
-- [`PROGRESSO.md`](PROGRESSO.md): diário de bordo com data, hora e fuso.
+- [`README.md`](README.md): visão geral, instalação e uso.
+- [`gui/relm4/LEIAME.md`](gui/relm4/LEIAME.md): guia da interface e dos
+  controles.
+- [`LICENSE`](LICENSE): licença MIT.
+
+Os arquivos `PROCESSO.md` e `PROGRESSO.md` são documentos locais de trabalho e
+não fazem parte do repositório.
 
 ## Componentes de terceiros
 
