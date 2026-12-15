@@ -32,6 +32,10 @@ fn colunas_para_largura(largura: i32) -> usize {
 enum Consulta {
     Tendencias,
     Busca(String),
+    /// Uploads de um canal (playlist de uploads).
+    CanalUploads(String),
+    /// Playlist aberta diretamente.
+    Playlist(String),
 }
 
 /// Item exibido no dropdown de sugestões da busca.
@@ -69,6 +73,11 @@ struct JanelaPrincipal {
     estado: gtk::Label,
     filtros: gtk::Box,
     categorias_dropdown: gtk::DropDown,
+    cabecalho_canal: gtk::Box,
+    canal_avatar: gtk::Label,
+    canal_titulo: gtk::Label,
+    canal_detalhe: gtk::Label,
+    canal_descricao: gtk::Label,
     coluna_direita: gtk::Box,
     titulo_lateral: gtk::Label,
     lista_lateral: gtk::Box,
@@ -79,6 +88,8 @@ struct JanelaPrincipal {
     video_atual: Option<String>,
     /// Canal do vídeo atual.
     canal_atual: Option<String>,
+    /// Playlist de uploads do canal atual (para paginação/abas).
+    canal_atual_uploads: Option<String>,
     /// Segmentos SponsorBlock do vídeo atual.
     segmentos: Vec<sponsorblock::Segmento>,
     /// Posição do último salto automático, para evitar laço de seek.
@@ -199,6 +210,11 @@ struct Widgets {
     estado: gtk::Label,
     filtros: gtk::Box,
     categorias_dropdown: gtk::DropDown,
+    cabecalho_canal: gtk::Box,
+    canal_avatar: gtk::Label,
+    canal_titulo: gtk::Label,
+    canal_detalhe: gtk::Label,
+    canal_descricao: gtk::Label,
     area_video: gtk::DrawingArea,
     revelador_video: gtk::Revealer,
     painel_assistindo: gtk::ScrolledWindow,
@@ -330,6 +346,22 @@ enum Mensagem {
     CategoriasCarregadas(Vec<youtube::CategoriaVideo>),
     TocarFila,
     AbrirCanal(String),
+    AbrirPlaylist(String),
+    MostrarUploadsCanal,
+    MostrarPlaylistsCanal,
+    PlaylistsCanalCarregadas {
+        geracao: u64,
+        canal_id: String,
+        playlists: Result<Vec<youtube::PlaylistResumo>, String>,
+    },
+    CabecalhoCanal(youtube::CanalResumo),
+    CanalUploadsProntos {
+        geracao: u64,
+        canal_id: String,
+        uploads_playlist: String,
+        videos: Vec<VideoResumo>,
+        proxima_pagina: Option<String>,
+    },
     TituloCabecalho {
         geracao: u64,
         texto: String,
@@ -424,6 +456,11 @@ impl SimpleComponent for JanelaPrincipal {
             estado: widgets.estado,
             filtros: widgets.filtros,
             categorias_dropdown: widgets.categorias_dropdown.clone(),
+            cabecalho_canal: widgets.cabecalho_canal,
+            canal_avatar: widgets.canal_avatar,
+            canal_titulo: widgets.canal_titulo,
+            canal_detalhe: widgets.canal_detalhe,
+            canal_descricao: widgets.canal_descricao,
             coluna_direita: widgets.coluna_direita,
             titulo_lateral: widgets.titulo_lateral,
             lista_lateral: widgets.lista_lateral,
@@ -431,6 +468,7 @@ impl SimpleComponent for JanelaPrincipal {
             barra,
             video_atual: None,
             canal_atual: None,
+            canal_atual_uploads: None,
             segmentos: Vec::new(),
             ultimo_salto: None,
             janela: root.clone(),

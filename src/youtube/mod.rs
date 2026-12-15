@@ -240,24 +240,42 @@ pub fn playlists_do_canal(id_canal: &str, limite: usize) -> Result<Vec<PlaylistR
 /// Lista vídeos de uma playlist (inclusive uploads do canal).
 #[allow(dead_code)]
 pub fn itens_playlist(id_playlist: &str, limite: usize) -> Result<Vec<VideoResumo>, Erro> {
+    Ok(itens_playlist_pagina(id_playlist, limite, None)?.videos)
+}
+
+/// Lista vídeos de uma playlist com paginação.
+pub fn itens_playlist_pagina(
+    id_playlist: &str,
+    limite: usize,
+    pagina: Option<&str>,
+) -> Result<PaginaVideos, Erro> {
     let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
-    let resposta = requisitar(
-        "playlistItems",
-        &[
-            ("part", "snippet,contentDetails"),
-            ("playlistId", id_playlist),
-            ("maxResults", limite.as_str()),
-        ],
-    )?;
+    let mut parametros: Vec<(&str, &str)> = vec![
+        ("part", "snippet,contentDetails"),
+        ("playlistId", id_playlist),
+        ("maxResults", limite.as_str()),
+    ];
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+    let resposta = requisitar("playlistItems", &parametros)?;
     let basicos = interpretar_itens_playlist(&resposta)?;
+    let proxima_pagina = texto_opcional(&resposta, "nextPageToken");
     if basicos.is_empty() {
-        return Ok(basicos);
+        return Ok(PaginaVideos {
+            videos: basicos,
+            proxima_pagina,
+        });
     }
     let ids: Vec<String> = basicos.iter().map(|v| v.id.clone()).collect();
-    match detalhes(&ids) {
-        Ok(detalhados) => Ok(reordenar(detalhados, &ids)),
-        Err(_) => Ok(basicos),
-    }
+    let videos = match detalhes(&ids) {
+        Ok(detalhados) => reordenar(detalhados, &ids),
+        Err(_) => basicos,
+    };
+    Ok(PaginaVideos {
+        videos,
+        proxima_pagina,
+    })
 }
 
 /// Regiões suportadas pela API (para configuração).

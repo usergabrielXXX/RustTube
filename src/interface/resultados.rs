@@ -5,9 +5,15 @@ use super::*;
 
 impl JanelaPrincipal {
     pub(super) fn carregar_tendencias(&mut self, sender: &ComponentSender<Self>) {
+        self.ocultar_cabecalho_canal();
         self.consulta = Consulta::Tendencias;
         self.definir_nav_ativo(Some("inicio"));
         self.carregar_consulta(false, sender);
+    }
+
+    pub(super) fn ocultar_cabecalho_canal(&mut self) {
+        self.cabecalho_canal.set_visible(false);
+        self.canal_atual_uploads = None;
     }
 
     /// Recarrega a busca atual após uma mudança de filtro. Em tendências ou
@@ -19,27 +25,14 @@ impl JanelaPrincipal {
     }
 
     pub(super) fn abrir_playlist(&mut self, lista: String, sender: &ComponentSender<Self>) {
-        self.geracao += 1;
-        let geracao = self.geracao;
-        self.cabecalho = format!("Playlist {lista}");
-        self.proxima_pagina = None;
-        self.botao_mais.set_visible(false);
-        self.atualizar_estado("Carregando playlist...", false);
-        let sender = sender.clone();
-        thread::spawn(move || {
-            let resultado = youtube::itens_playlist(&lista, 50).map(|v| (v, None));
-            enviar(
-                &sender,
-                Mensagem::Resultados {
-                    geracao,
-                    videos: resultado,
-                    anexar: false,
-                },
-            );
-        });
+        self.ocultar_cabecalho_canal();
+        self.consulta = Consulta::Playlist(lista);
+        self.definir_nav_ativo(None);
+        self.carregar_consulta(false, sender);
     }
 
     pub(super) fn carregar_inscricoes(&mut self, sender: &ComponentSender<Self>) {
+        self.ocultar_cabecalho_canal();
         self.geracao += 1;
         let geracao = self.geracao;
         self.cabecalho = "Inscrições (RSS)".to_string();
@@ -144,6 +137,7 @@ impl JanelaPrincipal {
                 return;
             }
         }
+        self.ocultar_cabecalho_canal();
         self.consulta = Consulta::Busca(termo.clone());
         self.definir_nav_ativo(None);
         let _ = biblioteca::registrar_busca(&termo);
@@ -167,10 +161,12 @@ impl JanelaPrincipal {
         self.cabecalho = match &consulta {
             Consulta::Tendencias => "Em alta no Brasil".to_string(),
             Consulta::Busca(termo) => format!("Resultados para “{termo}”"),
+            Consulta::CanalUploads(_) => self.cabecalho.clone(),
+            Consulta::Playlist(id) => format!("Playlist {id}"),
         };
         self.atualizar_titulo_lateral();
 
-        if !youtube::configurada() && !matches!(consulta, Consulta::Busca(_)) {
+        if !youtube::configurada() && matches!(consulta, Consulta::Tendencias) {
             self.atualizar_estado(
                 "A API do YouTube não está configurada; use a busca ou configure a chave.",
                 false,
@@ -185,6 +181,8 @@ impl JanelaPrincipal {
                 match &consulta {
                     Consulta::Busca(termo) => format!("Buscando por “{termo}”…"),
                     Consulta::Tendencias => "Carregando vídeos em alta no Brasil…".to_string(),
+                    Consulta::CanalUploads(_) => "Carregando vídeos do canal…".to_string(),
+                    Consulta::Playlist(_) => "Carregando playlist…".to_string(),
                 }
             },
             false,
@@ -209,6 +207,18 @@ impl JanelaPrincipal {
                     categoria.as_deref(),
                     fonte::LIMITE_INTERFACE,
                     Some(idioma.as_str()),
+                    pagina.as_deref(),
+                )
+                .map(|p| (p.videos, p.proxima_pagina)),
+                Consulta::CanalUploads(uploads) => youtube::itens_playlist_pagina(
+                    &uploads,
+                    fonte::LIMITE_INTERFACE,
+                    pagina.as_deref(),
+                )
+                .map(|p| (p.videos, p.proxima_pagina)),
+                Consulta::Playlist(lista) => youtube::itens_playlist_pagina(
+                    &lista,
+                    fonte::LIMITE_INTERFACE,
                     pagina.as_deref(),
                 )
                 .map(|p| (p.videos, p.proxima_pagina)),
@@ -695,6 +705,8 @@ impl JanelaPrincipal {
         let texto = match &self.consulta {
             Consulta::Busca(_) => "Resultados",
             Consulta::Tendencias => "A seguir",
+            Consulta::CanalUploads(_) => "Canal",
+            Consulta::Playlist(_) => "Playlist",
         };
         self.titulo_lateral.set_text(texto);
     }

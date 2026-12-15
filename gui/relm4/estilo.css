@@ -749,6 +749,23 @@ popover.menu-player togglebutton:checked {
   border-radius: 10px;
   padding: 10px;
 }
+/* Cabeçalho do canal */
+.cabecalho-canal {
+  background-color: #1A1A1A;
+  border: 1px solid #2A2A2A;
+  border-radius: 12px;
+  padding: 14px;
+}
+.canal-titulo {
+  color: #F5F5F5;
+  font-size: 20px;
+  font-weight: 700;
+}
+.canal-descricao {
+  color: #CFCFCF;
+  font-size: 13px;
+}
+
 .watch-comentarios-titulo {
   font-size: 16px;
   font-weight: 700;

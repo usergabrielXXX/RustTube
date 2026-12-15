@@ -492,6 +492,7 @@ impl JanelaPrincipal {
                 self.mostrar_toast(texto);
             }
             Mensagem::MostrarHistorico => {
+                self.ocultar_cabecalho_canal();
                 self.geracao += 1;
                 self.cabecalho = "Histórico".to_string();
                 self.proxima_pagina = None;
@@ -518,46 +519,50 @@ impl JanelaPrincipal {
                 self.definir_nav_ativo(None);
                 self.limpar_grade();
                 self.videos.clear();
+                self.cabecalho_canal.set_visible(false);
                 self.atualizar_estado("Carregando canal…", false);
                 let sender = sender.clone();
                 thread::spawn(move || {
-                    let resultado = (|| {
-                        let canais = youtube::canais_por_ids(std::slice::from_ref(&canal_id))?;
-                        let canal = canais.first().ok_or_else(|| Erro::RespostaInvalida {
-                            programa: "API do YouTube".to_string(),
-                            motivo: "canal não encontrado".to_string(),
-                        })?;
-                        let uploads = canal.uploads_playlist.clone().ok_or_else(|| {
-                            Erro::RespostaInvalida {
-                                programa: "API do YouTube".to_string(),
-                                motivo: "canal sem playlist de uploads".to_string(),
-                            }
-                        })?;
-                        let titulo = format!(
-                            "Canal: {} · {}",
-                            canal.titulo,
-                            formato::inscritos(canal.inscritos)
-                        );
-                        let videos = youtube::itens_playlist(&uploads, 50)?;
-                        Ok::<_, Erro>((titulo, videos))
-                    })();
+                    let resultado =
+                        (|| {
+                            let canais = youtube::canais_por_ids(std::slice::from_ref(&canal_id))?;
+                            let canal = canais.into_iter().next().ok_or_else(|| {
+                                Erro::RespostaInvalida {
+                                    programa: "API do YouTube".to_string(),
+                                    motivo: "canal não encontrado".to_string(),
+                                }
+                            })?;
+                            let uploads = canal.uploads_playlist.clone().ok_or_else(|| {
+                                Erro::RespostaInvalida {
+                                    programa: "API do YouTube".to_string(),
+                                    motivo: "canal sem playlist de uploads".to_string(),
+                                }
+                            })?;
+                            let pagina = youtube::itens_playlist_pagina(
+                                &uploads,
+                                fonte::LIMITE_INTERFACE,
+                                None,
+                            )?;
+                            Ok::<_, Erro>((canal, uploads, pagina))
+                        })();
                     match resultado {
-                        Ok((titulo, videos)) => {
+                        Ok((canal, uploads, pagina)) => {
+                            enviar(&sender, Mensagem::CabecalhoCanal(canal.clone()));
                             enviar(
                                 &sender,
                                 Mensagem::TituloCabecalho {
                                     geracao,
-                                    texto: titulo,
+                                    texto: format!("Canal: {}", canal.titulo),
                                 },
                             );
-                            enviar(
-                                &sender,
-                                Mensagem::Resultados {
-                                    geracao,
-                                    videos: Ok((videos, None)),
-                                    anexar: false,
-                                },
-                            );
+                            // Configura consulta para paginação dos uploads.
+                            let _ = sender.input_sender().send(Mensagem::CanalUploadsProntos {
+                                geracao,
+                                canal_id: canal.id.clone(),
+                                uploads_playlist: uploads,
+                                videos: pagina.videos,
+                                proxima_pagina: pagina.proxima_pagina,
+                            });
                         }
                         Err(erro) => {
                             enviar(
@@ -571,6 +576,120 @@ impl JanelaPrincipal {
                         }
                     }
                 });
+            }
+            Mensagem::CabecalhoCanal(canal) => {
+                self.canal_atual = Some(canal.id.clone());
+                self.canal_atual_uploads = canal.uploads_playlist.clone();
+                let inicial = canal
+                    .titulo
+                    .trim()
+                    .chars()
+                    .next()
+                    .map(|c| c.to_uppercase().collect::<String>())
+                    .unwrap_or_else(|| "?".to_string());
+                self.canal_avatar.set_text(&inicial);
+                self.canal_titulo.set_text(&canal.titulo);
+                self.canal_detalhe
+                    .set_text(&formato::inscritos(canal.inscritos));
+                let descricao = canal
+                    .descricao
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or("Sem descrição pública.");
+                self.canal_descricao.set_text(descricao);
+                self.cabecalho_canal.set_visible(true);
+            }
+            Mensagem::CanalUploadsProntos {
+                geracao,
+                canal_id,
+                uploads_playlist,
+                videos,
+                proxima_pagina,
+            } => {
+                if geracao != self.geracao {
+                    return;
+                }
+                self.canal_atual = Some(canal_id);
+                self.canal_atual_uploads = Some(uploads_playlist.clone());
+                self.consulta = Consulta::CanalUploads(uploads_playlist);
+                self.exibir_resultados(videos, proxima_pagina, false, &sender);
+            }
+            Mensagem::AbrirPlaylist(lista) => {
+                self.abrir_playlist(lista, &sender);
+            }
+            Mensagem::MostrarUploadsCanal => {
+                let Some(uploads) = self.canal_atual_uploads.clone() else {
+                    return;
+                };
+                self.consulta = Consulta::CanalUploads(uploads);
+                self.carregar_consulta(false, &sender);
+            }
+            Mensagem::MostrarPlaylistsCanal => {
+                let Some(canal_id) = self.canal_atual.clone() else {
+                    return;
+                };
+                self.geracao += 1;
+                let geracao = self.geracao;
+                self.proxima_pagina = None;
+                self.botao_mais.set_visible(false);
+                self.limpar_grade();
+                self.videos.clear();
+                self.atualizar_estado("Carregando playlists do canal…", false);
+                let sender_pl = sender.clone();
+                thread::spawn(move || {
+                    let playlists =
+                        youtube::playlists_do_canal(&canal_id, 25).map_err(|e| e.to_string());
+                    let _ = sender_pl
+                        .input_sender()
+                        .send(Mensagem::PlaylistsCanalCarregadas {
+                            geracao,
+                            canal_id,
+                            playlists,
+                        });
+                });
+            }
+            Mensagem::PlaylistsCanalCarregadas {
+                geracao,
+                canal_id,
+                playlists,
+            } => {
+                if geracao != self.geracao {
+                    return;
+                }
+                let _ = canal_id;
+                match playlists {
+                    Ok(listas) => {
+                        self.limpar_grade();
+                        self.videos.clear();
+                        self.proxima_pagina = None;
+                        self.botao_mais.set_visible(false);
+                        if listas.is_empty() {
+                            self.atualizar_estado("Este canal não tem playlists públicas.", false);
+                            return;
+                        }
+                        self.atualizar_estado(
+                            &format!("{} playlists encontradas.", listas.len()),
+                            false,
+                        );
+                        for (indice, pl) in listas.iter().enumerate() {
+                            let cartao = super::cartoes::montar_cartao_playlist(pl, &sender);
+                            let colunas = self.colunas.max(1);
+                            self.grade.attach(
+                                &cartao,
+                                (indice % colunas) as i32,
+                                (indice / colunas) as i32,
+                                1,
+                                1,
+                            );
+                            self.cartoes.push(cartao);
+                        }
+                    }
+                    Err(erro) => self.atualizar_estado(
+                        &format!("Não foi possível carregar playlists: {erro}"),
+                        true,
+                    ),
+                }
             }
             Mensagem::TituloCabecalho { geracao, texto } => {
                 if geracao == self.geracao {
@@ -670,6 +789,7 @@ impl JanelaPrincipal {
                     match self.consulta.clone() {
                         Consulta::Tendencias => self.carregar_tendencias(&sender),
                         Consulta::Busca(t) => self.carregar_busca(t, &sender),
+                        Consulta::CanalUploads(_) | Consulta::Playlist(_) => {}
                     }
                 }
             }

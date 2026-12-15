@@ -191,11 +191,13 @@ pub(super) fn montar_corpo(
     let (revelador_video, area_video) = montar_area_video();
 
     let (filtros, categorias_dropdown) = montar_filtros(sender);
+    let cabecalho_canal = montar_cabecalho_canal(sender);
 
     // Vídeo e barra ficam juntos, fixos no topo; a lista rola abaixo.
     principal.append(&revelador_video);
     principal.append(barra);
     principal.append(&filtros);
+    principal.append(&cabecalho_canal.caixa);
 
     let conteudo = gtk::Box::new(gtk::Orientation::Vertical, 0);
     conteudo.add_css_class("conteudo");
@@ -284,6 +286,11 @@ pub(super) fn montar_corpo(
             estado,
             filtros,
             categorias_dropdown,
+            cabecalho_canal: cabecalho_canal.caixa,
+            canal_avatar: cabecalho_canal.avatar,
+            canal_titulo: cabecalho_canal.titulo,
+            canal_detalhe: cabecalho_canal.detalhe,
+            canal_descricao: cabecalho_canal.descricao,
             area_video,
             revelador_video,
             painel_assistindo,
@@ -605,6 +612,85 @@ pub(super) fn montar_coluna_direita(
 
     let _ = sender;
     (coluna, titulo, lista)
+}
+
+pub(super) struct CabecalhoCanalWidgets {
+    pub caixa: gtk::Box,
+    pub avatar: gtk::Label,
+    pub titulo: gtk::Label,
+    pub detalhe: gtk::Label,
+    pub descricao: gtk::Label,
+}
+
+pub(super) fn montar_cabecalho_canal(
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> CabecalhoCanalWidgets {
+    let caixa = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    caixa.add_css_class("cabecalho-canal");
+    caixa.set_margin_start(16);
+    caixa.set_margin_end(16);
+    caixa.set_margin_top(8);
+    caixa.set_margin_bottom(8);
+    caixa.set_visible(false);
+
+    let topo = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let avatar = gtk::Label::new(Some("?"));
+    avatar.add_css_class("avatar-canal");
+    avatar.add_css_class("avatar-1");
+    avatar.set_size_request(56, 56);
+    avatar.set_halign(gtk::Align::Center);
+    avatar.set_valign(gtk::Align::Start);
+    topo.append(&avatar);
+
+    let textos = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    textos.set_hexpand(true);
+    let titulo = gtk::Label::new(Some("Canal"));
+    titulo.add_css_class("canal-titulo");
+    titulo.set_xalign(0.0);
+    titulo.set_wrap(true);
+    textos.append(&titulo);
+
+    let detalhe = gtk::Label::new(None);
+    detalhe.add_css_class("meta");
+    detalhe.set_xalign(0.0);
+    detalhe.set_wrap(true);
+    textos.append(&detalhe);
+
+    let descricao = gtk::Label::new(None);
+    descricao.add_css_class("canal-descricao");
+    descricao.set_xalign(0.0);
+    descricao.set_wrap(true);
+    descricao.set_lines(2);
+    descricao.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    textos.append(&descricao);
+    topo.append(&textos);
+    caixa.append(&topo);
+
+    let acoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let botao_uploads = gtk::Button::with_label("Vídeos");
+    botao_uploads.add_css_class("flat");
+    let s = sender.clone();
+    botao_uploads.connect_clicked(move |_| {
+        let _ = s.input_sender().send(Mensagem::MostrarUploadsCanal);
+    });
+    acoes.append(&botao_uploads);
+
+    let botao_playlists = gtk::Button::with_label("Playlists");
+    botao_playlists.add_css_class("flat");
+    let s = sender.clone();
+    botao_playlists.connect_clicked(move |_| {
+        let _ = s.input_sender().send(Mensagem::MostrarPlaylistsCanal);
+    });
+    acoes.append(&botao_playlists);
+    caixa.append(&acoes);
+
+    CabecalhoCanalWidgets {
+        caixa,
+        avatar,
+        titulo,
+        detalhe,
+        descricao,
+    }
 }
 
 pub(super) fn montar_area_video() -> (gtk::Revealer, gtk::DrawingArea) {

@@ -525,6 +525,77 @@ pub(super) fn extrair_parametro_url(texto: &str, nome: &str) -> Option<String> {
     None
 }
 
+/// Monta um cartão simples para uma playlist do canal.
+pub(super) fn montar_cartao_playlist(
+    playlist: &youtube::PlaylistResumo,
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> gtk::Box {
+    let cartao = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    cartao.add_css_class("cartao");
+    cartao.set_hexpand(true);
+    cartao.set_width_request(0);
+    cartao.set_cursor_from_name(Some("pointer"));
+
+    let miniatura = gtk::Grid::new();
+    miniatura.add_css_class("miniatura");
+    miniatura.set_overflow(gtk::Overflow::Hidden);
+    miniatura.set_hexpand(true);
+
+    let fundo = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    fundo.add_css_class("logo-nome");
+    fundo.set_halign(gtk::Align::Center);
+    fundo.set_valign(gtk::Align::Center);
+    let texto = gtk::Label::new(Some("Playlist"));
+    texto.add_css_class("logo-nome");
+    fundo.append(&texto);
+    miniatura.attach(&fundo, 0, 0, 1, 1);
+
+    if let Some(qtd) = playlist.quantidade_videos {
+        let etiqueta = etiqueta_miniatura(&format!("{qtd} vídeos"));
+        miniatura.attach(&etiqueta, 0, 0, 1, 1);
+    }
+
+    let moldura = gtk::AspectFrame::new(0.5, 0.5, 16.0 / 9.0, false);
+    moldura.add_css_class("miniatura-moldura");
+    moldura.set_hexpand(true);
+    moldura.set_overflow(gtk::Overflow::Hidden);
+    moldura.set_child(Some(&miniatura));
+    cartao.append(&moldura);
+
+    let info = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    info.set_margin_top(10);
+
+    let titulo = gtk::Label::new(Some(&playlist.titulo));
+    titulo.add_css_class("titulo-video");
+    titulo.set_wrap(true);
+    titulo.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    titulo.set_lines(2);
+    titulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    titulo.set_xalign(0.0);
+    info.append(&titulo);
+
+    let canal = playlist.canal.as_deref().unwrap_or("Canal");
+    let meta = gtk::Label::new(Some(canal));
+    meta.add_css_class("meta");
+    meta.set_xalign(0.0);
+    meta.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    info.append(&meta);
+
+    cartao.append(&info);
+
+    let clique = gtk::GestureClick::new();
+    let sender_clique = sender.clone();
+    let id = playlist.id.clone();
+    clique.connect_released(move |_, _, _, _| {
+        let _ = sender_clique
+            .input_sender()
+            .send(Mensagem::AbrirPlaylist(id.clone()));
+    });
+    cartao.add_controller(clique);
+
+    cartao
+}
+
 #[cfg(test)]
 mod testes {
     use super::realcar_termo;
