@@ -153,6 +153,13 @@ impl JanelaPrincipal {
             repetir: Some(self.repetir),
             barra_lateral_recolhida: Some(self.barra_lateral_recolhida),
             pulo_segundos: Some(self.pulo_segundos),
+            ordem_busca: Some(self.ordem_busca.clone()),
+            duracao_busca: Some(self.duracao_busca.clone()),
+            ao_vivo_busca: Some(self.ao_vivo_busca),
+            definicao_busca: Some(self.definicao_busca.clone()),
+            legenda_busca: Some(self.legenda_busca),
+            incorporavel_busca: Some(self.incorporavel_busca),
+            periodo_busca: Some(self.periodo_busca.clone()),
         });
     }
 

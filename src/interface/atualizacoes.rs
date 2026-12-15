@@ -139,7 +139,34 @@ impl JanelaPrincipal {
             Mensagem::CarregarMais => {
                 if self.proxima_pagina.is_some() && !self.carregando_mais {
                     self.carregando_mais = true;
-                    self.carregar_consulta(true, &sender);
+                    if self.modo_playlists_canal {
+                        let Some(canal_id) = self.canal_atual.clone() else {
+                            self.carregando_mais = false;
+                            return;
+                        };
+                        let Some(pagina) = self.proxima_pagina.clone() else {
+                            self.carregando_mais = false;
+                            return;
+                        };
+                        let geracao = self.geracao;
+                        let sender_pl = sender.clone();
+                        thread::spawn(move || {
+                            let playlists =
+                                youtube::playlists_do_canal_pagina(&canal_id, 25, Some(&pagina))
+                                    .map_err(|e| e.to_string());
+                            let _ =
+                                sender_pl
+                                    .input_sender()
+                                    .send(Mensagem::PlaylistsCanalCarregadas {
+                                        geracao,
+                                        canal_id,
+                                        playlists,
+                                        anexar: true,
+                                    });
+                        });
+                    } else {
+                        self.carregar_consulta(true, &sender);
+                    }
                 }
             }
             Mensagem::ReflowGrade => {
@@ -647,8 +674,20 @@ impl JanelaPrincipal {
                 let Some(uploads) = self.canal_atual_uploads.clone() else {
                     return;
                 };
+                self.modo_playlists_canal = false;
                 self.consulta = Consulta::CanalUploads(uploads);
                 self.carregar_consulta(false, &sender);
+            }
+            Mensagem::InscreverCanalAtual => {
+                let Some(canal_id) = self.canal_atual.clone() else {
+                    self.mostrar_toast("Nenhum canal selecionado.");
+                    return;
+                };
+                let url = format!("https://www.youtube.com/feeds/videos.xml?channel_id={canal_id}");
+                match biblioteca::adicionar_inscricao(&url) {
+                    Ok(()) => self.mostrar_toast("Inscrição RSS adicionada."),
+                    Err(e) => self.mostrar_erro("Falha ao inscrever", &e),
+                }
             }
             Mensagem::MostrarPlaylistsCanal => {
                 let Some(canal_id) = self.canal_atual.clone() else {
@@ -660,17 +699,19 @@ impl JanelaPrincipal {
                 self.botao_mais.set_visible(false);
                 self.limpar_grade();
                 self.videos.clear();
+                self.modo_playlists_canal = true;
                 self.atualizar_estado("Carregando playlists do canal…", false);
                 let sender_pl = sender.clone();
                 thread::spawn(move || {
-                    let playlists =
-                        youtube::playlists_do_canal(&canal_id, 25).map_err(|e| e.to_string());
+                    let playlists = youtube::playlists_do_canal_pagina(&canal_id, 25, None)
+                        .map_err(|e| e.to_string());
                     let _ = sender_pl
                         .input_sender()
                         .send(Mensagem::PlaylistsCanalCarregadas {
                             geracao,
                             canal_id,
                             playlists,
+                            anexar: false,
                         });
                 });
             }
@@ -678,26 +719,33 @@ impl JanelaPrincipal {
                 geracao,
                 canal_id,
                 playlists,
+                anexar,
             } => {
                 if geracao != self.geracao {
                     return;
                 }
                 let _ = canal_id;
+                self.carregando_mais = false;
                 match playlists {
-                    Ok(listas) => {
-                        self.limpar_grade();
-                        self.videos.clear();
-                        self.proxima_pagina = None;
-                        self.botao_mais.set_visible(false);
-                        if listas.is_empty() {
+                    Ok((listas, proxima)) => {
+                        if !anexar {
+                            self.limpar_grade();
+                            self.videos.clear();
+                        }
+                        self.modo_playlists_canal = true;
+                        self.proxima_pagina = proxima;
+                        self.botao_mais.set_visible(self.proxima_pagina.is_some());
+                        if listas.is_empty() && !anexar {
                             self.atualizar_estado("Este canal não tem playlists públicas.", false);
                             return;
                         }
+                        let inicio = self.cartoes.len();
                         self.atualizar_estado(
-                            &format!("{} playlists encontradas.", listas.len()),
+                            &format!("{} playlists carregadas.", inicio + listas.len()),
                             false,
                         );
-                        for (indice, pl) in listas.iter().enumerate() {
+                        for (i, pl) in listas.iter().enumerate() {
+                            let indice = inicio + i;
                             let cartao = super::cartoes::montar_cartao_playlist(pl, &sender);
                             let colunas = self.colunas.max(1);
                             self.grade.attach(
@@ -765,6 +813,7 @@ impl JanelaPrincipal {
             }
             Mensagem::DefinirFiltroOrdem(v) => {
                 self.ordem_busca = v;
+                self.salvar_preferencias();
                 if let Consulta::Busca(t) = &self.consulta.clone() {
                     let t = t.clone();
                     self.carregar_busca(t, &sender);
@@ -772,6 +821,7 @@ impl JanelaPrincipal {
             }
             Mensagem::DefinirFiltroDuracao(v) => {
                 self.duracao_busca = v;
+                self.salvar_preferencias();
                 if let Consulta::Busca(t) = &self.consulta.clone() {
                     let t = t.clone();
                     self.carregar_busca(t, &sender);
@@ -779,6 +829,7 @@ impl JanelaPrincipal {
             }
             Mensagem::DefinirFiltroAoVivo(v) => {
                 self.ao_vivo_busca = v;
+                self.salvar_preferencias();
                 if let Consulta::Busca(t) = &self.consulta.clone() {
                     let t = t.clone();
                     self.carregar_busca(t, &sender);
@@ -786,18 +837,22 @@ impl JanelaPrincipal {
             }
             Mensagem::DefinirFiltroDefinicao(v) => {
                 self.definicao_busca = v;
+                self.salvar_preferencias();
                 self.recarregar_busca_atual(&sender);
             }
             Mensagem::DefinirFiltroLegenda(v) => {
                 self.legenda_busca = v;
+                self.salvar_preferencias();
                 self.recarregar_busca_atual(&sender);
             }
             Mensagem::DefinirFiltroIncorporavel(v) => {
                 self.incorporavel_busca = v;
+                self.salvar_preferencias();
                 self.recarregar_busca_atual(&sender);
             }
             Mensagem::DefinirFiltroPeriodo(v) => {
                 self.periodo_busca = v;
+                self.salvar_preferencias();
                 self.recarregar_busca_atual(&sender);
             }
             Mensagem::Aviso(texto) => {
@@ -946,30 +1001,35 @@ impl JanelaPrincipal {
                 };
                 botao.set_sensitive(false);
                 botao.set_label("Carregando respostas…");
+                let pagina = self.proximas_paginas_respostas.get(&id_comentario).cloned();
+                let anexar = pagina.is_some();
                 let sender_res = sender.clone();
                 std::thread::spawn(move || {
-                    let respostas = youtube::listar_respostas_comentario(&id_comentario, 20)
-                        .map_err(|e| e.to_string());
+                    let respostas =
+                        youtube::listar_respostas_comentario(&id_comentario, 20, pagina.as_deref())
+                            .map_err(|e| e.to_string());
                     let _ =
                         sender_res
                             .input_sender()
                             .send(Mensagem::RespostasComentarioCarregadas {
                                 id_comentario,
                                 respostas,
+                                anexar,
                             });
                 });
             }
             Mensagem::RespostasComentarioCarregadas {
                 id_comentario,
                 respostas,
+                anexar,
             } => {
                 let Some((caixa, botao)) = self.caixas_respostas.get(&id_comentario).cloned()
                 else {
                     return;
                 };
                 match respostas {
-                    Ok(itens) => {
-                        for resposta in &itens {
+                    Ok(pagina) => {
+                        for resposta in &pagina.comentarios {
                             caixa.append(
                                 &super::resultados::montar_card_comentario(
                                     resposta, false, &sender,
@@ -977,10 +1037,20 @@ impl JanelaPrincipal {
                                 .0,
                             );
                         }
-                        if itens.is_empty() {
-                            botao.set_label("Sem respostas");
+                        if let Some(proxima) = pagina.proxima_pagina {
+                            self.proximas_paginas_respostas
+                                .insert(id_comentario, proxima);
+                            botao.set_label("Carregar mais respostas");
+                            botao.set_sensitive(true);
+                            botao.set_visible(true);
                         } else {
-                            botao.set_visible(false);
+                            self.proximas_paginas_respostas.remove(&id_comentario);
+                            if pagina.comentarios.is_empty() && !anexar {
+                                botao.set_label("Sem respostas");
+                                botao.set_sensitive(false);
+                            } else {
+                                botao.set_visible(false);
+                            }
                         }
                     }
                     Err(_) => {

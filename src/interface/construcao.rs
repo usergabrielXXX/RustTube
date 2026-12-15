@@ -190,7 +190,29 @@ pub(super) fn montar_corpo(
 
     let (revelador_video, area_video) = montar_area_video();
 
-    let (filtros, categorias_dropdown) = montar_filtros(sender);
+    let prefs = biblioteca::carregar_preferencias();
+    let filtros_iniciais = FiltrosIniciais {
+        ordem: prefs
+            .ordem_busca
+            .clone()
+            .unwrap_or_else(|| "relevance".to_string()),
+        duracao: prefs
+            .duracao_busca
+            .clone()
+            .unwrap_or_else(|| "any".to_string()),
+        ao_vivo: prefs.ao_vivo_busca.unwrap_or(false),
+        definicao: prefs
+            .definicao_busca
+            .clone()
+            .unwrap_or_else(|| "any".to_string()),
+        legenda: prefs.legenda_busca.unwrap_or(false),
+        incorporavel: prefs.incorporavel_busca.unwrap_or(false),
+        periodo: prefs
+            .periodo_busca
+            .clone()
+            .unwrap_or_else(|| "any".to_string()),
+    };
+    let (filtros, categorias_dropdown) = montar_filtros(sender, &filtros_iniciais);
     let cabecalho_canal = montar_cabecalho_canal(sender);
 
     // Vídeo e barra ficam juntos, fixos no topo; a lista rola abaixo.
@@ -320,8 +342,19 @@ pub(super) fn montar_corpo(
     )
 }
 
+pub(super) struct FiltrosIniciais {
+    pub ordem: String,
+    pub duracao: String,
+    pub ao_vivo: bool,
+    pub definicao: String,
+    pub legenda: bool,
+    pub incorporavel: bool,
+    pub periodo: String,
+}
+
 pub(super) fn montar_filtros(
     sender: &ComponentSender<JanelaPrincipal>,
+    iniciais: &FiltrosIniciais,
 ) -> (gtk::Box, gtk::DropDown) {
     // Duas linhas: a primeira vale para tendências e busca; a segunda refina
     // apenas a busca.
@@ -346,7 +379,12 @@ pub(super) fn montar_filtros(
     primeira.append(&categoria);
 
     let ordem = gtk::DropDown::from_strings(&["Relevância", "Data", "Visualizações", "Avaliação"]);
-    ordem.set_selected(0);
+    ordem.set_selected(match iniciais.ordem.as_str() {
+        "date" => 1,
+        "viewCount" => 2,
+        "rating" => 3,
+        _ => 0,
+    });
     let s = sender.clone();
     ordem.connect_selected_notify(move |d| {
         let v = match d.selected() {
@@ -365,7 +403,12 @@ pub(super) fn montar_filtros(
         "Média (4-20)",
         "Longa (>20)",
     ]);
-    duracao.set_selected(0);
+    duracao.set_selected(match iniciais.duracao.as_str() {
+        "short" => 1,
+        "medium" => 2,
+        "long" => 3,
+        _ => 0,
+    });
     let s = sender.clone();
     duracao.connect_selected_notify(move |d| {
         let v = match d.selected() {
@@ -379,6 +422,7 @@ pub(super) fn montar_filtros(
     primeira.append(&duracao);
 
     let ao_vivo = gtk::CheckButton::with_label("Ao vivo");
+    ao_vivo.set_active(iniciais.ao_vivo);
     let s = sender.clone();
     ao_vivo.connect_toggled(move |c| {
         enviar(&s, Mensagem::DefinirFiltroAoVivo(c.is_active()));
@@ -394,7 +438,11 @@ pub(super) fn montar_filtros(
     segunda.append(&rotulo_refinar);
 
     let definicao = gtk::DropDown::from_strings(&["Qualquer definição", "HD", "Somente SD"]);
-    definicao.set_selected(0);
+    definicao.set_selected(match iniciais.definicao.as_str() {
+        "high" => 1,
+        "standard" => 2,
+        _ => 0,
+    });
     definicao.set_tooltip_text(Some("Qualidade do vídeo"));
     let s = sender.clone();
     definicao.connect_selected_notify(move |d| {
@@ -409,6 +457,7 @@ pub(super) fn montar_filtros(
 
     let legenda = gtk::CheckButton::with_label("Com legenda");
     legenda.set_tooltip_text(Some("Somente vídeos com legenda"));
+    legenda.set_active(iniciais.legenda);
     let s = sender.clone();
     legenda.connect_toggled(move |c| {
         enviar(&s, Mensagem::DefinirFiltroLegenda(c.is_active()));
@@ -417,6 +466,7 @@ pub(super) fn montar_filtros(
 
     let incorporavel = gtk::CheckButton::with_label("Incorporável");
     incorporavel.set_tooltip_text(Some("Somente vídeos que podem ser incorporados"));
+    incorporavel.set_active(iniciais.incorporavel);
     let s = sender.clone();
     incorporavel.connect_toggled(move |c| {
         enviar(&s, Mensagem::DefinirFiltroIncorporavel(c.is_active()));
@@ -430,7 +480,13 @@ pub(super) fn montar_filtros(
         "Últimos 7 dias",
         "Últimos 30 dias",
     ]);
-    periodo.set_selected(0);
+    periodo.set_selected(match iniciais.periodo.as_str() {
+        "hour" => 1,
+        "day" => 2,
+        "week" => 3,
+        "month" => 4,
+        _ => 0,
+    });
     periodo.set_tooltip_text(Some("Data de publicação"));
     let s = sender.clone();
     periodo.connect_selected_notify(move |d| {
@@ -682,6 +738,14 @@ pub(super) fn montar_cabecalho_canal(
         let _ = s.input_sender().send(Mensagem::MostrarPlaylistsCanal);
     });
     acoes.append(&botao_playlists);
+
+    let botao_inscrever = gtk::Button::with_label("Inscrever (RSS)");
+    botao_inscrever.add_css_class("flat");
+    let s = sender.clone();
+    botao_inscrever.connect_clicked(move |_| {
+        let _ = s.input_sender().send(Mensagem::InscreverCanalAtual);
+    });
+    acoes.append(&botao_inscrever);
     caixa.append(&acoes);
 
     CabecalhoCanalWidgets {

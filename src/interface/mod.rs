@@ -90,6 +90,8 @@ struct JanelaPrincipal {
     canal_atual: Option<String>,
     /// Playlist de uploads do canal atual (para paginação/abas).
     canal_atual_uploads: Option<String>,
+    /// Quando verdadeiro, a grade mostra playlists do canal (não vídeos).
+    modo_playlists_canal: bool,
     /// Segmentos SponsorBlock do vídeo atual.
     segmentos: Vec<sponsorblock::Segmento>,
     /// Posição do último salto automático, para evitar laço de seek.
@@ -123,6 +125,8 @@ struct JanelaPrincipal {
     comentarios_ordem: String,
     /// Caixas onde as respostas de cada comentário são exibidas.
     caixas_respostas: std::collections::HashMap<String, (gtk::Box, gtk::Button)>,
+    /// Próxima página de respostas por comentário.
+    proximas_paginas_respostas: std::collections::HashMap<String, String>,
     /// Volume atual conhecido (0-130).
     volume_atual: f64,
     /// Volume para restaurar ao sair do mudo.
@@ -354,10 +358,12 @@ enum Mensagem {
     },
     MostrarUploadsCanal,
     MostrarPlaylistsCanal,
+    InscreverCanalAtual,
     PlaylistsCanalCarregadas {
         geracao: u64,
         canal_id: String,
-        playlists: Result<Vec<youtube::PlaylistResumo>, String>,
+        playlists: Result<(Vec<youtube::PlaylistResumo>, Option<String>), String>,
+        anexar: bool,
     },
     CabecalhoCanal(youtube::CanalResumo),
     CanalUploadsProntos {
@@ -392,7 +398,8 @@ enum Mensagem {
     CarregarRespostasComentario(String),
     RespostasComentarioCarregadas {
         id_comentario: String,
-        respostas: Result<Vec<youtube::ComentarioVideo>, String>,
+        respostas: Result<youtube::PaginaComentarios, String>,
+        anexar: bool,
     },
     AlternarDescricao,
     AbrirCanalAtual,
@@ -474,6 +481,7 @@ impl SimpleComponent for JanelaPrincipal {
             video_atual: None,
             canal_atual: None,
             canal_atual_uploads: None,
+            modo_playlists_canal: false,
             segmentos: Vec::new(),
             ultimo_salto: None,
             janela: root.clone(),
@@ -496,6 +504,7 @@ impl SimpleComponent for JanelaPrincipal {
             comentarios_proxima_pagina: None,
             comentarios_ordem: "relevance".to_string(),
             caixas_respostas: std::collections::HashMap::new(),
+            proximas_paginas_respostas: std::collections::HashMap::new(),
             volume_atual: volume_inicial,
             volume_antes_mudo: if volume_inicial > 0.0 {
                 volume_inicial
@@ -517,13 +526,25 @@ impl SimpleComponent for JanelaPrincipal {
             barra_lateral_recolhida: prefs.barra_lateral_recolhida.unwrap_or(false),
             botao_mais: widgets.botao_mais,
             carregando_mais: false,
-            ordem_busca: "relevance".to_string(),
-            duracao_busca: "any".to_string(),
-            ao_vivo_busca: false,
-            definicao_busca: "any".to_string(),
-            legenda_busca: false,
-            incorporavel_busca: false,
-            periodo_busca: "any".to_string(),
+            ordem_busca: prefs
+                .ordem_busca
+                .clone()
+                .unwrap_or_else(|| "relevance".to_string()),
+            duracao_busca: prefs
+                .duracao_busca
+                .clone()
+                .unwrap_or_else(|| "any".to_string()),
+            ao_vivo_busca: prefs.ao_vivo_busca.unwrap_or(false),
+            definicao_busca: prefs
+                .definicao_busca
+                .clone()
+                .unwrap_or_else(|| "any".to_string()),
+            legenda_busca: prefs.legenda_busca.unwrap_or(false),
+            incorporavel_busca: prefs.incorporavel_busca.unwrap_or(false),
+            periodo_busca: prefs
+                .periodo_busca
+                .clone()
+                .unwrap_or_else(|| "any".to_string()),
             categoria: None,
             categorias_ids: Vec::new(),
             fila: Vec::new(),

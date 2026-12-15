@@ -14,6 +14,7 @@ impl JanelaPrincipal {
     pub(super) fn ocultar_cabecalho_canal(&mut self) {
         self.cabecalho_canal.set_visible(false);
         self.canal_atual_uploads = None;
+        self.modo_playlists_canal = false;
     }
 
     /// Recarrega a busca atual após uma mudança de filtro. Em tendências ou
@@ -362,6 +363,7 @@ impl JanelaPrincipal {
         anexar: bool,
         sender: &ComponentSender<Self>,
     ) {
+        self.modo_playlists_canal = false;
         if !anexar {
             self.limpar_grade();
             self.videos.clear();
@@ -684,6 +686,7 @@ impl JanelaPrincipal {
 
     pub(super) fn limpar_comentarios(&mut self) {
         self.caixas_respostas.clear();
+        self.proximas_paginas_respostas.clear();
         while let Some(filho) = self.comentarios_box.first_child() {
             self.comentarios_box.remove(&filho);
         }

@@ -214,6 +214,14 @@ pub struct Preferencias {
     pub barra_lateral_recolhida: Option<bool>,
     /// Intervalo (segundos) dos botões/atalhos de avanço e retrocesso.
     pub pulo_segundos: Option<u32>,
+    /// Filtros de busca.
+    pub ordem_busca: Option<String>,
+    pub duracao_busca: Option<String>,
+    pub ao_vivo_busca: Option<bool>,
+    pub definicao_busca: Option<String>,
+    pub legenda_busca: Option<bool>,
+    pub incorporavel_busca: Option<bool>,
+    pub periodo_busca: Option<String>,
 }
 
 /// Versão do formato de `preferencias.json` (migrações incrementais).
@@ -242,6 +250,25 @@ pub fn carregar_preferencias() -> Preferencias {
             .get("pulo_segundos")
             .and_then(Value::as_u64)
             .map(|n| n as u32),
+        ordem_busca: v
+            .get("ordem_busca")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        duracao_busca: v
+            .get("duracao_busca")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        ao_vivo_busca: v.get("ao_vivo_busca").and_then(Value::as_bool),
+        definicao_busca: v
+            .get("definicao_busca")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        legenda_busca: v.get("legenda_busca").and_then(Value::as_bool),
+        incorporavel_busca: v.get("incorporavel_busca").and_then(Value::as_bool),
+        periodo_busca: v
+            .get("periodo_busca")
+            .and_then(Value::as_str)
+            .map(str::to_string),
     }
 }
 
@@ -278,6 +305,27 @@ pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
     }
     if let Some(v) = prefs.pulo_segundos {
         obj.insert("pulo_segundos".to_string(), json!(v));
+    }
+    if let Some(v) = &prefs.ordem_busca {
+        obj.insert("ordem_busca".to_string(), json!(v));
+    }
+    if let Some(v) = &prefs.duracao_busca {
+        obj.insert("duracao_busca".to_string(), json!(v));
+    }
+    if let Some(v) = prefs.ao_vivo_busca {
+        obj.insert("ao_vivo_busca".to_string(), json!(v));
+    }
+    if let Some(v) = &prefs.definicao_busca {
+        obj.insert("definicao_busca".to_string(), json!(v));
+    }
+    if let Some(v) = prefs.legenda_busca {
+        obj.insert("legenda_busca".to_string(), json!(v));
+    }
+    if let Some(v) = prefs.incorporavel_busca {
+        obj.insert("incorporavel_busca".to_string(), json!(v));
+    }
+    if let Some(v) = &prefs.periodo_busca {
+        obj.insert("periodo_busca".to_string(), json!(v));
     }
     let corpo =
         serde_json::to_string_pretty(&Value::Object(obj)).map_err(|e| Erro::RespostaInvalida {

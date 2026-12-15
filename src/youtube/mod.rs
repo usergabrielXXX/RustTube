@@ -247,16 +247,28 @@ pub fn canal_por_handle(handle: &str) -> Result<Option<CanalResumo>, Erro> {
 /// Lista playlists públicas de um canal.
 #[allow(dead_code)]
 pub fn playlists_do_canal(id_canal: &str, limite: usize) -> Result<Vec<PlaylistResumo>, Erro> {
+    Ok(playlists_do_canal_pagina(id_canal, limite, None)?.0)
+}
+
+/// Lista playlists públicas de um canal com paginação.
+pub fn playlists_do_canal_pagina(
+    id_canal: &str,
+    limite: usize,
+    pagina: Option<&str>,
+) -> Result<(Vec<PlaylistResumo>, Option<String>), Erro> {
     let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
-    let resposta = requisitar(
-        "playlists",
-        &[
-            ("part", "snippet,contentDetails"),
-            ("channelId", id_canal),
-            ("maxResults", limite.as_str()),
-        ],
-    )?;
-    Ok(interpretar_playlists(&resposta))
+    let mut parametros: Vec<(&str, &str)> = vec![
+        ("part", "snippet,contentDetails"),
+        ("channelId", id_canal),
+        ("maxResults", limite.as_str()),
+    ];
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+    let resposta = requisitar("playlists", &parametros)?;
+    let playlists = interpretar_playlists(&resposta);
+    let proxima = texto_opcional(&resposta, "nextPageToken");
+    Ok((playlists, proxima))
 }
 
 /// Lista vídeos de uma playlist (inclusive uploads do canal).
@@ -504,16 +516,21 @@ pub fn listar_comentarios_publicos(
 pub fn listar_respostas_comentario(
     id_comentario: &str,
     limite: usize,
-) -> Result<Vec<ComentarioVideo>, Erro> {
+    pagina: Option<&str>,
+) -> Result<PaginaComentarios, Erro> {
     let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
-    let resposta = requisitar(
-        "comments",
-        &[
-            ("part", "snippet"),
-            ("parentId", id_comentario),
-            ("maxResults", limite.as_str()),
-            ("textFormat", "plainText"),
-        ],
-    )?;
-    Ok(interpretar_respostas(&resposta))
+    let mut parametros: Vec<(&str, &str)> = vec![
+        ("part", "snippet"),
+        ("parentId", id_comentario),
+        ("maxResults", limite.as_str()),
+        ("textFormat", "plainText"),
+    ];
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+    let resposta = requisitar("comments", &parametros)?;
+    Ok(PaginaComentarios {
+        comentarios: interpretar_respostas(&resposta),
+        proxima_pagina: texto_opcional(&resposta, "nextPageToken"),
+    })
 }
