@@ -6,11 +6,12 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use relm4::gtk;
-use relm4::gtk::glib::object::ObjectType;
+use relm4::gtk::glib::object::{ObjectExt, ObjectType};
 use relm4::gtk::prelude::{NativeExt, WidgetExt};
 
 type Display = c_void;
 type GdkSurface = c_void;
+type XErrorHandler = unsafe extern "C" fn(*mut Display, *mut c_void) -> i32;
 
 #[link(name = "X11")]
 extern "C" {
@@ -54,7 +55,7 @@ extern "C" {
         border_width: *mut u32,
         depth: *mut u32,
     ) -> i32;
-    fn XSetErrorHandler(handler: unsafe extern "C" fn(*mut Display, *mut c_void) -> i32);
+    fn XSetErrorHandler(handler: XErrorHandler) -> XErrorHandler;
 }
 
 unsafe extern "C" fn ignorar_erro_x11(_display: *mut Display, _evento: *mut c_void) -> i32 {
@@ -64,6 +65,16 @@ unsafe extern "C" fn ignorar_erro_x11(_display: *mut Display, _evento: *mut c_vo
 #[link(name = "gtk-4")]
 extern "C" {
     fn gdk_x11_surface_get_xid(surface: *mut GdkSurface) -> u64;
+}
+
+fn nome_backend_x11(tipo_superficie: &str) -> bool {
+    tipo_superficie == "GdkX11Surface" || tipo_superficie.contains("X11")
+}
+
+fn backend_x11(surface: &gtk::gdk::Surface) -> bool {
+    // Evita chamar API X11 em superfícies Wayland (ou outro backend).
+    let tipo = surface.type_().name().to_string();
+    nome_backend_x11(&tipo)
 }
 
 /// Janela X11 filha usada para embutir o mpv dentro da interface.
@@ -77,24 +88,34 @@ impl JanelaVideo {
     pub fn criar(janela: &gtk::ApplicationWindow, area: &gtk::DrawingArea) -> Option<Self> {
         unsafe {
             let surface = janela.surface()?;
+            if !backend_x11(&surface) {
+                return None;
+            }
+
             let xid = gdk_x11_surface_get_xid(surface.as_ptr() as *mut GdkSurface);
             if xid == 0 {
                 return None;
             }
-
-            // Evita que erros X11 não fatais encerrem o processo.
-            XSetErrorHandler(ignorar_erro_x11);
 
             let display = XOpenDisplay(std::ptr::null());
             if display.is_null() {
                 return None;
             }
 
-            let (x, y, largura, altura) = geometria(area, janela)?;
+            let Some((x, y, largura, altura)) = geometria(area, janela) else {
+                XCloseDisplay(display);
+                return None;
+            };
+
+            // Evita que erros X11 não fatais encerrem o processo durante a
+            // criação/sincronização. O handler anterior é restaurado ao final.
+            let handler_anterior = XSetErrorHandler(ignorar_erro_x11);
+
             let janela_filha =
                 XCreateSimpleWindow(display, xid, x, y, largura.max(1), altura.max(1), 0, 0, 0);
 
             if janela_filha == 0 {
+                XSetErrorHandler(handler_anterior);
                 XCloseDisplay(display);
                 return None;
             }
@@ -111,6 +132,7 @@ impl JanelaVideo {
             XSetWindowBackground(display, janela_filha, fundo);
             XClearWindow(display, janela_filha);
             XSync(display, 0);
+            XSetErrorHandler(handler_anterior);
 
             Some(Self {
                 display,
@@ -218,4 +240,17 @@ fn geometria(
     let largura = (f64::from(area.width()) * escala).round().max(1.0) as u32;
     let altura = (f64::from(area.height()) * escala).round().max(1.0) as u32;
     Some((x, y, largura, altura))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::nome_backend_x11;
+
+    #[test]
+    fn detecta_backend_x11_pelo_tipo_da_surface() {
+        assert!(nome_backend_x11("GdkX11Surface"));
+        assert!(nome_backend_x11("GdkX11Toplevel"));
+        assert!(!nome_backend_x11("GdkWaylandSurface"));
+        assert!(!nome_backend_x11(""));
+    }
 }
