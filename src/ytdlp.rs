@@ -290,6 +290,10 @@ fn interpretar_entrada(entrada: &Value) -> Option<VideoResumo> {
         incorporavel: None,
         espectadores_ao_vivo: entrada.get("concurrent_view_count").and_then(Value::as_u64),
         restricao_regional: None,
+        idioma: texto(entrada, "language"),
+        licenca: texto(entrada, "license"),
+        categoria_id: None,
+        conteudo_sintetico: None,
     })
 }
 

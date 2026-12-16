@@ -31,6 +31,14 @@ pub struct VideoResumo {
     pub espectadores_ao_vivo: Option<u64>,
     /// Resumo legível de `contentDetails.regionRestriction`.
     pub restricao_regional: Option<String>,
+    /// Idioma do áudio/título (`snippet.defaultAudioLanguage`/`defaultLanguage`).
+    pub idioma: Option<String>,
+    /// Licença do vídeo (`status.license`).
+    pub licenca: Option<String>,
+    /// Categoria (`snippet.categoryId`).
+    pub categoria_id: Option<String>,
+    /// Conteúdo alterado/sintético declarado (`status.containsSyntheticMedia`).
+    pub conteudo_sintetico: Option<bool>,
 }
 
 impl VideoResumo {

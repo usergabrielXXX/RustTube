@@ -31,8 +31,14 @@ fn colunas_para_largura(largura: i32) -> usize {
 enum Consulta {
     Tendencias,
     Busca(String),
+    /// Busca de canais por termo.
+    BuscaCanais(String),
+    /// Busca de playlists por termo.
+    BuscaPlaylists(String),
     /// Uploads de um canal (playlist de uploads).
     CanalUploads(String),
+    /// Vídeos mais populares de um canal (busca por visualizações).
+    CanalPopulares(String),
     /// Playlist aberta diretamente.
     Playlist(String),
 }
@@ -202,6 +208,8 @@ struct JanelaPrincipal {
     legenda_busca: bool,
     /// Restringe a vídeos incorporáveis.
     incorporavel_busca: bool,
+    /// `video`, `channel` ou `playlist`.
+    tipo_busca: String,
     /// `any`, `hour`, `day`, `week` ou `month`.
     periodo_busca: String,
     categoria: Option<String>,
@@ -438,6 +446,7 @@ enum Mensagem {
     DefinirFiltroDefinicao(String),
     DefinirFiltroLegenda(bool),
     DefinirFiltroIncorporavel(bool),
+    DefinirFiltroTipo(String),
     DefinirFiltroPeriodo(String),
     DefinirCategoriaIndice(u32),
     /// Aviso não bloqueante vindo de uma thread (por exemplo, cota da API).
@@ -452,8 +461,26 @@ enum Mensagem {
         idioma: String,
     },
     MostrarUploadsCanal,
+    MostrarPopularesCanal,
     MostrarPlaylistsCanal,
+    MostrarSecoesCanal,
+    SecoesCanalCarregadas {
+        geracao: u64,
+        secoes: Result<Vec<youtube::SecaoCanal>, String>,
+    },
     InscreverCanalAtual,
+    ResultadosCanais {
+        geracao: u64,
+        canais: Vec<youtube::CanalResumo>,
+        proxima_pagina: Option<String>,
+        anexar: bool,
+    },
+    ResultadosPlaylistsBusca {
+        geracao: u64,
+        playlists: Vec<youtube::PlaylistResumo>,
+        proxima_pagina: Option<String>,
+        anexar: bool,
+    },
     PlaylistsCanalCarregadas {
         geracao: u64,
         canal_id: String,
@@ -664,6 +691,7 @@ impl SimpleComponent for JanelaPrincipal {
                 .unwrap_or_else(|| "any".to_string()),
             legenda_busca: prefs.legenda_busca.unwrap_or(false),
             incorporavel_busca: prefs.incorporavel_busca.unwrap_or(false),
+            tipo_busca: "video".to_string(),
             periodo_busca: prefs
                 .periodo_busca
                 .clone()

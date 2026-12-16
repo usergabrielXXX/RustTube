@@ -144,7 +144,7 @@ fn escrever_ambiente(saida: &mut String) {
     let _ = writeln!(saida, "  outras listagens: {}", uso.listagens);
     let _ = writeln!(
         saida,
-        "  observação: search.list tem bucket próprio de 100 buscas/dia."
+        "  cota (modelo granular): bucket geral 10.000 unidades/dia; search.list tem bucket próprio de 100 chamadas/dia (1 unidade por chamada)."
     );
 
     let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "desconhecida".to_string());

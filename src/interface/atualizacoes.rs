@@ -267,6 +267,10 @@ impl JanelaPrincipal {
                     incorporavel: None,
                     espectadores_ao_vivo: None,
                     restricao_regional: None,
+                    idioma: None,
+                    licenca: None,
+                    categoria_id: None,
+                    conteudo_sintetico: None,
                 });
                 self.video_atual_resumo = Some(video_hist.clone());
                 if inicio.is_none() && !retry {
@@ -1048,6 +1052,18 @@ impl JanelaPrincipal {
                 self.consulta = Consulta::CanalUploads(uploads);
                 self.carregar_consulta(false, &sender);
             }
+            Mensagem::MostrarPopularesCanal => {
+                let Some(canal_id) = self.canal_atual.clone() else {
+                    return;
+                };
+                if !youtube::configurada() {
+                    self.mostrar_toast("A API do YouTube não está configurada.");
+                    return;
+                }
+                self.modo_playlists_canal = false;
+                self.consulta = Consulta::CanalPopulares(canal_id);
+                self.carregar_consulta(false, &sender);
+            }
             Mensagem::InscreverCanalAtual => {
                 let Some(canal_id) = self.canal_atual.clone() else {
                     self.mostrar_toast("Nenhum canal selecionado.");
@@ -1085,6 +1101,7 @@ impl JanelaPrincipal {
                 self.limpar_grade();
                 self.videos.clear();
                 self.modo_playlists_canal = true;
+                self.modo_inscricoes = false;
                 self.atualizar_estado("Carregando playlists do canal…", false);
                 let sender_pl = sender.clone();
                 thread::spawn(move || {
@@ -1099,6 +1116,174 @@ impl JanelaPrincipal {
                             anexar: false,
                         });
                 });
+            }
+            Mensagem::MostrarSecoesCanal => {
+                let Some(canal_id) = self.canal_atual.clone() else {
+                    return;
+                };
+                if !youtube::configurada() {
+                    self.mostrar_toast("A API do YouTube não está configurada.");
+                    return;
+                }
+                self.geracao += 1;
+                let geracao = self.geracao;
+                self.proxima_pagina = None;
+                self.botao_mais.set_visible(false);
+                self.limpar_grade();
+                self.videos.clear();
+                self.modo_playlists_canal = false;
+                self.modo_inscricoes = true;
+                self.atualizar_estado("Carregando seções do canal…", false);
+                let sender_secoes = sender.clone();
+                thread::spawn(move || {
+                    let secoes = youtube::secoes_canal(&canal_id).map_err(|e| e.to_string());
+                    let _ = sender_secoes
+                        .input_sender()
+                        .send(Mensagem::SecoesCanalCarregadas { geracao, secoes });
+                });
+            }
+            Mensagem::SecoesCanalCarregadas { geracao, secoes } => {
+                if geracao != self.geracao {
+                    return;
+                }
+                self.carregando_mais = false;
+                match secoes {
+                    Ok(secoes) => {
+                        self.limpar_grade();
+                        if secoes.is_empty() {
+                            self.atualizar_estado("Este canal não tem seções públicas.", false);
+                            return;
+                        }
+                        self.atualizar_estado(&format!("{} seções do canal.", secoes.len()), false);
+                        for (i, secao) in secoes.iter().enumerate() {
+                            let titulo = secao
+                                .titulo
+                                .clone()
+                                .unwrap_or_else(|| "(sem título)".to_string());
+                            let texto = format!("{titulo} — {}", secao.tipo);
+                            let rotulo = gtk::Label::new(Some(&texto));
+                            rotulo.set_xalign(0.0);
+                            rotulo.set_wrap(true);
+                            rotulo.add_css_class("secao-canal");
+                            let linha = (i / self.colunas.max(1)) as i32;
+                            let coluna = (i % self.colunas.max(1)) as i32;
+                            self.grade.attach(&rotulo, coluna, linha, 1, 1);
+                        }
+                    }
+                    Err(erro) => {
+                        self.atualizar_estado(&format!("Falha ao carregar seções: {erro}"), true);
+                    }
+                }
+            }
+            Mensagem::ResultadosPlaylistsBusca {
+                geracao,
+                playlists,
+                proxima_pagina,
+                anexar,
+            } => {
+                if geracao != self.geracao {
+                    return;
+                }
+                self.carregando_mais = false;
+                if !anexar {
+                    self.limpar_grade();
+                    self.videos.clear();
+                    self.modo_playlists_canal = false;
+                    self.modo_inscricoes = false;
+                }
+                self.proxima_pagina = proxima_pagina;
+                self.botao_mais.set_visible(self.proxima_pagina.is_some());
+                if playlists.is_empty() && !anexar {
+                    self.atualizar_estado("Nenhuma playlist encontrada.", false);
+                    return;
+                }
+                let inicio = self.cartoes.len();
+                self.atualizar_estado(
+                    &format!("{} playlists encontradas.", inicio + playlists.len()),
+                    false,
+                );
+                for (i, pl) in playlists.iter().enumerate() {
+                    let indice = inicio + i;
+                    let cartao = super::cartoes::montar_cartao_playlist(pl, &sender);
+                    let colunas = self.colunas.max(1);
+                    let linha = (indice / colunas) as i32;
+                    let coluna = (indice % colunas) as i32;
+                    self.grade.attach(&cartao, coluna, linha, 1, 1);
+                    self.cartoes.push(cartao);
+                }
+            }
+            Mensagem::ResultadosCanais {
+                geracao,
+                canais,
+                proxima_pagina,
+                anexar,
+            } => {
+                if geracao != self.geracao {
+                    return;
+                }
+                self.carregando_mais = false;
+                if !anexar {
+                    self.limpar_grade();
+                    self.videos.clear();
+                    self.modo_playlists_canal = false;
+                    self.modo_inscricoes = false;
+                }
+                self.proxima_pagina = proxima_pagina;
+                self.botao_mais.set_visible(self.proxima_pagina.is_some());
+                if canais.is_empty() && !anexar {
+                    self.atualizar_estado("Nenhum canal encontrado.", false);
+                    return;
+                }
+                let inicio = self.cartoes.len();
+                self.atualizar_estado(
+                    &format!("{} canais encontrados.", inicio + canais.len()),
+                    false,
+                );
+                for (i, canal) in canais.iter().enumerate() {
+                    let indice = inicio + i;
+                    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                    caixa.add_css_class("cartao-canal");
+                    caixa.set_margin_top(6);
+                    caixa.set_margin_bottom(6);
+                    caixa.set_margin_start(6);
+                    caixa.set_margin_end(6);
+                    let avatar = gtk::Label::new(Some("👤"));
+                    avatar.add_css_class("avatar-canal");
+                    caixa.append(&avatar);
+                    let textos = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                    let nome = gtk::Label::new(Some(&canal.titulo));
+                    nome.set_xalign(0.0);
+                    nome.add_css_class("titulo-canal");
+                    textos.append(&nome);
+                    if let Some(desc) = &canal.descricao {
+                        let desc = desc.trim();
+                        if !desc.is_empty() {
+                            let label = gtk::Label::new(Some(desc));
+                            label.set_xalign(0.0);
+                            label.set_wrap(true);
+                            label.set_lines(2);
+                            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                            label.add_css_class("detalhe-canal");
+                            textos.append(&label);
+                        }
+                    }
+                    let botao = gtk::Button::with_label("Abrir canal");
+                    botao.add_css_class("flat");
+                    let sender_canal = sender.clone();
+                    let id = canal.id.clone();
+                    botao.connect_clicked(move |_| {
+                        let _ = sender_canal
+                            .input_sender()
+                            .send(Mensagem::AbrirCanal(id.clone()));
+                    });
+                    textos.append(&botao);
+                    caixa.append(&textos);
+                    let colunas = self.colunas.max(1);
+                    let linha = (indice / colunas) as i32;
+                    let coluna = (indice % colunas) as i32;
+                    self.grade.attach(&caixa, coluna, linha, 1, 1);
+                    self.cartoes.push(caixa);
+                }
             }
             Mensagem::PlaylistsCanalCarregadas {
                 geracao,
@@ -1236,6 +1421,10 @@ impl JanelaPrincipal {
                 self.salvar_preferencias();
                 self.recarregar_busca_atual(&sender);
             }
+            Mensagem::DefinirFiltroTipo(v) => {
+                self.tipo_busca = v;
+                self.recarregar_busca_atual(&sender);
+            }
             Mensagem::DefinirFiltroPeriodo(v) => {
                 self.periodo_busca = v;
                 self.salvar_preferencias();
@@ -1254,8 +1443,12 @@ impl JanelaPrincipal {
                     self.categoria = categoria;
                     match self.consulta.clone() {
                         Consulta::Tendencias => self.carregar_tendencias(&sender),
-                        Consulta::Busca(t) => self.carregar_busca(t, &sender),
-                        Consulta::CanalUploads(_) | Consulta::Playlist(_) => {}
+                        Consulta::Busca(t)
+                        | Consulta::BuscaCanais(t)
+                        | Consulta::BuscaPlaylists(t) => self.carregar_busca(t, &sender),
+                        Consulta::CanalUploads(_)
+                        | Consulta::CanalPopulares(_)
+                        | Consulta::Playlist(_) => {}
                     }
                 }
             }

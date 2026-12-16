@@ -446,6 +446,20 @@ pub(super) fn montar_filtros(
     rotulo_refinar.add_css_class("meta");
     segunda.append(&rotulo_refinar);
 
+    let tipo = gtk::DropDown::from_strings(&["Vídeos", "Canais", "Playlists"]);
+    tipo.set_selected(0);
+    tipo.set_tooltip_text(Some("Tipo de resultado da busca"));
+    let s = sender.clone();
+    tipo.connect_selected_notify(move |d| {
+        let v = match d.selected() {
+            1 => "channel",
+            2 => "playlist",
+            _ => "video",
+        };
+        enviar(&s, Mensagem::DefinirFiltroTipo(v.to_string()));
+    });
+    segunda.append(&tipo);
+
     let definicao = gtk::DropDown::from_strings(&["Qualquer definição", "HD", "Somente SD"]);
     definicao.set_selected(match iniciais.definicao.as_str() {
         "high" => 1,
@@ -764,6 +778,14 @@ pub(super) fn montar_cabecalho_canal(
     });
     acoes.append(&botao_uploads);
 
+    let botao_populares = gtk::Button::with_label("Populares");
+    botao_populares.add_css_class("flat");
+    let s = sender.clone();
+    botao_populares.connect_clicked(move |_| {
+        let _ = s.input_sender().send(Mensagem::MostrarPopularesCanal);
+    });
+    acoes.append(&botao_populares);
+
     let botao_playlists = gtk::Button::with_label("Playlists");
     botao_playlists.add_css_class("flat");
     let s = sender.clone();
@@ -771,6 +793,14 @@ pub(super) fn montar_cabecalho_canal(
         let _ = s.input_sender().send(Mensagem::MostrarPlaylistsCanal);
     });
     acoes.append(&botao_playlists);
+
+    let botao_secoes = gtk::Button::with_label("Seções");
+    botao_secoes.add_css_class("flat");
+    let s = sender.clone();
+    botao_secoes.connect_clicked(move |_| {
+        let _ = s.input_sender().send(Mensagem::MostrarSecoesCanal);
+    });
+    acoes.append(&botao_secoes);
 
     let botao_inscrever = gtk::Button::with_label("Inscrever (RSS)");
     botao_inscrever.add_css_class("flat");

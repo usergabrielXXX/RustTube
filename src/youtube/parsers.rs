@@ -169,6 +169,10 @@ pub(crate) fn interpretar_item_playlist(item: &Value) -> Option<VideoResumo> {
         incorporavel: None,
         espectadores_ao_vivo: None,
         restricao_regional: None,
+        idioma: None,
+        licenca: None,
+        categoria_id: None,
+        conteudo_sintetico: None,
     })
 }
 
@@ -272,9 +276,16 @@ pub(crate) fn interpretar_video(item: &Value) -> Option<VideoResumo> {
         .and_then(Value::as_str)
         .map(|valor| valor == "hd")
         .unwrap_or(false);
-    let incorporavel = item
-        .get("status")
+    let status = item.get("status");
+    let incorporavel = status
         .and_then(|status| status.get("embeddable"))
+        .and_then(Value::as_bool);
+    let licenca = status
+        .and_then(|status| status.get("license"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let conteudo_sintetico = status
+        .and_then(|status| status.get("containsSyntheticMedia"))
         .and_then(Value::as_bool);
     let espectadores_ao_vivo = item
         .get("liveStreamingDetails")
@@ -292,6 +303,8 @@ pub(crate) fn interpretar_video(item: &Value) -> Option<VideoResumo> {
         video.incorporavel = incorporavel;
         video.espectadores_ao_vivo = espectadores_ao_vivo;
         video.restricao_regional = restricao_regional;
+        video.licenca = licenca;
+        video.conteudo_sintetico = conteudo_sintetico;
         video
     })
 }
@@ -346,6 +359,9 @@ pub(crate) fn montar_video(
     duracao_segundos: Option<u64>,
     ao_vivo: bool,
 ) -> Option<VideoResumo> {
+    let idioma =
+        texto(snippet, "defaultAudioLanguage").or_else(|| texto(snippet, "defaultLanguage"));
+    let categoria_id = texto(snippet, "categoryId");
     Some(VideoResumo {
         id: id.to_string(),
         titulo: texto(snippet, "title")?,
@@ -365,6 +381,10 @@ pub(crate) fn montar_video(
         incorporavel: None,
         espectadores_ao_vivo: None,
         restricao_regional: None,
+        idioma,
+        licenca: None,
+        categoria_id,
+        conteudo_sintetico: None,
     })
 }
 
@@ -527,4 +547,101 @@ pub fn duracao_iso8601(texto: &str) -> Option<u64> {
     }
 
     Some(total)
+}
+
+pub(crate) fn interpretar_playlists_busca(valor: &Value) -> Vec<PlaylistResumo> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = item
+                        .get("id")
+                        .and_then(|id| id.get("playlistId"))
+                        .and_then(Value::as_str)?
+                        .to_string();
+                    let snippet = item.get("snippet")?;
+                    let titulo = snippet.get("title")?.as_str()?.to_string();
+                    let canal = snippet
+                        .get("channelTitle")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let miniatura = escolher_miniatura(snippet);
+                    Some(PlaylistResumo {
+                        id,
+                        titulo,
+                        canal,
+                        quantidade_videos: None,
+                        miniatura,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn interpretar_canais_busca(valor: &Value) -> Vec<CanalResumo> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = item
+                        .get("id")
+                        .and_then(|id| id.get("channelId"))
+                        .and_then(Value::as_str)?
+                        .to_string();
+                    let snippet = item.get("snippet")?;
+                    let titulo = snippet
+                        .get("title")
+                        .or_else(|| snippet.get("channelTitle"))
+                        .and_then(Value::as_str)?
+                        .to_string();
+                    Some(CanalResumo {
+                        id,
+                        titulo,
+                        descricao: snippet
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        miniatura: escolher_miniatura(snippet),
+                        inscritos: None,
+                        uploads_playlist: None,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn interpretar_secoes_canal(valor: &Value) -> Vec<SecaoCanal> {
+    valor
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = item.get("id")?.as_str()?.to_string();
+                    let snippet = item.get("snippet");
+                    let tipo = snippet
+                        .and_then(|s| s.get("type"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("desconhecida")
+                        .to_string();
+                    let titulo = snippet
+                        .and_then(|s| s.get("title"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .map(str::to_string);
+                    Some(SecaoCanal { id, titulo, tipo })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }

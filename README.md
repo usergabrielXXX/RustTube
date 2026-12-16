@@ -20,13 +20,14 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
   janela externa quando o embed não está disponível.
 - **API oficial + fallback:** YouTube Data API v3 para tendências/busca;
   fallback automático para `yt-dlp` na busca.
-- **Filtros de busca:** ordem, duração, categoria, HD, legenda, incorporável e
-  período (última hora a 30 dias); cartões mostram selos HD/CC, espectadores ao
-  vivo e contagem de comentários.
+- **Filtros de busca:** tipo (vídeos/canais/playlists), ordem, duração,
+  categoria, HD, legenda, incorporável e período (última hora a 30 dias);
+  cartões mostram selos HD/CC, espectadores ao vivo e contagem de comentários.
 - **Comentários:** ordenação por relevância/mais recentes e carregamento de
   respostas.
 - **Canais:** página do canal com avatar, inscritos, descrição, uploads
-  paginados, playlists e inscrição RSS; busca por `@handle` e URLs de canal.
+  paginados, vídeos populares, playlists, seções e inscrição RSS; busca por
+  `@handle` e URLs de canal.
 - **Modo assistindo:** vídeo à esquerda e recomendações/resultados à direita;
   pesquisar durante a reprodução mantém o vídeo tocando.
 - **Tela cheia:** F11 ou botão da barra; `Esc` sai da tela cheia.
@@ -251,7 +252,7 @@ tendências/categorias dependem da API.
   (contagem pública), descrição (mostrar mais/menos), capítulos clicáveis e
   comentários públicos (ordem + respostas + “carregar mais”).
 - Pesquisar enquanto assiste atualiza a coluna lateral sem parar o vídeo.
-- A página do canal mostra avatar, inscritos, descrição, uploads e playlists.
+- A página do canal mostra avatar, inscritos, descrição, uploads, populares, playlists e seções.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
 - A tela de inscrições também permite adicionar/remover feeds RSS; a
   configuração de região/idioma fica em **Configurações…**.

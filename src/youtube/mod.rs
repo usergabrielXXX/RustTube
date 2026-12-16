@@ -88,7 +88,7 @@ pub fn em_alta_pagina(
         ("maxResults", limite.as_str()),
         (
             "fields",
-            "nextPageToken,items(id,snippet(title,description,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable),liveStreamingDetails(concurrentViewers))",
+            "nextPageToken,items(id,snippet(title,description,channelTitle,channelId,publishedAt,categoryId,defaultLanguage,defaultAudioLanguage,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable,license,containsSyntheticMedia),liveStreamingDetails(concurrentViewers))",
         ),
     ];
 
@@ -213,7 +213,7 @@ pub fn detalhes(ids: &[String]) -> Result<Vec<VideoResumo>, Erro> {
             ("maxResults", "50"),
             (
                 "fields",
-                "items(id,snippet(title,description,channelTitle,channelId,publishedAt,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable),liveStreamingDetails(concurrentViewers))",
+                "items(id,snippet(title,description,channelTitle,channelId,publishedAt,categoryId,defaultLanguage,defaultAudioLanguage,liveBroadcastContent,thumbnails(default(url),medium(url),high(url),standard(url),maxres(url))),contentDetails(duration,definition,caption,regionRestriction(blocked,allowed)),statistics(viewCount,likeCount,commentCount),status(embeddable,license,containsSyntheticMedia),liveStreamingDetails(concurrentViewers))",
             ),
         ],
     )?;
@@ -595,4 +595,80 @@ pub fn listar_respostas_comentario(
         comentarios: interpretar_respostas(&resposta),
         proxima_pagina: texto_opcional(&resposta, "nextPageToken"),
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecaoCanal {
+    pub id: String,
+    pub titulo: Option<String>,
+    pub tipo: String,
+}
+
+/// Lista seções (prateleiras) públicas de um canal.
+pub fn secoes_canal(canal_id: &str) -> Result<Vec<SecaoCanal>, Erro> {
+    let resposta = requisitar(
+        "channelSections",
+        &[
+            ("part", "snippet,contentDetails"),
+            ("channelId", canal_id),
+            ("maxResults", "50"),
+            (
+                "fields",
+                "items(id,snippet(type,title),contentDetails(playlists,channels))",
+            ),
+        ],
+    )?;
+    Ok(interpretar_secoes_canal(&resposta))
+}
+
+pub fn buscar_playlists_pagina(
+    termo: &str,
+    limite: usize,
+    pagina: Option<&str>,
+) -> Result<(Vec<PlaylistResumo>, Option<String>), Erro> {
+    let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let mut parametros: Vec<(&str, &str)> = vec![
+        ("part", "snippet"),
+        ("type", "playlist"),
+        ("q", termo),
+        ("maxResults", limite.as_str()),
+        ("safeSearch", "moderate"),
+        (
+            "fields",
+            "nextPageToken,items(id/playlistId,snippet(title,channelTitle,thumbnails(default(url),medium(url),high(url))))",
+        ),
+    ];
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+    let resposta = requisitar("search", &parametros)?;
+    let playlists = interpretar_playlists_busca(&resposta);
+    let proxima = texto_opcional(&resposta, "nextPageToken");
+    Ok((playlists, proxima))
+}
+
+pub fn buscar_canais_pagina(
+    termo: &str,
+    limite: usize,
+    pagina: Option<&str>,
+) -> Result<(Vec<CanalResumo>, Option<String>), Erro> {
+    let limite = limite.clamp(1, LIMITE_MAXIMO).to_string();
+    let mut parametros: Vec<(&str, &str)> = vec![
+        ("part", "snippet"),
+        ("type", "channel"),
+        ("q", termo),
+        ("maxResults", limite.as_str()),
+        ("safeSearch", "moderate"),
+        (
+            "fields",
+            "nextPageToken,items(id/channelId,snippet(title,description,channelTitle,thumbnails(default(url),medium(url),high(url))))",
+        ),
+    ];
+    if let Some(pagina) = pagina.filter(|p| !p.trim().is_empty()) {
+        parametros.push(("pageToken", pagina));
+    }
+    let resposta = requisitar("search", &parametros)?;
+    let canais = interpretar_canais_busca(&resposta);
+    let proxima = texto_opcional(&resposta, "nextPageToken");
+    Ok((canais, proxima))
 }

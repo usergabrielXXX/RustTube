@@ -20,8 +20,13 @@ impl JanelaPrincipal {
     /// Recarrega a busca atual após uma mudança de filtro. Em tendências ou
     /// outras telas não faz nada.
     pub(super) fn recarregar_busca_atual(&mut self, sender: &ComponentSender<Self>) {
-        if let Consulta::Busca(termo) = self.consulta.clone() {
-            self.carregar_busca(termo, sender);
+        match self.consulta.clone() {
+            Consulta::Busca(termo)
+            | Consulta::BuscaCanais(termo)
+            | Consulta::BuscaPlaylists(termo) => {
+                self.carregar_busca(termo, sender);
+            }
+            _ => {}
         }
     }
 
@@ -331,7 +336,11 @@ impl JanelaPrincipal {
             }
         }
         self.ocultar_cabecalho_canal();
-        self.consulta = Consulta::Busca(termo.clone());
+        self.consulta = match self.tipo_busca.as_str() {
+            "channel" => Consulta::BuscaCanais(termo.clone()),
+            "playlist" => Consulta::BuscaPlaylists(termo.clone()),
+            _ => Consulta::Busca(termo.clone()),
+        };
         self.definir_nav_ativo(None);
         let _ = biblioteca::registrar_busca(&termo);
         self.carregar_consulta(false, sender);
@@ -354,7 +363,10 @@ impl JanelaPrincipal {
         self.cabecalho = match &consulta {
             Consulta::Tendencias => "Em alta no Brasil".to_string(),
             Consulta::Busca(termo) => format!("Resultados para “{termo}”"),
+            Consulta::BuscaCanais(termo) => format!("Canais para “{termo}”"),
+            Consulta::BuscaPlaylists(termo) => format!("Playlists para “{termo}”"),
             Consulta::CanalUploads(_) => self.cabecalho.clone(),
+            Consulta::CanalPopulares(_) => self.cabecalho.clone(),
             Consulta::Playlist(id) => format!("Playlist {id}"),
         };
         self.atualizar_titulo_lateral();
@@ -373,8 +385,13 @@ impl JanelaPrincipal {
             } else {
                 match &consulta {
                     Consulta::Busca(termo) => format!("Buscando por “{termo}”…"),
+                    Consulta::BuscaCanais(termo) => format!("Buscando canais por “{termo}”…"),
+                    Consulta::BuscaPlaylists(termo) => format!("Buscando playlists por “{termo}”…"),
                     Consulta::Tendencias => "Carregando vídeos em alta no Brasil…".to_string(),
                     Consulta::CanalUploads(_) => "Carregando vídeos do canal…".to_string(),
+                    Consulta::CanalPopulares(_) => {
+                        "Carregando vídeos populares do canal…".to_string()
+                    }
                     Consulta::Playlist(_) => "Carregando playlist…".to_string(),
                 }
             },
@@ -394,6 +411,63 @@ impl JanelaPrincipal {
         let idioma = self.idioma.clone();
         let categoria = self.categoria.clone();
         thread::spawn(move || {
+            match &consulta {
+                Consulta::BuscaCanais(termo) => {
+                    let resultado = youtube::buscar_canais_pagina(
+                        termo,
+                        fonte::LIMITE_INTERFACE,
+                        pagina.as_deref(),
+                    );
+                    match resultado {
+                        Ok((canais, proxima_pagina)) => {
+                            let _ = sender.input_sender().send(Mensagem::ResultadosCanais {
+                                geracao,
+                                canais,
+                                proxima_pagina,
+                                anexar,
+                            });
+                        }
+                        Err(erro) => {
+                            let _ = sender.input_sender().send(Mensagem::Resultados {
+                                geracao,
+                                videos: Err(erro),
+                                anexar,
+                            });
+                        }
+                    }
+                    return;
+                }
+                Consulta::BuscaPlaylists(termo) => {
+                    let resultado = youtube::buscar_playlists_pagina(
+                        termo,
+                        fonte::LIMITE_INTERFACE,
+                        pagina.as_deref(),
+                    );
+                    match resultado {
+                        Ok((playlists, proxima_pagina)) => {
+                            let _ =
+                                sender
+                                    .input_sender()
+                                    .send(Mensagem::ResultadosPlaylistsBusca {
+                                        geracao,
+                                        playlists,
+                                        proxima_pagina,
+                                        anexar,
+                                    });
+                        }
+                        Err(erro) => {
+                            let _ = sender.input_sender().send(Mensagem::Resultados {
+                                geracao,
+                                videos: Err(erro),
+                                anexar,
+                            });
+                        }
+                    }
+                    return;
+                }
+                _ => {}
+            }
+
             let resultado = match consulta {
                 Consulta::Tendencias => youtube::em_alta_pagina(
                     regiao.as_str(),
@@ -415,6 +489,23 @@ impl JanelaPrincipal {
                     pagina.as_deref(),
                 )
                 .map(|p| (p.videos, p.proxima_pagina)),
+                Consulta::CanalPopulares(canal_id) => youtube::buscar_avancado_pagina(
+                    &youtube::BuscaAvancada {
+                        termo: String::new(),
+                        limite: fonte::LIMITE_INTERFACE,
+                        regiao: Some(regiao.clone()),
+                        idioma: Some(idioma.clone()),
+                        ordem: Some("viewCount".to_string()),
+                        canal_id: Some(canal_id),
+                        ..Default::default()
+                    },
+                    pagina.as_deref(),
+                )
+                .map(|p| (p.videos, p.proxima_pagina)),
+                Consulta::BuscaCanais(_) | Consulta::BuscaPlaylists(_) => {
+                    // Já tratado acima (retorno antecipado).
+                    Ok((Vec::new(), None))
+                }
                 Consulta::Busca(termo) => {
                     // Busca usa API com paginação; fallback yt-dlp só na primeira página.
                     if youtube::configurada() {
@@ -839,6 +930,20 @@ impl JanelaPrincipal {
         if video.incorporavel == Some(false) {
             meta.push("não incorporável".to_string());
         }
+        if let Some(idioma) = &video.idioma {
+            meta.push(format!("Idioma: {}", idioma.to_uppercase()));
+        }
+        if let Some(licenca) = &video.licenca {
+            let nome = match licenca.as_str() {
+                "creativeCommon" => "Licença: Creative Commons",
+                "youtube" => "Licença: padrão do YouTube",
+                _ => "Licença: outra",
+            };
+            meta.push(nome.to_string());
+        }
+        if video.conteudo_sintetico == Some(true) {
+            meta.push("Conteúdo alterado/sintético".to_string());
+        }
         self.detalhe_meta.set_text(&meta.join(" • "));
 
         let mut reacoes = Vec::new();
@@ -1073,9 +1178,11 @@ impl JanelaPrincipal {
 
     pub(super) fn atualizar_titulo_lateral(&self) {
         let texto = match &self.consulta {
-            Consulta::Busca(_) => "Resultados",
+            Consulta::Busca(_) | Consulta::BuscaCanais(_) | Consulta::BuscaPlaylists(_) => {
+                "Resultados"
+            }
             Consulta::Tendencias => "A seguir",
-            Consulta::CanalUploads(_) => "Canal",
+            Consulta::CanalUploads(_) | Consulta::CanalPopulares(_) => "Canal",
             Consulta::Playlist(_) => "Playlist",
         };
         self.titulo_lateral.set_text(texto);

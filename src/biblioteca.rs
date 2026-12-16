@@ -445,6 +445,10 @@ mod testes {
             incorporavel: None,
             espectadores_ao_vivo: None,
             restricao_regional: None,
+            idioma: None,
+            licenca: None,
+            categoria_id: None,
+            conteudo_sintetico: None,
         }
     }
 
@@ -522,6 +526,10 @@ mod testes {
             incorporavel: Some(false),
             espectadores_ao_vivo: Some(42),
             restricao_regional: Some("BR".to_string()),
+            idioma: Some("pt".to_string()),
+            licenca: Some("youtube".to_string()),
+            categoria_id: Some("22".to_string()),
+            conteudo_sintetico: Some(false),
         };
         let valor: Value = video_para_cache(&original);
         assert_eq!(video_do_cache(&valor), Some(original));
@@ -1033,6 +1041,10 @@ fn video_para_cache(video: &VideoResumo) -> Value {
         "incorporavel": video.incorporavel,
         "espectadores_ao_vivo": video.espectadores_ao_vivo,
         "restricao_regional": video.restricao_regional,
+        "idioma": video.idioma,
+        "licenca": video.licenca,
+        "categoria_id": video.categoria_id,
+        "conteudo_sintetico": video.conteudo_sintetico,
     })
 }
 
@@ -1087,6 +1099,19 @@ fn video_do_cache(valor: &Value) -> Option<VideoResumo> {
             .get("restricao_regional")
             .and_then(Value::as_str)
             .map(str::to_string),
+        idioma: valor
+            .get("idioma")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        licenca: valor
+            .get("licenca")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        categoria_id: valor
+            .get("categoria_id")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        conteudo_sintetico: valor.get("conteudo_sintetico").and_then(Value::as_bool),
     })
 }
 
@@ -1299,6 +1324,10 @@ fn parse_atom(xml: &str) -> Vec<VideoResumo> {
             incorporavel: None,
             espectadores_ao_vivo: None,
             restricao_regional: None,
+            idioma: None,
+            licenca: None,
+            categoria_id: None,
+            conteudo_sintetico: None,
         });
     }
 
@@ -1607,5 +1636,9 @@ fn item_para_video(v: Value) -> Option<VideoResumo> {
         incorporavel: None,
         espectadores_ao_vivo: None,
         restricao_regional: None,
+        idioma: None,
+        licenca: None,
+        categoria_id: None,
+        conteudo_sintetico: None,
     })
 }
