@@ -650,6 +650,57 @@ mod testes {
             .windows(2)
             .all(|par| par[0].publicado_em >= par[1].publicado_em));
     }
+
+    #[test]
+    fn migra_inscricao_antiga_em_string() {
+        let feed = Inscricao::feed_do_canal("UC123");
+        let inscricao = Inscricao::de_valor(&json!(feed)).unwrap();
+        assert_eq!(inscricao.id, "UC123");
+        assert_eq!(inscricao.nome, "Canal UC123");
+        assert_eq!(inscricao.feed, feed);
+        assert_eq!(inscricao.avatar, None);
+    }
+
+    #[test]
+    fn migra_inscricao_objeto_sem_id_ou_nome() {
+        let feed = Inscricao::feed_do_canal("UC456");
+        let inscricao = Inscricao::de_valor(&json!({ "feed": feed })).unwrap();
+        assert_eq!(inscricao.id, "UC456");
+        assert_eq!(inscricao.nome, "Canal UC456");
+    }
+
+    #[test]
+    fn le_inscricao_objeto_completo() {
+        let valor = json!({
+            "id": "UC789",
+            "nome": "Canal Legal",
+            "feed": Inscricao::feed_do_canal("UC789"),
+            "avatar": "https://yt3.ggpht.com/avatar",
+        });
+        let inscricao = Inscricao::de_valor(&valor).unwrap();
+        assert_eq!(inscricao.id, "UC789");
+        assert_eq!(inscricao.nome, "Canal Legal");
+        assert_eq!(
+            inscricao.avatar.as_deref(),
+            Some("https://yt3.ggpht.com/avatar")
+        );
+    }
+
+    #[test]
+    fn rejeita_inscricoes_invalidas() {
+        for valor in [
+            json!(""),
+            json!("   "),
+            json!({}),
+            json!({ "feed": "" }),
+            json!({ "id": "UC123" }),
+        ] {
+            assert!(
+                Inscricao::de_valor(&valor).is_none(),
+                "deveria rejeitar: {valor}"
+            );
+        }
+    }
 }
 
 fn extrair_parametro(url: &str, nome: &str) -> Option<String> {

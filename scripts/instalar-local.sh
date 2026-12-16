@@ -88,12 +88,10 @@ for arq in README.md LICENSE assets/rusttube-256.png assets/rusttube-512.png; do
   fi
 done
 
-for cmd in install; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "Erro: comando obrigatório não encontrado: $cmd" >&2
-    exit 1
-  fi
-done
+if ! command -v install >/dev/null 2>&1; then
+  echo "Erro: comando obrigatório não encontrado: install" >&2
+  exit 1
+fi
 
 mkdir -p "$PREFIX/bin" "$PREFIX/share/applications" \
          "$PREFIX/share/icons/hicolor/256x256/apps" \

@@ -27,12 +27,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-for cmd in cargo; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "Erro: comando obrigatório não encontrado: $cmd" >&2
-    exit 1
-  fi
-done
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Erro: comando obrigatório não encontrado: cargo" >&2
+  exit 1
+fi
 
 etapa() {
   printf '\n\033[1m==> %s\033[0m\n' "$1"

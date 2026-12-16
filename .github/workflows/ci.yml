@@ -14,12 +14,18 @@ jobs:
       - name: Instalar dependências
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libdbus-1-dev pkg-config
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libdbus-1-dev pkg-config shellcheck
 
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
+      - name: Cache de dependências
+        uses: Swatinem/rust-cache@v2
+
+      - name: Shellcheck dos scripts
+        run: shellcheck scripts/*.sh
 
       - name: Formato
         run: cargo fmt --check

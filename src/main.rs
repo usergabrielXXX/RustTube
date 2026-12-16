@@ -180,7 +180,8 @@ fn executar_atualizar(_confirmacao: Option<&str>) -> Result<(), erro::Erro> {
     Ok(())
 }
 
-fn executar_tendencias(valor: Option<String>) -> Result<(), erro::Erro> {
+/// Interpreta e valida o limite opcional de `rusttube tendencias`.
+fn limite_tendencias(valor: Option<String>) -> Result<usize, erro::Erro> {
     let limite = match valor {
         None => 12,
         Some(texto) => texto.parse::<usize>().map_err(|_| {
@@ -194,6 +195,11 @@ fn executar_tendencias(valor: Option<String>) -> Result<(), erro::Erro> {
         )));
     }
 
+    Ok(limite)
+}
+
+fn executar_tendencias(valor: Option<String>) -> Result<(), erro::Erro> {
+    let limite = limite_tendencias(valor)?;
     let videos = fonte::tendencias(limite)?;
     imprimir_videos(&videos, "Em alta no Brasil");
 
@@ -381,4 +387,50 @@ Sistema:
   ajuda                 mostra esta ajuda
   versao                mostra a versão"
     );
+}
+
+#[cfg(test)]
+mod testes {
+    use super::{limite_tendencias, segundos_do_argumento};
+    use crate::erro::Erro;
+
+    #[test]
+    fn tendencias_padrao_e_limites_validos() {
+        assert_eq!(limite_tendencias(None).unwrap(), 12);
+        assert_eq!(limite_tendencias(Some("1".into())).unwrap(), 1);
+        assert_eq!(limite_tendencias(Some("50".into())).unwrap(), 50);
+    }
+
+    #[test]
+    fn tendencias_rejeita_limites_invalidos() {
+        for texto in ["", "abc", "0", "51", "-1", "1.5"] {
+            assert!(
+                matches!(
+                    limite_tendencias(Some(texto.into())),
+                    Err(Erro::ArgumentoInvalido(_))
+                ),
+                "deveria rejeitar: {texto}"
+            );
+        }
+    }
+
+    #[test]
+    fn segundos_padrao_e_validos() {
+        assert_eq!(segundos_do_argumento(None).unwrap(), 10.0);
+        assert_eq!(segundos_do_argumento(Some("7".into())).unwrap(), 7.0);
+        assert_eq!(segundos_do_argumento(Some("2.5".into())).unwrap(), 2.5);
+    }
+
+    #[test]
+    fn segundos_rejeita_valores_invalidos() {
+        for texto in ["abc", "0", "-3", "NaN", "inf"] {
+            assert!(
+                matches!(
+                    segundos_do_argumento(Some(texto.into())),
+                    Err(Erro::ArgumentoInvalido(_))
+                ),
+                "deveria rejeitar: {texto}"
+            );
+        }
+    }
 }

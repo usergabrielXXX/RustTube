@@ -182,7 +182,13 @@ cargo build --release
 ./scripts/instalar-local.sh      # instala em ~/.local sem sudo
 ./scripts/instalar-local.sh --uninstall
 ./scripts/empacotar.sh           # gera dist/rusttube_<versão>_<arch>.deb + checksums
+shellcheck scripts/*.sh          # análise estática dos scripts (também no CI)
 ```
+
+O CI (`.github/workflows/ci.yml`) roda `fmt`, `clippy`, `test`, `build --release`
+e `shellcheck`, com cache de dependências (`Swatinem/rust-cache`). A suíte
+também cobre a interpretação de argumentos do CLI (`tendencias`, `avancar`/
+`voltar`) e a migração de inscrições antigas (formato só com URL).
 
 ### Comandos úteis
 
