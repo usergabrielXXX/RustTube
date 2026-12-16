@@ -14,9 +14,18 @@ pub(crate) fn requisitar(recurso: &str, parametros: &[(&str, &str)]) -> Result<V
     let mut argumentos: Vec<String> = vec![
         "--silent".to_string(),
         "--show-error".to_string(),
+        "--fail-with-body".to_string(),
         "--compressed".to_string(),
+        "--proto".to_string(),
+        "=https".to_string(),
+        "--proto-redir".to_string(),
+        "=https".to_string(),
+        "--connect-timeout".to_string(),
+        "10".to_string(),
         "--max-time".to_string(),
         "25".to_string(),
+        "--max-filesize".to_string(),
+        comando::LIMITE_SAIDA_REDE.to_string(),
         "--header".to_string(),
         "@-".to_string(),
         "--get".to_string(),
@@ -30,7 +39,12 @@ pub(crate) fn requisitar(recurso: &str, parametros: &[(&str, &str)]) -> Result<V
 
     let referencias: Vec<&str> = argumentos.iter().map(String::as_str).collect();
     let cabecalhos = format!("X-Goog-Api-Key: {chave}\nAccept: application/json\n");
-    let saida = comando::capturar_com_entrada("curl", &referencias, &cabecalhos)?;
+    let saida = comando::capturar_com_entrada_limitado(
+        "curl",
+        &referencias,
+        &cabecalhos,
+        comando::LIMITE_SAIDA_REDE,
+    )?;
 
     let valor: Value = serde_json::from_str(&saida).map_err(|fonte| Erro::RespostaInvalida {
         programa: "API do YouTube".to_string(),
