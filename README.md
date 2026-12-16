@@ -121,10 +121,12 @@ inválidas, sem exibir o valor.
 
 ### 5) Verificar ambiente e compilar
 
-Antes de compilar, você pode conferir se o sistema tem as dependências:
+Antes de compilar, você pode conferir se o sistema tem as dependências e se a
+configuração da API está ok:
 
 ```sh
 ./scripts/verificar-ambiente.sh
+./scripts/verificar-ambiente.sh --no-color   # sem cores (também respeita NO_COLOR)
 ```
 
 Depois:
@@ -138,6 +140,16 @@ Para gerar um binário otimizado:
 ```sh
 cargo build --release
 ./target/release/rusttube interface
+```
+
+### Scripts úteis
+
+```sh
+./scripts/validar.sh             # cargo fmt --check, clippy, testes e build
+./scripts/validar.sh --release   # inclui build release
+./scripts/instalar-local.sh      # instala em ~/.local sem sudo
+./scripts/instalar-local.sh --uninstall
+./scripts/empacotar.sh           # gera dist/rusttube_<versão>_<arch>.deb + checksums
 ```
 
 ### Comandos úteis
@@ -288,7 +300,7 @@ src/
 gui/relm4/
   estilo.css         tema escuro e layout
 assets/              ícones/arte do app
-scripts/             utilitários (verificar ambiente, empacotar .deb)
+scripts/             utilitários (verificar ambiente, validar, instalar local, empacotar .deb)
 ```
 
 ## Documentos

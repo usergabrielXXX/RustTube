@@ -265,14 +265,14 @@ pub(super) fn mostrar_configuracoes(
         .transient_for(janela)
         .modal(true)
         .title("Configurações")
-        .default_width(520)
-        .default_height(420)
+        .default_width(580)
+        .default_height(640)
         .build();
     dialogo.add_css_class("janela");
     dialogo.set_destroy_with_parent(true);
 
-    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    raiz.set_margin_all(18);
+    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    raiz.set_margin_all(14);
 
     let titulo = gtk::Label::new(Some("Configurações"));
     titulo.add_css_class("titulo-dialogo");
@@ -317,6 +317,7 @@ pub(super) fn mostrar_configuracoes(
     status.add_css_class("meta");
     status.set_xalign(0.0);
     status.set_wrap(true);
+    status.set_visible(false);
     raiz.append(&status);
 
     let botoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -364,46 +365,89 @@ pub(super) fn mostrar_configuracoes(
     sec_ajuda.set_xalign(0.0);
     raiz.append(&sec_ajuda);
 
-    let grade_ajuda = gtk::FlowBox::new();
-    grade_ajuda.set_selection_mode(gtk::SelectionMode::None);
-    grade_ajuda.set_max_children_per_line(3);
-    grade_ajuda.set_min_children_per_line(2);
-    grade_ajuda.set_column_spacing(8);
-    grade_ajuda.set_row_spacing(8);
+    let lista_ajuda = gtk::Grid::new();
+    lista_ajuda.set_column_homogeneous(true);
+    lista_ajuda.set_column_spacing(8);
+    lista_ajuda.set_row_spacing(8);
+    lista_ajuda.set_hexpand(true);
 
-    let uso_api = gtk::Button::with_label("Uso da API");
-    let atalhos = gtk::Button::with_label("Atalhos");
-    let sobre = gtk::Button::with_label("Sobre");
-    let atualizar = gtk::Button::with_label("Como atualizar");
-    for b in [&uso_api, &atalhos, &sobre, &atualizar] {
-        b.add_css_class("flat");
-        grade_ajuda.insert(b, -1);
+    let uso_api = item_ajuda(
+        "dialog-information-symbolic",
+        "Uso da API",
+        "Consumo estimado da API do YouTube nesta sessão e cota diária.",
+    );
+    let diagnostico = item_ajuda(
+        "system-search-symbolic",
+        "Diagnóstico",
+        "Verifica yt-dlp, mpv, curl, API, caminhos e ambiente gráfico.",
+    );
+    let atalhos = item_ajuda(
+        "input-keyboard-symbolic",
+        "Atalhos",
+        "Lista as teclas de reprodução, busca e navegação.",
+    );
+    let atualizar = item_ajuda(
+        "software-update-available-symbolic",
+        "Como atualizar",
+        "Passos para atualizar o código e recompilar o RustTube.",
+    );
+    let sobre = item_ajuda(
+        "help-about-symbolic",
+        "Sobre",
+        "Versão, licença e links do projeto.",
+    );
+    for (indice, b) in [&uso_api, &diagnostico, &atalhos, &atualizar, &sobre]
+        .into_iter()
+        .enumerate()
+    {
+        lista_ajuda.attach(b, (indice % 2) as i32, (indice / 2) as i32, 1, 1);
     }
-    raiz.append(&grade_ajuda);
+    raiz.append(&lista_ajuda);
 
     let sender_uso = sender.clone();
     uso_api.connect_clicked(move |_| {
         let _ = sender_uso.input_sender().send(Mensagem::MostrarUsoApi);
     });
+    let sender_diagnostico = sender.clone();
+    diagnostico.connect_clicked(move |_| {
+        let _ = sender_diagnostico
+            .input_sender()
+            .send(Mensagem::MostrarDiagnostico);
+    });
     let janela_atalhos = janela.clone();
     atalhos.connect_clicked(move |_| mostrar_atalhos(&janela_atalhos));
-    let janela_sobre = janela.clone();
-    sobre.connect_clicked(move |_| mostrar_sobre(&janela_sobre));
     let sender_atualizar = sender.clone();
     atualizar.connect_clicked(move |_| {
         let _ = sender_atualizar
             .input_sender()
             .send(Mensagem::BuscarAtualizacao);
     });
+    let janela_sobre = janela.clone();
+    sobre.connect_clicked(move |_| mostrar_sobre(&janela_sobre));
 
     let fechar = gtk::Button::with_label("Fechar");
     fechar.add_css_class("flat");
-    fechar.set_halign(gtk::Align::End);
     let dialogo_fechar = dialogo.clone();
     fechar.connect_clicked(move |_| dialogo_fechar.close());
-    raiz.append(&fechar);
 
-    dialogo.set_child(Some(&raiz));
+    let rodape = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    rodape.set_halign(gtk::Align::End);
+    rodape.set_margin_start(14);
+    rodape.set_margin_end(14);
+    rodape.set_margin_bottom(12);
+    rodape.set_margin_top(4);
+    rodape.append(&fechar);
+
+    let rolagem = gtk::ScrolledWindow::new();
+    rolagem.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    rolagem.set_vexpand(true);
+    rolagem.set_hexpand(true);
+    rolagem.set_child(Some(&raiz));
+
+    let externo = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    externo.append(&rolagem);
+    externo.append(&rodape);
+    dialogo.set_child(Some(&externo));
 
     let regiao_atual = regiao_atual.to_string();
     let idioma_atual = idioma_atual.to_string();
@@ -433,6 +477,7 @@ pub(super) fn mostrar_configuracoes(
             .input_sender()
             .send(Mensagem::DefinirRegiaoIdioma { regiao, idioma });
         status_salvar.set_text("Preferências salvas.");
+        status_salvar.set_visible(true);
     });
 
     // Carrega regiões/idiomas em segundo plano.
@@ -445,6 +490,7 @@ pub(super) fn mostrar_configuracoes(
     let idioma_sel = idioma_atual.clone();
     gtk::glib::spawn_future_local(async move {
         status_async.set_text("Carregando regiões e idiomas…");
+        status_async.set_visible(true);
         let (regioes, idiomas) =
             gtk::gio::spawn_blocking(|| (youtube::regioes(), youtube::idiomas()))
                 .await
@@ -499,8 +545,281 @@ pub(super) fn mostrar_configuracoes(
         }
 
         status_async.set_text("");
+        status_async.set_visible(false);
     });
 
+    dialogo.present();
+}
+
+/// Monta um item da seção "Ajuda e diagnóstico" com ícone, título e descrição.
+fn item_ajuda(icone: &str, titulo: &str, descricao: &str) -> gtk::Button {
+    let botao = gtk::Button::new();
+    botao.add_css_class("ajuda-item");
+    botao.set_hexpand(true);
+    botao.set_halign(gtk::Align::Fill);
+    botao.set_cursor_from_name(Some("pointer"));
+
+    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    caixa.set_hexpand(true);
+
+    let imagem = gtk::Image::from_icon_name(icone);
+    imagem.set_pixel_size(20);
+    imagem.add_css_class("ajuda-icone");
+    imagem.set_valign(gtk::Align::Center);
+    caixa.append(&imagem);
+
+    let textos = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    textos.set_hexpand(true);
+
+    let rotulo = gtk::Label::new(Some(titulo));
+    rotulo.add_css_class("ajuda-titulo");
+    rotulo.set_xalign(0.0);
+
+    let descricao_label = gtk::Label::new(Some(descricao));
+    descricao_label.add_css_class("ajuda-descricao");
+    descricao_label.set_xalign(0.0);
+    descricao_label.set_wrap(true);
+
+    textos.append(&rotulo);
+    textos.append(&descricao_label);
+    caixa.append(&textos);
+    botao.set_child(Some(&caixa));
+    botao
+}
+
+/// Cria uma caixa informativa com pares título/valor.
+fn caixa_info(linhas: &[(&str, &str)]) -> gtk::Box {
+    let caixa = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    caixa.add_css_class("info-caixa");
+    caixa.set_hexpand(true);
+
+    for (titulo, valor) in linhas {
+        let linha = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let rotulo = gtk::Label::new(Some(titulo));
+        rotulo.add_css_class("info-titulo");
+        rotulo.set_xalign(0.0);
+        let texto = gtk::Label::new(Some(valor));
+        texto.add_css_class("info-linha");
+        texto.set_xalign(0.0);
+        texto.set_wrap(true);
+        texto.set_selectable(true);
+        linha.append(&rotulo);
+        linha.append(&texto);
+        caixa.append(&linha);
+    }
+
+    caixa
+}
+
+fn janela_dialogo(
+    janela: &gtk::ApplicationWindow,
+    titulo: &str,
+    largura: i32,
+    altura: i32,
+) -> gtk::Window {
+    let dialogo = gtk::Window::builder()
+        .transient_for(janela)
+        .modal(true)
+        .title(titulo)
+        .default_width(largura)
+        .default_height(altura)
+        .build();
+    dialogo.add_css_class("janela");
+    dialogo.set_destroy_with_parent(true);
+    dialogo
+}
+
+/// Mostra o consumo estimado da API do YouTube nesta sessão.
+pub(super) fn mostrar_uso_api(janela: &gtk::ApplicationWindow) {
+    let dialogo = janela_dialogo(janela, "Uso da API do YouTube", 480, 360);
+
+    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    raiz.set_margin_all(18);
+
+    let titulo = gtk::Label::new(Some("Uso da API do YouTube"));
+    titulo.add_css_class("titulo-dialogo");
+    titulo.set_xalign(0.0);
+    raiz.append(&titulo);
+
+    let estado = if youtube::configurada() {
+        "Chave da API configurada — dados públicos, sem OAuth."
+    } else {
+        "Chave da API não configurada — a busca usa o yt-dlp como alternativa."
+    };
+    let dica = gtk::Label::new(Some(estado));
+    dica.add_css_class("meta");
+    dica.set_xalign(0.0);
+    dica.set_wrap(true);
+    raiz.append(&dica);
+
+    let uso = youtube::uso_api();
+    let buscas = format!(
+        "{} de 100 buscas/dia (bucket próprio do search.list)",
+        uso.buscas
+    );
+    let detalhes = format!(
+        "{} chamada(s) a videos.list nesta sessão",
+        uso.detalhes_videos
+    );
+    let listagens = format!("{} outras listagens nesta sessão", uso.listagens);
+    raiz.append(&caixa_info(&[
+        ("Buscas (search.list)", buscas.as_str()),
+        ("Detalhes de vídeos (videos.list)", detalhes.as_str()),
+        ("Outras listagens", listagens.as_str()),
+    ]));
+
+    let notas = gtk::Label::new(Some(
+        "Os contadores são estimados apenas desta sessão. Se a API falhar ou a cota acabar, a busca recorre ao yt-dlp.",
+    ));
+    notas.add_css_class("meta");
+    notas.set_xalign(0.0);
+    notas.set_wrap(true);
+    raiz.append(&notas);
+
+    let fechar = gtk::Button::with_label("Fechar");
+    fechar.add_css_class("flat");
+    fechar.set_halign(gtk::Align::End);
+    let dialogo_fechar = dialogo.clone();
+    fechar.connect_clicked(move |_| dialogo_fechar.close());
+    raiz.append(&fechar);
+
+    dialogo.set_default_widget(Some(&fechar));
+    dialogo.set_child(Some(&raiz));
+    dialogo.present();
+}
+
+/// Mostra as instruções para atualizar o RustTube pelo código-fonte.
+pub(super) fn mostrar_como_atualizar(janela: &gtk::ApplicationWindow) {
+    let dialogo = janela_dialogo(janela, "Como atualizar", 500, 400);
+
+    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    raiz.set_margin_all(18);
+
+    let titulo = gtk::Label::new(Some("Como atualizar"));
+    titulo.add_css_class("titulo-dialogo");
+    titulo.set_xalign(0.0);
+    raiz.append(&titulo);
+
+    let dica = gtk::Label::new(Some(
+        "O RustTube é distribuído pelo código-fonte. Para atualizar, execute os passos abaixo no diretório do repositório.",
+    ));
+    dica.add_css_class("meta");
+    dica.set_xalign(0.0);
+    dica.set_wrap(true);
+    raiz.append(&dica);
+
+    raiz.append(&caixa_info(&[
+        ("1. Atualize o código", "git pull"),
+        ("2. Recompile", "cargo build --release"),
+        (
+            "3. Reinicie o app",
+            "Feche o RustTube e abra novamente:\n./target/release/rusttube interface",
+        ),
+    ]));
+
+    let nota = gtk::Label::new(Some(
+        "No terminal, `rusttube atualizar` mostra estas mesmas instruções. Alterações locais não commitadas podem precisar de `git stash` antes do `git pull`.",
+    ));
+    nota.add_css_class("meta");
+    nota.set_xalign(0.0);
+    nota.set_wrap(true);
+    raiz.append(&nota);
+
+    let fechar = gtk::Button::with_label("Fechar");
+    fechar.add_css_class("flat");
+    fechar.set_halign(gtk::Align::End);
+    let dialogo_fechar = dialogo.clone();
+    fechar.connect_clicked(move |_| dialogo_fechar.close());
+    raiz.append(&fechar);
+
+    dialogo.set_default_widget(Some(&fechar));
+    dialogo.set_child(Some(&raiz));
+    dialogo.present();
+}
+
+/// Mostra o relatório de diagnóstico (dependências e ambiente) em um diálogo.
+pub(super) fn mostrar_diagnostico(janela: &gtk::ApplicationWindow) {
+    let dialogo = janela_dialogo(janela, "Diagnóstico", 680, 520);
+
+    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    raiz.set_margin_all(18);
+
+    let titulo = gtk::Label::new(Some("Diagnóstico"));
+    titulo.add_css_class("titulo-dialogo");
+    titulo.set_xalign(0.0);
+    raiz.append(&titulo);
+
+    let dica = gtk::Label::new(Some(
+        "Dependências externas, API do YouTube, caminhos e ambiente detectados.",
+    ));
+    dica.add_css_class("meta");
+    dica.set_xalign(0.0);
+    dica.set_wrap(true);
+    raiz.append(&dica);
+
+    let relatorio = gtk::Label::new(Some(
+        "Coletando informações do ambiente… (pode levar alguns segundos)",
+    ));
+    relatorio.add_css_class("diagnostico-texto");
+    relatorio.set_xalign(0.0);
+    relatorio.set_yalign(0.0);
+    relatorio.set_wrap(true);
+    relatorio.set_selectable(true);
+    relatorio.set_hexpand(true);
+    relatorio.set_margin_all(8);
+
+    let caixa_relatorio = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    caixa_relatorio.add_css_class("caixa-diagnostico");
+    caixa_relatorio.set_hexpand(true);
+    caixa_relatorio.append(&relatorio);
+
+    let rolagem = gtk::ScrolledWindow::new();
+    rolagem.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    rolagem.set_vexpand(true);
+    rolagem.set_hexpand(true);
+    rolagem.set_child(Some(&caixa_relatorio));
+    raiz.append(&rolagem);
+
+    let botoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let status = gtk::Label::new(None);
+    status.add_css_class("meta");
+    status.set_xalign(0.0);
+    status.set_hexpand(true);
+    botoes.append(&status);
+
+    let copiar = gtk::Button::with_label("Copiar");
+    copiar.set_sensitive(false);
+    botoes.append(&copiar);
+
+    let fechar = gtk::Button::with_label("Fechar");
+    fechar.add_css_class("flat");
+    botoes.append(&fechar);
+    raiz.append(&botoes);
+
+    let rotulo_copiar = relatorio.clone();
+    let status_copiar = status.clone();
+    copiar.connect_clicked(move |_| {
+        let texto = rotulo_copiar.text();
+        if let Some(tela) = gtk::gdk::Display::default() {
+            tela.clipboard().set_text(texto.as_str());
+            status_copiar.set_text("Relatório copiado.");
+        }
+    });
+    let dialogo_fechar = dialogo.clone();
+    fechar.connect_clicked(move |_| dialogo_fechar.close());
+
+    let rotulo_async = relatorio.clone();
+    let copiar_async = copiar.clone();
+    gtk::glib::spawn_future_local(async move {
+        let texto = gtk::gio::spawn_blocking(crate::diagnostico::relatorio)
+            .await
+            .unwrap_or_else(|_| "Não foi possível gerar o relatório.".to_string());
+        rotulo_async.set_text(&texto);
+        copiar_async.set_sensitive(true);
+    });
+
+    dialogo.set_default_widget(Some(&fechar));
+    dialogo.set_child(Some(&raiz));
     dialogo.present();
 }
 

@@ -543,6 +543,7 @@ pub(super) fn montar_painel_assistindo(
     let curtidas = gtk::Label::new(None);
     curtidas.add_css_class("watch-curtidas");
     curtidas.set_xalign(0.0);
+    curtidas.set_halign(gtk::Align::Start);
     curtidas.set_wrap(true);
     caixa.append(&curtidas);
 

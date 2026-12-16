@@ -106,6 +106,119 @@ pub(super) fn montar_cartao_lateral(
     botao
 }
 
+/// Monta uma linha da tela de inscrições: cartão clicável do canal com
+/// avatar/inicial, nome e ID, além dos botões de vídeos RSS e remover.
+pub(super) fn montar_cartao_inscricao(
+    inscricao: &biblioteca::Inscricao,
+    indice: usize,
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> gtk::Box {
+    let linha = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    linha.set_hexpand(true);
+
+    let card = gtk::Button::new();
+    card.add_css_class("flat");
+    card.add_css_class("card-inscricao");
+    card.set_halign(gtk::Align::Fill);
+    card.set_hexpand(true);
+    card.set_cursor_from_name(Some("pointer"));
+    card.set_tooltip_text(Some(&inscricao.feed));
+
+    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    caixa.set_hexpand(true);
+    caixa.set_margin_all(2);
+
+    let caminho_avatar = youtube::caminho_miniatura(&format!("avatar-{}", inscricao.id));
+    if caminho_avatar.is_file() {
+        let foto = gtk::Picture::new();
+        foto.set_filename(Some(&caminho_avatar));
+        foto.set_content_fit(gtk::ContentFit::Cover);
+        foto.set_can_shrink(true);
+        foto.add_css_class("inscricao-avatar-imagem");
+        foto.set_size_request(48, 48);
+        foto.set_halign(gtk::Align::Center);
+        foto.set_valign(gtk::Align::Center);
+        caixa.append(&foto);
+    } else {
+        let avatar = gtk::Label::new(Some(&inicial(&inscricao.nome)));
+        avatar.add_css_class("avatar-canal");
+        avatar.add_css_class("inscricao-avatar");
+        avatar.add_css_class(classe_avatar(indice));
+        avatar.set_size_request(48, 48);
+        avatar.set_halign(gtk::Align::Center);
+        avatar.set_valign(gtk::Align::Center);
+        caixa.append(&avatar);
+    }
+
+    let texto = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    texto.set_hexpand(true);
+    texto.set_valign(gtk::Align::Center);
+    let nome = gtk::Label::new(Some(&inscricao.nome));
+    nome.add_css_class("card-title");
+    nome.set_xalign(0.0);
+    nome.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let detalhe = gtk::Label::new(Some(&format!("ID: {}", inscricao.id)));
+    detalhe.add_css_class("card-meta");
+    detalhe.set_xalign(0.0);
+    detalhe.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    texto.append(&nome);
+    texto.append(&detalhe);
+
+    caixa.append(&texto);
+    card.set_child(Some(&caixa));
+
+    let sender_canal = sender.clone();
+    let canal_id = inscricao.id.clone();
+    card.connect_clicked(move |_| {
+        enviar(&sender_canal, Mensagem::AbrirCanal(canal_id.clone()));
+    });
+    linha.append(&card);
+
+    let botao_feed = gtk::Button::with_label("Vídeos (RSS)");
+    botao_feed.add_css_class("flat");
+    botao_feed.set_valign(gtk::Align::Center);
+    let sender_feed = sender.clone();
+    let nome_feed = inscricao.nome.clone();
+    let feed = inscricao.feed.clone();
+    let canal_id_feed = inscricao.id.clone();
+    botao_feed.connect_clicked(move |_| {
+        enviar(
+            &sender_feed,
+            Mensagem::MostrarFeedInscricao {
+                nome: nome_feed.clone(),
+                feed: feed.clone(),
+                canal_id: canal_id_feed.clone(),
+            },
+        );
+    });
+    linha.append(&botao_feed);
+
+    let remover = botao_icone("user-trash-symbolic", 16);
+    remover.add_css_class("flat");
+    remover.set_valign(gtk::Align::Center);
+    remover.set_tooltip_text(Some("Remover inscrição"));
+    let sender_remover = sender.clone();
+    let chave = inscricao.id.clone();
+    remover.connect_clicked(move |_| match biblioteca::remover_inscricao(&chave) {
+        Ok(()) => {
+            enviar(
+                &sender_remover,
+                Mensagem::Aviso("Inscrição removida.".to_string()),
+            );
+            enviar(&sender_remover, Mensagem::InscricoesAlteradas);
+        }
+        Err(erro) => {
+            enviar(
+                &sender_remover,
+                Mensagem::Aviso(format!("Falha ao remover inscrição: {erro}")),
+            );
+        }
+    });
+    linha.append(&remover);
+
+    linha
+}
+
 pub(super) fn montar_cartao(
     video: &VideoResumo,
     indice: usize,

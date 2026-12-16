@@ -93,6 +93,11 @@ struct JanelaPrincipal {
     canal_atual_uploads: Option<String>,
     /// Quando verdadeiro, a grade mostra playlists do canal (não vídeos).
     modo_playlists_canal: bool,
+    /// Quando verdadeiro, a grade mostra a lista de canais inscritos.
+    ///
+    /// A tela de inscrições anexa linhas diretamente à grade, fora de
+    /// `cartoes`; o reflow de colunas não deve apagá-las.
+    modo_inscricoes: bool,
     /// Segmentos SponsorBlock do vídeo atual.
     segmentos: Vec<sponsorblock::Segmento>,
     /// Posição do último salto automático, para evitar laço de seek.
@@ -422,6 +427,7 @@ enum Mensagem {
     VoltarLista,
     BuscarAtualizacao,
     MostrarUsoApi,
+    MostrarDiagnostico,
 }
 
 impl SimpleComponent for JanelaPrincipal {
@@ -501,6 +507,7 @@ impl SimpleComponent for JanelaPrincipal {
             canal_atual: None,
             canal_atual_uploads: None,
             modo_playlists_canal: false,
+            modo_inscricoes: false,
             segmentos: Vec::new(),
             ultimo_salto: None,
             janela: root.clone(),

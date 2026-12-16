@@ -288,6 +288,47 @@ pub fn remover_inscricao(chave: &str) -> Result<(), Erro> {
     salvar_inscricoes(&itens)
 }
 
+/// Atualiza nome/avatar de uma inscrição existente. Devolve `true` se algo
+/// mudou e o arquivo foi regravado.
+pub fn atualizar_info_inscricao(id: &str, nome: &str, avatar: Option<&str>) -> Result<bool, Erro> {
+    let mut itens = carregar_inscricoes_raw();
+    let Some(inscricao) = itens.iter_mut().find(|i| i.id == id) else {
+        return Ok(false);
+    };
+    let mut mudou = false;
+
+    let nome = nome.trim();
+    if !nome.is_empty() && inscricao.nome != nome {
+        inscricao.nome = nome.to_string();
+        mudou = true;
+    }
+    if let Some(url) = avatar.map(str::trim).filter(|s| !s.is_empty()) {
+        if inscricao.avatar.as_deref() != Some(url) {
+            inscricao.avatar = Some(url.to_string());
+            mudou = true;
+        }
+    }
+
+    if mudou {
+        salvar_inscricoes(&itens)?;
+    }
+    Ok(mudou)
+}
+
+/// Extrai o nome do canal a partir do feed RSS, como alternativa quando a API
+/// não está configurada ou falha.
+pub fn nome_do_feed(url: &str) -> Option<String> {
+    let corpo = crate::comando::capturar("curl", &["-fsSL", "--max-time", "15", url]).ok()?;
+    let cabecalho = corpo.split("<entry>").next().unwrap_or(&corpo);
+    let nome = extrair_tag(cabecalho, "name").or_else(|| extrair_tag(cabecalho, "title"))?;
+    let nome = nome.trim();
+    if nome.is_empty() || nome.eq_ignore_ascii_case("YouTube") {
+        None
+    } else {
+        Some(nome.to_string())
+    }
+}
+
 pub fn videos_de_feed(feed: &str) -> Result<Vec<VideoResumo>, Erro> {
     carregar_feed_rss(feed)
 }

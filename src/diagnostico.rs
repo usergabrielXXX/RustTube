@@ -1,34 +1,41 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 RustTube contributors
 
+use std::fmt::Write as _;
+
 use crate::erro::Erro;
 use crate::{comando, configuracao, player, youtube, ytdlp};
 
-/// Mostra as dependências externas e o ambiente usado pelo player.
-pub fn executar() -> Result<(), Erro> {
-    println!("RustTube {}", env!("CARGO_PKG_VERSION"));
-    println!();
+/// Monta o relatório de dependências externas e do ambiente usado pelo player.
+pub fn relatorio() -> String {
+    let mut saida = String::new();
+    let _ = writeln!(saida, "RustTube {}", env!("CARGO_PKG_VERSION"));
+    let _ = writeln!(saida);
 
     let versao_ytdlp = ytdlp::versao();
     match &versao_ytdlp {
         Ok(versao) => {
-            println!("yt-dlp: {versao}");
+            let _ = writeln!(saida, "yt-dlp: {versao}");
             if let Some(aviso) = ytdlp::avaliar_versao(versao) {
-                println!("aviso: {aviso}");
+                let _ = writeln!(saida, "aviso: {aviso}");
             }
         }
         Err(erro @ Erro::ProgramaNaoEncontrado { .. }) => {
-            println!("yt-dlp: não encontrado ({erro})");
+            let _ = writeln!(saida, "yt-dlp: não encontrado ({erro})");
         }
-        Err(erro) => println!("yt-dlp: erro ({erro})"),
+        Err(erro) => {
+            let _ = writeln!(saida, "yt-dlp: erro ({erro})");
+        }
     }
-    imprimir_dependencia("mpv", player::versao());
-    imprimir_dependencia("curl", versao_curl());
-    imprimir_dependencia(
+    escrever_dependencia(&mut saida, "mpv", player::versao());
+    escrever_dependencia(&mut saida, "curl", versao_curl());
+    escrever_dependencia(
+        &mut saida,
         "deno (JS p/ yt-dlp)",
         versao_simples("deno", &["--version"]),
     );
-    imprimir_dependencia(
+    escrever_dependencia(
+        &mut saida,
         "node (JS p/ yt-dlp)",
         versao_simples("node", &["--version"]),
     );
@@ -38,21 +45,31 @@ pub fn executar() -> Result<(), Erro> {
             programa: "qjs".to_string(),
             fonte: std::io::Error::new(std::io::ErrorKind::NotFound, "não encontrado"),
         });
-    imprimir_dependencia("qjs (QuickJS p/ yt-dlp)", qjs);
+    escrever_dependencia(&mut saida, "qjs (QuickJS p/ yt-dlp)", qjs);
 
-    println!();
-    imprimir_ambiente();
+    let _ = writeln!(saida);
+    escrever_ambiente(&mut saida);
 
+    saida
+}
+
+/// Mostra as dependências externas e o ambiente usado pelo player.
+pub fn executar() -> Result<(), Erro> {
+    print!("{}", relatorio());
     Ok(())
 }
 
-fn imprimir_dependencia(nome: &str, resultado: Result<String, Erro>) {
+fn escrever_dependencia(saida: &mut String, nome: &str, resultado: Result<String, Erro>) {
     match resultado {
-        Ok(versao) => println!("{nome}: {versao}"),
-        Err(erro @ Erro::ProgramaNaoEncontrado { .. }) => {
-            println!("{nome}: não encontrado ({erro})")
+        Ok(versao) => {
+            let _ = writeln!(saida, "{nome}: {versao}");
         }
-        Err(erro) => println!("{nome}: erro ({erro})"),
+        Err(erro @ Erro::ProgramaNaoEncontrado { .. }) => {
+            let _ = writeln!(saida, "{nome}: não encontrado ({erro})");
+        }
+        Err(erro) => {
+            let _ = writeln!(saida, "{nome}: erro ({erro})");
+        }
     }
 }
 
@@ -70,44 +87,70 @@ fn versao_simples(programa: &str, args: &[&str]) -> Result<String, Erro> {
         .to_string())
 }
 
-fn imprimir_ambiente() {
-    println!("socket do mpv: {}", player::caminho_socket().display());
-    println!("log do mpv: {}", player::caminho_log().display());
-    println!("miniaturas: {}", youtube::caminho_miniaturas().display());
-    println!(
+fn escrever_ambiente(saida: &mut String) {
+    let _ = writeln!(
+        saida,
+        "socket do mpv: {}",
+        player::caminho_socket().display()
+    );
+    let _ = writeln!(saida, "log do mpv: {}", player::caminho_log().display());
+    let _ = writeln!(
+        saida,
+        "miniaturas: {}",
+        youtube::caminho_miniaturas().display()
+    );
+    let _ = writeln!(
+        saida,
         "configuração: {}",
         configuracao::caminho_configuracao().display()
     );
 
     if configuracao::tem_chave_youtube() {
-        println!("API do YouTube: configurada (chave oculta)");
+        let _ = writeln!(saida, "API do YouTube: configurada (chave oculta)");
 
         if configuracao::permissao_restrita() == Some(false) {
-            println!(
+            let _ = writeln!(
+                saida,
                 "aviso: {} deveria ter permissão 600",
                 configuracao::caminho_configuracao().display()
             );
         }
     } else {
-        println!("API do YouTube: não configurada (busca usará yt-dlp)");
+        let _ = writeln!(
+            saida,
+            "API do YouTube: não configurada (busca usará yt-dlp)"
+        );
     }
 
     let ytdlp_opts = configuracao::ytdlp_raw_options_status();
-    println!("yt-dlp opções extras: {ytdlp_opts}");
+    let _ = writeln!(saida, "yt-dlp opções extras: {ytdlp_opts}");
     if ytdlp_opts == "não configuradas" {
-        println!("dica: se o YouTube pedir anti-bot, configure ytdlp_raw_options (ex.: cookies-from-browser=firefox)");
+        let _ = writeln!(
+            saida,
+            "dica: se o YouTube pedir anti-bot, configure ytdlp_raw_options (ex.: cookies-from-browser=firefox)"
+        );
     }
-    println!("qualidade de vídeo: {}", player::qualidade_atual());
+    let _ = writeln!(saida, "qualidade de vídeo: {}", player::qualidade_atual());
 
     let uso = youtube::uso_api();
-    println!();
-    println!("Uso da API nesta sessão (estimado):");
-    println!("  buscas (search.list): {}", uso.buscas);
-    println!("  detalhes (videos.list por ID): {}", uso.detalhes_videos);
-    println!("  outras listagens: {}", uso.listagens);
-    println!("  observação: search.list tem bucket próprio de 100 buscas/dia.");
+    let _ = writeln!(saida);
+    let _ = writeln!(saida, "Uso da API nesta sessão (estimado):");
+    let _ = writeln!(saida, "  buscas (search.list): {}", uso.buscas);
+    let _ = writeln!(
+        saida,
+        "  detalhes (videos.list por ID): {}",
+        uso.detalhes_videos
+    );
+    let _ = writeln!(saida, "  outras listagens: {}", uso.listagens);
+    let _ = writeln!(
+        saida,
+        "  observação: search.list tem bucket próprio de 100 buscas/dia."
+    );
 
     let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "desconhecida".to_string());
-    println!("sessão gráfica: {sessao}");
-    println!("fallback de busca: yt-dlp (se a API falhar ou a cota acabar)");
+    let _ = writeln!(saida, "sessão gráfica: {sessao}");
+    let _ = writeln!(
+        saida,
+        "fallback de busca: yt-dlp (se a API falhar ou a cota acabar)"
+    );
 }

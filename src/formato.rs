@@ -76,6 +76,28 @@ pub fn numero_compacto(valor: u64) -> String {
     }
 }
 
+/// Formata a contagem de curtidas (`4,9 mil curtidas`).
+pub fn curtidas(total: u64) -> String {
+    match total {
+        0 => "nenhuma curtida".to_string(),
+        1 => "1 curtida".to_string(),
+        valor if valor < 1_000 => format!("{valor} curtidas"),
+        valor if valor < 999_500 => format!("{} mil curtidas", compacto(valor, 1_000)),
+        valor => format!("{} mi de curtidas", compacto(valor, 1_000_000)),
+    }
+}
+
+/// Formata a contagem de comentários (`766 comentários`).
+pub fn comentarios(total: u64) -> String {
+    match total {
+        0 => "nenhum comentário".to_string(),
+        1 => "1 comentário".to_string(),
+        valor if valor < 1_000 => format!("{valor} comentários"),
+        valor if valor < 999_500 => format!("{} mil comentários", compacto(valor, 1_000)),
+        valor => format!("{} mi de comentários", compacto(valor, 1_000_000)),
+    }
+}
+
 /// Formata a contagem de inscritos de um canal (`1,2 mi de inscritos`).
 pub fn inscritos(total: Option<u64>) -> String {
     match total {
@@ -301,6 +323,21 @@ mod testes {
             visualizacoes_compactas(Some(23_674_965)),
             "24 mi de visualizações"
         );
+    }
+
+    #[test]
+    fn formata_curtidas_e_comentarios() {
+        assert_eq!(curtidas(0), "nenhuma curtida");
+        assert_eq!(curtidas(1), "1 curtida");
+        assert_eq!(curtidas(766), "766 curtidas");
+        assert_eq!(curtidas(4_900), "4,9 mil curtidas");
+        assert_eq!(curtidas(628_000), "628 mil curtidas");
+        assert_eq!(curtidas(1_234_567), "1,2 mi de curtidas");
+        assert_eq!(comentarios(0), "nenhum comentário");
+        assert_eq!(comentarios(1), "1 comentário");
+        assert_eq!(comentarios(766), "766 comentários");
+        assert_eq!(comentarios(12_000), "12 mil comentários");
+        assert_eq!(comentarios(1_200_000), "1,2 mi de comentários");
     }
 
     #[test]

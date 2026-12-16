@@ -265,3 +265,26 @@ fn interpreta_itens_playlist() {
     assert_eq!(videos[0].id, "vid1");
     assert_eq!(videos[0].titulo, "Vídeo na playlist");
 }
+
+#[test]
+fn interpreta_miniatura_do_canal() {
+    let valor: serde_json::Value = serde_json::from_str(
+        r#"{
+            "items": [{
+                "id": "UC123",
+                "snippet": {
+                    "title": "Canal de teste",
+                    "thumbnails": {"high": {"url": "https://exemplo/canal.jpg"}}
+                }
+            }]
+        }"#,
+    )
+    .unwrap();
+    let canais = interpretar_canais(&valor);
+    assert_eq!(canais.len(), 1);
+    assert_eq!(canais[0].titulo, "Canal de teste");
+    assert_eq!(
+        canais[0].miniatura.as_deref(),
+        Some("https://exemplo/canal.jpg")
+    );
+}

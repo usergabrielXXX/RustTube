@@ -841,6 +841,7 @@ impl JanelaPrincipal {
                             );
                             self.cartoes.push(cartao);
                         }
+                        self.ajustar_altura_miniaturas(self.grade.width());
                     }
                     Err(erro) => self.atualizar_estado(
                         &format!("Não foi possível carregar playlists: {erro}"),
@@ -1161,16 +1162,13 @@ impl JanelaPrincipal {
                 });
             }
             Mensagem::BuscarAtualizacao => {
-                let msg = "Atualização manual: no diretório do projeto rode `git pull` e depois `cargo build --release`.";
-                self.atualizar_estado(msg, false);
-                self.mostrar_toast("Atualização manual: git pull + cargo build --release");
+                super::dialogos::mostrar_como_atualizar(&self.janela);
             }
             Mensagem::MostrarUsoApi => {
-                let uso = youtube::uso_api();
-                self.mostrar_toast(&format!(
-                    "API nesta sessão: {} buscas, {} detalhes, {} listagens (search: 100/dia).",
-                    uso.buscas, uso.detalhes_videos, uso.listagens
-                ));
+                super::dialogos::mostrar_uso_api(&self.janela);
+            }
+            Mensagem::MostrarDiagnostico => {
+                super::dialogos::mostrar_diagnostico(&self.janela);
             }
         }
     }

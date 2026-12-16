@@ -50,9 +50,7 @@ pub(crate) fn interpretar_canais(valor: &Value) -> Vec<CanalResumo> {
                         .and_then(|s| s.get("description"))
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    let miniatura = snippet
-                        .and_then(|s| s.get("thumbnails"))
-                        .and_then(escolher_miniatura);
+                    let miniatura = snippet.and_then(escolher_miniatura);
                     let inscritos = item
                         .get("statistics")
                         .and_then(|s| s.get("subscriberCount"))

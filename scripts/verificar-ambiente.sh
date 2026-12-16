@@ -1,17 +1,55 @@
 #!/usr/bin/env bash
 # Verifica se o sistema tem o necessário para compilar e rodar o RustTube.
-# Uso: ./scripts/verificar-ambiente.sh
+# Uso: ./scripts/verificar-ambiente.sh [opções]
 
 set -u
+
+usage() {
+  cat <<'EOF'
+Uso: scripts/verificar-ambiente.sh [opções]
+
+Opções:
+  --no-color   Desliga as cores (também respeita NO_COLOR e saída não interativa)
+  -h, --help   Mostra esta ajuda
+EOF
+}
+
+USAR_COR=1
+if [ ! -t 1 ] || [ -n "${NO_COLOR:-}" ]; then
+  USAR_COR=0
+fi
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-color) USAR_COR=0 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Opção desconhecida: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
 
 ok=0
 warn=0
 fail=0
 
-verde() { printf '\033[32m%s\033[0m' "$1"; }
-amarelo() { printf '\033[33m%s\033[0m' "$1"; }
-vermelho() { printf '\033[31m%s\033[0m' "$1"; }
-negrito() { printf '\033[1m%s\033[0m' "$1"; }
+if [ "$USAR_COR" -eq 1 ]; then
+  cor_verde=$'\033[32m'
+  cor_amarelo=$'\033[33m'
+  cor_vermelho=$'\033[31m'
+  cor_negrito=$'\033[1m'
+  cor_reset=$'\033[0m'
+else
+  cor_verde=""
+  cor_amarelo=""
+  cor_vermelho=""
+  cor_negrito=""
+  cor_reset=""
+fi
+
+verde() { printf '%s%s%s' "$cor_verde" "$1" "$cor_reset"; }
+amarelo() { printf '%s%s%s' "$cor_amarelo" "$1" "$cor_reset"; }
+vermelho() { printf '%s%s%s' "$cor_vermelho" "$1" "$cor_reset"; }
+negrito() { printf '%s%s%s' "$cor_negrito" "$1" "$cor_reset"; }
 
 tem() { command -v "$1" >/dev/null 2>&1; }
 
@@ -22,15 +60,15 @@ versao() {
 
 marcar_ok() {
   ok=$((ok+1))
-  printf "  [$(verde OK)] %s\n" "$1"
+  printf "  [%s] %s\n" "$(verde OK)" "$1"
 }
 marcar_warn() {
   warn=$((warn+1))
-  printf "  [$(amarelo AVISO)] %s\n" "$1"
+  printf "  [%s] %s\n" "$(amarelo AVISO)" "$1"
 }
 marcar_fail() {
   fail=$((fail+1))
-  printf "  [$(vermelho FALTA)] %s\n" "$1"
+  printf "  [%s] %s\n" "$(vermelho FALTA)" "$1"
 }
 
 dica_pacotes() {
@@ -61,6 +99,18 @@ pkg_ao_menos() {
   tem pkg-config && pkg-config --atleast-version="$2" "$1" 2>/dev/null
 }
 
+# Confere se a versão de um programa é >= major.minor.
+versao_ao_menos() {
+  local v="$1" alvo_major="$2" alvo_minor="$3"
+  local major="${v%%.*}"
+  local resto="${v#*.}"
+  local minor="${resto%%[.-]*}"
+  case "$major" in ''|*[!0-9]*) return 1 ;; esac
+  case "$minor" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$major" -gt "$alvo_major" ] && return 0
+  [ "$major" -eq "$alvo_major" ] && [ "$minor" -ge "$alvo_minor" ]
+}
+
 echo
 negrito "RustTube — verificação de ambiente"; echo
 echo "Sistema: $(uname -srm 2>/dev/null || echo '?')"
@@ -76,14 +126,28 @@ echo
 negrito "Compilação (obrigatório)"; echo
 
 if tem cargo; then
-  marcar_ok "cargo: $(versao cargo --version)"
+  cargo_versao=$(versao cargo --version)
+  cargo_num=$(printf '%s' "$cargo_versao" | awk '{print $2}')
+  if versao_ao_menos "$cargo_num" 1 78; then
+    marcar_ok "cargo: $cargo_versao"
+  else
+    marcar_fail "cargo $cargo_num é antigo (o Cargo.lock v4 pede >= 1.78)"
+    echo "    Atualize Rust: rustup update stable"
+  fi
 else
   marcar_fail "cargo (Rust toolchain)"
   echo "    Instale Rust: https://rustup.rs"
 fi
 
 if tem rustc; then
-  marcar_ok "rustc: $(versao rustc --version)"
+  rustc_versao=$(versao rustc --version)
+  rustc_num=$(printf '%s' "$rustc_versao" | awk '{print $2}')
+  if versao_ao_menos "$rustc_num" 1 78; then
+    marcar_ok "rustc: $rustc_versao"
+  else
+    marcar_fail "rustc $rustc_num é antigo (recomendado >= 1.78)"
+    echo "    Atualize Rust: rustup update stable"
+  fi
 else
   marcar_fail "rustc (Rust toolchain)"
   echo "    Instale Rust: https://rustup.rs"
@@ -218,6 +282,31 @@ else
 fi
 
 echo
+negrito "Configuração do RustTube"; echo
+
+if [ -n "${RUSTTUBE_YOUTUBE_API_KEY:-}" ]; then
+  marcar_ok "API do YouTube: chave definida por variável de ambiente (oculta)"
+else
+  CFG="${XDG_CONFIG_HOME:-$HOME/.config}/rusttube/config.json"
+  if [ -f "$CFG" ]; then
+    if grep -Eq '"youtube_api_key"[[:space:]]*:[[:space:]]*"[^"[:space:]]+' "$CFG" 2>/dev/null; then
+      marcar_ok "API do YouTube: chave encontrada em $CFG (oculta)"
+    else
+      marcar_warn "config.json existe, mas sem youtube_api_key válida (busca usará yt-dlp)"
+    fi
+    if tem stat; then
+      perm=$(stat -c '%a' "$CFG" 2>/dev/null || echo "?")
+      if [ "$perm" != "600" ]; then
+        marcar_warn "permissão de $CFG é $perm (recomendado 600: chmod 600 \"$CFG\")"
+      fi
+    fi
+  else
+    marcar_warn "API do YouTube não configurada (busca usará yt-dlp)"
+    echo "    Opcional: crie $CFG com sua chave (veja o README)."
+  fi
+fi
+
+echo
 negrito "Extras (opcionais)"; echo
 
 if tem deno; then
@@ -266,7 +355,9 @@ echo
 
 if [ "$fail" -eq 0 ]; then
   verde "Ambiente pronto para compilar/rodar o RustTube."; echo
-  echo "Próximo passo:"
+  echo "Próximos passos:"
+  echo "  ./scripts/validar.sh --release    # fmt, clippy, testes e build"
+  echo "  ./scripts/instalar-local.sh       # instala em ~/.local (sem sudo)"
   echo "  cargo run -- interface"
   exit 0
 else

@@ -32,7 +32,7 @@ impl JanelaPrincipal {
         self.carregar_consulta(false, sender);
     }
 
-    pub(super) fn carregar_inscricoes(&mut self, _sender: &ComponentSender<Self>) {
+    pub(super) fn carregar_inscricoes(&mut self, sender: &ComponentSender<Self>) {
         self.ocultar_cabecalho_canal();
         self.geracao += 1;
         self.cabecalho = "Inscrições".to_string();
@@ -40,85 +40,109 @@ impl JanelaPrincipal {
         self.botao_mais.set_visible(false);
         self.definir_nav_ativo(Some("inscricoes"));
         self.limpar_grade();
+        self.modo_inscricoes = true;
         self.videos.clear();
         self.modo_playlists_canal = false;
 
         let inscricoes = biblioteca::listar_inscricoes();
         if inscricoes.is_empty() {
             self.atualizar_estado(
-                "Nenhum canal inscrito. Abra um canal e use “Inscrever”, ou adicione pelo menu.",
+                "Nenhum canal inscrito. Abra um canal e use “Inscrever”, ou adicione um feed RSS.",
                 false,
             );
+            let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            let gerenciar = gtk::Button::with_label("Gerenciar inscrições");
+            gerenciar.add_css_class("suggested-action");
+            let sender_gerenciar = sender.clone();
+            gerenciar.connect_clicked(move |_| {
+                enviar(&sender_gerenciar, Mensagem::GerenciarInscricoes);
+            });
+            caixa.append(&gerenciar);
+            self.grade.attach(&caixa, 0, 0, 1, 1);
+            self.grade.queue_resize();
             return;
         }
 
         let total = inscricoes.len();
-        for (i, ins) in inscricoes.into_iter().enumerate() {
-            let linha = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            linha.set_hexpand(true);
-
-            let card = gtk::Button::new();
-            card.add_css_class("flat");
-            card.add_css_class("card-inscricao");
-            card.set_halign(gtk::Align::Fill);
-            card.set_hexpand(true);
-            let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            caixa.set_margin_all(10);
-
-            let avatar = gtk::Label::new(Some("📺"));
-            avatar.add_css_class("avatar-canal");
-            avatar.set_size_request(40, 40);
-            avatar.set_halign(gtk::Align::Center);
-            avatar.set_valign(gtk::Align::Center);
-
-            let texto = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            texto.set_hexpand(true);
-            texto.set_valign(gtk::Align::Center);
-            let nome = gtk::Label::new(Some(&ins.nome));
-            nome.add_css_class("card-title");
-            nome.set_xalign(0.0);
-            nome.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            let detalhe = gtk::Label::new(Some(&format!("ID: {}", ins.id)));
-            detalhe.add_css_class("card-meta");
-            detalhe.set_xalign(0.0);
-            detalhe.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            texto.append(&nome);
-            texto.append(&detalhe);
-
-            caixa.append(&avatar);
-            caixa.append(&texto);
-            card.set_child(Some(&caixa));
-
-            let sender_canal = _sender.clone();
-            let canal_id = ins.id.clone();
-            card.connect_clicked(move |_| {
-                enviar(&sender_canal, Mensagem::AbrirCanal(canal_id.clone()));
-            });
-
-            let botao_feed = gtk::Button::with_label("Vídeos (RSS)");
-            botao_feed.add_css_class("flat");
-            botao_feed.set_valign(gtk::Align::Center);
-            let sender_feed = _sender.clone();
-            let nome_feed = ins.nome.clone();
-            let feed = ins.feed.clone();
-            let canal_id_feed = ins.id.clone();
-            botao_feed.connect_clicked(move |_| {
-                enviar(
-                    &sender_feed,
-                    Mensagem::MostrarFeedInscricao {
-                        nome: nome_feed.clone(),
-                        feed: feed.clone(),
-                        canal_id: canal_id_feed.clone(),
-                    },
-                );
-            });
-
-            linha.append(&card);
-            linha.append(&botao_feed);
+        for (i, ins) in inscricoes.iter().enumerate() {
+            let linha = super::cartoes::montar_cartao_inscricao(ins, i, sender);
             self.grade.attach(&linha, 0, i as i32, 1, 1);
         }
 
-        self.atualizar_estado(&format!("{total} canal(is) inscrito(s)."), false);
+        let texto = if total == 1 {
+            "1 canal inscrito.".to_string()
+        } else {
+            format!("{total} canais inscritos.")
+        };
+        self.atualizar_estado(&texto, false);
+        self.grade.queue_resize();
+
+        // Completa nome e avatar de inscrições antigas/importadas em segundo
+        // plano, sem travar a tela. Usa a API quando configurada e recorre ao
+        // título do feed RSS se a API falhar ou não estiver disponível.
+        let pendentes: Vec<(String, String)> = inscricoes
+            .iter()
+            .filter(|ins| {
+                ins.avatar.is_none()
+                    || ins.nome == "Canal inscrito"
+                    || ins.nome == format!("Canal {}", ins.id)
+            })
+            .map(|ins| (ins.id.clone(), ins.feed.clone()))
+            .collect();
+        if !pendentes.is_empty() {
+            let sender_info = sender.clone();
+            let api_configurada = youtube::configurada();
+            thread::spawn(move || {
+                let mut mudou = false;
+                let mut sem_api: Vec<String> = pendentes.iter().map(|(id, _)| id.clone()).collect();
+
+                if api_configurada {
+                    let ids: Vec<String> = sem_api.clone();
+                    for lote in ids.chunks(50) {
+                        let Ok(canais) = youtube::canais_por_ids(lote) else {
+                            continue;
+                        };
+                        for canal in canais {
+                            let avatar = canal.miniatura.as_deref();
+                            if biblioteca::atualizar_info_inscricao(
+                                &canal.id,
+                                &canal.titulo,
+                                avatar,
+                            )
+                            .unwrap_or(false)
+                            {
+                                mudou = true;
+                            }
+                            if let Some(url) = avatar {
+                                let _ = youtube::baixar_imagem_cache(
+                                    url,
+                                    &format!("avatar-{}", canal.id),
+                                    false,
+                                );
+                            }
+                            sem_api.retain(|id| id != &canal.id);
+                        }
+                    }
+                }
+
+                for (id, feed) in &pendentes {
+                    if !sem_api.contains(id) {
+                        continue;
+                    }
+                    if let Some(nome) = biblioteca::nome_do_feed(feed) {
+                        if biblioteca::atualizar_info_inscricao(id, &nome, None).unwrap_or(false) {
+                            mudou = true;
+                        }
+                    }
+                }
+
+                if mudou {
+                    let _ = sender_info
+                        .input_sender()
+                        .send(Mensagem::InscricoesAlteradas);
+                }
+            });
+        }
     }
 
     pub(super) fn carregar_busca(&mut self, termo: String, sender: &ComponentSender<Self>) {
@@ -516,6 +540,8 @@ impl JanelaPrincipal {
             self.cartoes.push(cartao);
         }
 
+        self.ajustar_altura_miniaturas(self.grade.width());
+
         let total = self.videos.len();
         let texto = if total == 1 {
             format!("{} · 1 vídeo", self.cabecalho)
@@ -538,6 +564,7 @@ impl JanelaPrincipal {
     }
 
     pub(super) fn limpar_grade(&mut self) {
+        self.modo_inscricoes = false;
         while let Some(filho) = self.grade.first_child() {
             self.grade.remove(&filho);
         }
@@ -672,12 +699,12 @@ impl JanelaPrincipal {
 
         let mut reacoes = Vec::new();
         if let Some(n) = video.curtidas {
-            reacoes.push(format!("👍 {}", formato::visualizacoes_compactas(Some(n))));
+            reacoes.push(format!("👍 {}", formato::curtidas(n)));
         }
         if let Some(n) = video.contagem_comentarios {
-            reacoes.push(format!("💬 {}", formato::numero_compacto(n)));
+            reacoes.push(format!("💬 {}", formato::comentarios(n)));
         }
-        let reacoes = reacoes.join("   ");
+        let reacoes = reacoes.join("  •  ");
         self.detalhe_curtidas.set_text(&reacoes);
         self.detalhe_curtidas.set_visible(!reacoes.is_empty());
     }
@@ -916,19 +943,53 @@ impl JanelaPrincipal {
             return;
         }
         self.colunas = colunas_para_largura(largura);
+        self.ajustar_altura_miniaturas(largura);
+    }
+
+    /// Fixa a altura mínima das molduras 16:9 conforme a largura da coluna.
+    ///
+    /// O `GtkAspectFrame` só aplica a proporção na alocação; a altura mínima
+    /// dele continua sendo a dos selos/texto. Como o `GtkGrid` dentro do
+    /// `GtkScrolledWindow` calcula a altura das linhas pela altura mínima dos
+    /// cartões, sem essa medida as miniaturas colapsam para alguns pixels.
+    /// `RECUO_CARTAO` é a soma das margens e do padding de `.cartao` no CSS
+    /// (6px + 8px de cada lado).
+    pub(super) fn ajustar_altura_miniaturas(&self, largura_grade: i32) {
+        const RECUO_CARTAO: i32 = 28;
+        if largura_grade <= 0 {
+            return;
+        }
+        let colunas = self.colunas.max(1) as i32;
+        let espacamento = self.grade.column_spacing() as i32;
+        let largura_coluna = (largura_grade - espacamento * (colunas - 1)) / colunas;
+        let largura_miniatura = (largura_coluna - RECUO_CARTAO).max(1);
+        let altura = ((largura_miniatura as f64) * 9.0 / 16.0).round().max(1.0) as i32;
+        for cartao in &self.cartoes {
+            if let Some(moldura) = cartao
+                .first_child()
+                .and_then(|filho| filho.downcast::<gtk::AspectFrame>().ok())
+            {
+                moldura.set_height_request(altura);
+            }
+        }
     }
 
     /// Reaplica os cartões na grade quando o número de colunas muda.
     pub(super) fn reflow_grade(&mut self) {
+        if self.modo_inscricoes {
+            return;
+        }
         let largura = self.grade.width();
         if largura <= 0 {
             return;
         }
         let novas = colunas_para_largura(largura);
-        if novas == self.colunas && !self.cartoes.is_empty() {
+        let anteriores = self.colunas;
+        self.colunas = novas;
+        self.ajustar_altura_miniaturas(largura);
+        if novas == anteriores && !self.cartoes.is_empty() {
             return;
         }
-        self.colunas = novas;
 
         let cartoes: Vec<gtk::Box> = self.cartoes.clone();
         while let Some(filho) = self.grade.first_child() {
