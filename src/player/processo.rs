@@ -2,8 +2,50 @@
 // Copyright (c) 2026 RustTube contributors
 
 use super::*;
+use std::sync::{Mutex, OnceLock};
 
 pub(crate) const NOME_SOCKET: &str = "rusttube-mpv.sock";
+
+static LOCK_MPV: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn bloquear_inicio_mpv() -> std::sync::MutexGuard<'static, ()> {
+    LOCK_MPV
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+#[cfg(unix)]
+fn bloquear_inicio_mpv_arquivo() -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+    unsafe extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+    const LOCK_EX: i32 = 2;
+
+    let caminho = caminho_socket().with_extension("lock");
+    let _ = preparar_diretorio(&caminho);
+    let arquivo = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&caminho)
+        .ok()?;
+    let rc = unsafe { flock(arquivo.as_raw_fd(), LOCK_EX) };
+    if rc == 0 {
+        Some(arquivo)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(unix))]
+fn bloquear_inicio_mpv_arquivo() -> Option<std::fs::File> {
+    None
+}
 
 /// Formato preferido: H.264 até 720p (único codec com VA-API nesta GPU).
 /// Inclui fallbacks para evitar ficar sem áudio quando um stream expira (403).
@@ -251,6 +293,9 @@ pub(crate) fn pid_salvo() -> Option<u32> {
 }
 
 pub(crate) fn garantir_mpv_com_wid(wid: Option<u64>) -> Result<(), Erro> {
+    let _lock = bloquear_inicio_mpv();
+    let _lock_arquivo = bloquear_inicio_mpv_arquivo();
+
     let socket = caminho_socket();
     let qualidade = qualidade_atual();
 
@@ -360,7 +405,7 @@ WHEEL_RIGHT ignore
             .arg("--geometry=960x540");
     }
 
-    let filho = comando_mpv
+    let mut filho = comando_mpv
         .stdin(Stdio::null())
         .stdout(Stdio::from(saida))
         .stderr(Stdio::from(arquivo))
@@ -389,8 +434,35 @@ WHEEL_RIGHT ignore
             let _ = fs::write(caminho_socket().with_extension("input.v2"), b"1");
             return Ok(());
         }
+
+        match filho.try_wait() {
+            Ok(Some(status)) => {
+                let _ = fs::remove_file(caminho_pid());
+                return Err(Erro::PlayerIndisponivel {
+                    motivo: format!(
+                        "o mpv encerrou antes de abrir o socket (status: {status}); veja o log em {}",
+                        log.display()
+                    ),
+                });
+            }
+            Ok(None) => {}
+            Err(_) => {}
+        }
+
         std::thread::sleep(INTERVALO_ESPERA);
     }
+
+    // O processo foi iniciado por este RustTube, mas não ficou pronto: encerra
+    // e recolhe para não deixar mpv órfão disputando o socket.
+    match filho.try_wait() {
+        Ok(Some(_)) => {}
+        _ => {
+            let _ = filho.kill();
+            let _ = filho.wait();
+        }
+    }
+    let _ = fs::remove_file(caminho_pid());
+    let _ = fs::remove_file(caminho_socket());
 
     Err(Erro::PlayerIndisponivel {
         motivo: format!(
