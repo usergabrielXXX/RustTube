@@ -110,42 +110,89 @@ fn nibble(v: u8) -> char {
     }
 }
 
-/// Extrai o ID de vídeo de uma URL do YouTube comum.
-pub fn id_de_url(url: &str) -> Option<String> {
-    let url = url.trim();
-
-    if let Some(pos) = url.find("v=") {
-        let resto = &url[pos + 2..];
-        let id: String = resto
+fn id_youtube_valido(id: &str) -> bool {
+    let len = id.len();
+    (6..=20).contains(&len)
+        && id
             .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if !id.is_empty() {
-            return Some(id);
-        }
-    }
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
 
-    for prefixo in ["https://youtu.be/", "http://youtu.be/"] {
-        if let Some(resto) = url.strip_prefix(prefixo) {
-            let id: String = resto
+fn host_youtube_valido(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    host == "youtu.be"
+        || host == "youtube.com"
+        || host == "www.youtube.com"
+        || host == "m.youtube.com"
+        || host == "music.youtube.com"
+        || host.ends_with(".youtube.com")
+}
+
+fn extrair_id_parametro(consulta: &str) -> Option<String> {
+    for par in consulta.split('&') {
+        let mut partes = par.splitn(2, '=');
+        let chave = partes.next().unwrap_or_default();
+        let valor = partes.next().unwrap_or_default();
+        if chave == "v" {
+            let id: String = valor
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
                 .collect();
-            if !id.is_empty() {
+            if id_youtube_valido(&id) {
                 return Some(id);
             }
         }
     }
+    None
+}
 
-    // Se já parece um ID puro.
-    if !url.is_empty()
-        && url
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        && url.len() >= 6
-        && url.len() <= 20
-    {
+/// Extrai o ID de vídeo de uma URL do YouTube comum.
+pub fn id_de_url(url: &str) -> Option<String> {
+    let url = url.trim();
+    if url.is_empty() {
+        return None;
+    }
+
+    // ID puro.
+    if !url.contains("://") && !url.contains('/') && !url.contains('?') && id_youtube_valido(url) {
         return Some(url.to_string());
+    }
+
+    let sem_esquema = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let (autoridade, resto) = sem_esquema.split_once('/')?;
+    let host = autoridade.split(':').next().unwrap_or_default();
+    if host.is_empty() || !host_youtube_valido(host) {
+        return None;
+    }
+
+    let resto = resto.trim_start_matches('/');
+    let (caminho, consulta) = resto.split_once('?').unwrap_or((resto, ""));
+    let caminho = caminho.trim_end_matches('/');
+
+    if host.eq_ignore_ascii_case("youtu.be") {
+        let id: String = caminho
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        return id_youtube_valido(&id).then_some(id);
+    }
+
+    if caminho == "watch" {
+        return extrair_id_parametro(consulta);
+    }
+
+    if let Some(id) = caminho
+        .strip_prefix("shorts/")
+        .or_else(|| caminho.strip_prefix("embed/"))
+        .or_else(|| caminho.strip_prefix("live/"))
+    {
+        let id: String = id
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        return id_youtube_valido(&id).then_some(id);
     }
 
     None
@@ -176,7 +223,21 @@ mod testes {
             Some("aqz-KE-bpKQ".to_string())
         );
         assert_eq!(id_de_url("aqz-KE-bpKQ"), Some("aqz-KE-bpKQ".to_string()));
+        assert_eq!(
+            id_de_url("https://www.youtube.com/shorts/aqz-KE-bpKQ"),
+            Some("aqz-KE-bpKQ".to_string())
+        );
         assert_eq!(id_de_url(""), None);
+    }
+
+    #[test]
+    fn rejeita_urls_nao_youtube_para_sponsorblock() {
+        assert_eq!(id_de_url("https://example.com/watch?v=abc123"), None);
+        assert_eq!(
+            id_de_url("https://youtube.com.example.org/watch?v=abc123"),
+            None
+        );
+        assert_eq!(id_de_url("https://example.com/path?v=abc123def"), None);
     }
 
     #[test]

@@ -67,11 +67,14 @@ fn normalizar_chave(chave: &str) -> Option<String> {
 
 /// Opções extras repassadas ao yt-dlp pelo mpv (`--ytdl-raw-options`).
 ///
+/// Modo avançado: definido pelo usuário local (config/env) e repassado ao yt-dlp.
+/// Não é validado como "seguro" além de formato básico; use apenas opções
+/// confiáveis.
+///
 /// Formato: lista separada por vírgulas, no formato aceito pelo mpv, por
 /// exemplo `cookies-from-browser=firefox` ou
 /// `js-runtimes=quickjs:/caminho/qjs,extractor-args=youtube:player_client=web`.
 /// Vírgulas dentro de valores podem ser escapadas com `\,`.
-/// Converte as opções extras do yt-dlp em argumentos de linha de comando.
 ///
 /// O valor no `config.json` usa o formato `chave=valor,chave=valor` (como o
 /// `--ytdl-raw-options` do mpv). Para chamadas diretas ao `yt-dlp`, cada par
@@ -115,7 +118,7 @@ pub fn ytdlp_raw_options_status() -> String {
         let valor = valor.trim();
         if !valor.is_empty() {
             return match validar_ytdlp_raw_options(valor) {
-                Ok(_) => "configuradas via ambiente (valor oculto)".to_string(),
+                Ok(_) => "configuradas via ambiente (modo avançado; valor oculto)".to_string(),
                 Err(e) => format!("inválidas no ambiente ({e})"),
             };
         }
@@ -135,7 +138,7 @@ pub fn ytdlp_raw_options_status() -> String {
         None => "não configuradas".to_string(),
         Some(v) if v.trim().is_empty() => "não configuradas".to_string(),
         Some(v) => match validar_ytdlp_raw_options(v.trim()) {
-            Ok(_) => "configuradas (valor oculto)".to_string(),
+            Ok(_) => "configuradas (modo avançado; valor oculto)".to_string(),
             Err(e) => format!("inválidas ({e})"),
         },
     }
@@ -272,5 +275,8 @@ mod testes {
         assert!(validar_ytdlp_raw_options("a=1,").is_err());
         assert!(validar_ytdlp_raw_options("chave com espaço=1").is_err());
         assert!(validar_ytdlp_raw_options("=valor").is_err());
+        assert!(validar_ytdlp_raw_options("opcao=ok\u{0000}").is_err());
+        let longo = format!("cookies={}", "a".repeat(600));
+        assert!(validar_ytdlp_raw_options(&longo).is_err());
     }
 }
