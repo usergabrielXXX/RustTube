@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 RustTube contributors
 
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -10,6 +13,27 @@ use serde_json::{json, Value};
 use crate::configuracao;
 use crate::erro::Erro;
 use crate::video::VideoResumo;
+
+static LOCKS_ARQUIVOS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+
+fn bloqueio_arquivo(caminho: &Path) -> Arc<Mutex<()>> {
+    let mapa = LOCKS_ARQUIVOS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut mapa = mapa.lock().unwrap_or_else(|poison| poison.into_inner());
+    mapa.entry(caminho.to_path_buf())
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
+
+static LOCK_MUTACAO: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn bloquear_mutacao() -> std::sync::MutexGuard<'static, ()> {
+    LOCK_MUTACAO
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+static CONTADOR_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn arquivo(nome: &str) -> PathBuf {
     configuracao::caminho_configuracao()
@@ -327,10 +351,39 @@ mod testes {
 
     use super::{
         atualizar_posicao_do_item, fila_adicionar, fila_mover, fila_remover,
-        interpretar_cache_inscricoes, ordenar_e_limitar_videos, posicao_de_item, video_do_cache,
-        video_para_cache, Inscricao, PosicaoSalva, VideoResumo, CACHE_INSCRICOES_SEGUNDOS,
-        LIMITE_FILA, LIMITE_VIDEOS_INSCRICOES, MARGEM_FIM_SEGUNDOS, MINIMO_RETOMADA_SEGUNDOS,
+        interpretar_cache_inscricoes, normalizar_url_feed_rss, ordenar_e_limitar_videos,
+        posicao_de_item, video_do_cache, video_para_cache, Inscricao, PosicaoSalva, VideoResumo,
+        CACHE_INSCRICOES_SEGUNDOS, LIMITE_FILA, LIMITE_VIDEOS_INSCRICOES, MARGEM_FIM_SEGUNDOS,
+        MINIMO_RETOMADA_SEGUNDOS,
     };
+
+    #[test]
+    fn aceita_feed_rss_valido_do_youtube() {
+        let url = "https://www.youtube.com/feeds/videos.xml?channel_id=UC123_abc-DEF";
+        assert_eq!(normalizar_url_feed_rss(url).unwrap(), url);
+    }
+
+    #[test]
+    fn rejeita_urls_de_feed_invalidas() {
+        let invalidas = [
+            "",
+            "file:///etc/passwd",
+            "http://localhost/feeds/videos.xml?channel_id=UC123",
+            "http://127.0.0.1/feeds/videos.xml?channel_id=UC123",
+            "https://example.com/feeds/videos.xml?channel_id=UC123",
+            "https://user@www.youtube.com/feeds/videos.xml?channel_id=UC123",
+            "ftp://www.youtube.com/feeds/videos.xml?channel_id=UC123",
+            "https://www.youtube.com/watch?v=abc",
+            "https://www.youtube.com/feeds/videos.xml?playlist_id=PL123",
+            "https://www.youtube.com/feeds/videos.xml?channel_id=../etc/passwd",
+        ];
+        for url in invalidas {
+            assert!(
+                normalizar_url_feed_rss(url).is_err(),
+                "deveria rejeitar: {url}"
+            );
+        }
+    }
 
     fn video_teste(id: &str, publicado_em: Option<&str>) -> VideoResumo {
         VideoResumo {
@@ -609,32 +662,117 @@ pub fn registrar_busca(termo: &str) -> Result<(), Erro> {
     }
 
     let caminho = arquivo("buscas.json");
-    let mut itens = carregar_lista(&caminho);
-    itens.retain(|v| {
-        v.as_str()
-            .map(|existente| !existente.eq_ignore_ascii_case(termo))
-            .unwrap_or(true)
-    });
-    itens.insert(0, Value::String(termo.to_string()));
-    itens.truncate(MAX_BUSCAS);
-    salvar_lista(&caminho, &itens)
+    let termo = termo.to_string();
+    modificar_lista(&caminho, |itens| {
+        itens.retain(|v| {
+            v.as_str()
+                .map(|existente| !existente.eq_ignore_ascii_case(&termo))
+                .unwrap_or(true)
+        });
+        itens.insert(0, Value::String(termo.clone()));
+        itens.truncate(MAX_BUSCAS);
+    })
 }
 
 /// Remove uma busca do histórico local do autocomplete.
 pub fn remover_busca(termo: &str) -> Result<(), Erro> {
     let caminho = arquivo("buscas.json");
-    let mut itens = carregar_lista(&caminho);
-    itens.retain(|v| v.as_str() != Some(termo));
-    salvar_lista(&caminho, &itens)
+    let termo = termo.to_string();
+    modificar_lista(&caminho, |itens| {
+        itens.retain(|v| v.as_str() != Some(termo.as_str()));
+    })
 }
 
-pub fn adicionar_inscricao_feed(url: &str) -> Result<Inscricao, Erro> {
-    let url = url.trim().to_string();
+fn validar_host_feed_youtube(host: &str) -> bool {
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "www.youtube.com" | "youtube.com" | "m.youtube.com"
+    )
+}
+
+fn valor_query<'a>(query: &'a str, nome: &str) -> Option<&'a str> {
+    for par in query.split('&') {
+        let mut partes = par.splitn(2, '=');
+        let chave = partes.next().unwrap_or_default();
+        let valor = partes.next().unwrap_or_default();
+        if chave == nome {
+            return Some(valor);
+        }
+    }
+    None
+}
+
+fn id_canal_valido(id: &str) -> bool {
+    let id = id.trim();
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn normalizar_url_feed_rss(url: &str) -> Result<String, Erro> {
+    let url = url.trim();
     if url.is_empty() {
         return Err(Erro::ArgumentoInvalido(
             "Informe a URL do feed RSS do canal.".to_string(),
         ));
     }
+    if url.chars().any(char::is_control) {
+        return Err(Erro::ArgumentoInvalido(
+            "A URL do feed RSS contém caracteres inválidos.".to_string(),
+        ));
+    }
+    if url.contains('@') {
+        return Err(Erro::ArgumentoInvalido(
+            "URL de feed RSS inválida: credenciais embutidas não são permitidas.".to_string(),
+        ));
+    }
+
+    let sem_esquema = url
+        .strip_prefix("https://")
+        .ok_or_else(|| Erro::ArgumentoInvalido("Use um feed RSS HTTPS do YouTube.".to_string()))?;
+
+    let (autoridade, resto) = sem_esquema
+        .split_once('/')
+        .ok_or_else(|| Erro::ArgumentoInvalido("URL de feed RSS inválida.".to_string()))?;
+    if autoridade.is_empty() || autoridade.contains('@') || autoridade.contains(':') {
+        return Err(Erro::ArgumentoInvalido(
+            "URL de feed RSS inválida.".to_string(),
+        ));
+    }
+    if !validar_host_feed_youtube(autoridade) {
+        return Err(Erro::ArgumentoInvalido(
+            "Apenas feeds RSS do YouTube são permitidos.".to_string(),
+        ));
+    }
+
+    let (caminho, query) = resto
+        .split_once('?')
+        .ok_or_else(|| Erro::ArgumentoInvalido("URL de feed RSS inválida.".to_string()))?;
+    if caminho != "feeds/videos.xml" {
+        return Err(Erro::ArgumentoInvalido(
+            "Use a URL de feed de vídeos de canal do YouTube.".to_string(),
+        ));
+    }
+
+    let channel_id = valor_query(query, "channel_id").ok_or_else(|| {
+        Erro::ArgumentoInvalido("O feed RSS precisa conter channel_id.".to_string())
+    })?;
+    if !id_canal_valido(channel_id) {
+        return Err(Erro::ArgumentoInvalido(
+            "O channel_id do feed RSS é inválido.".to_string(),
+        ));
+    }
+
+    Ok(format!(
+        "https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
+    ))
+}
+
+pub fn adicionar_inscricao_feed(url: &str) -> Result<Inscricao, Erro> {
+    let url = normalizar_url_feed_rss(url)?;
+    let _mutacao = bloquear_mutacao();
     let mut itens = carregar_inscricoes_raw();
     if let Some(existente) = itens.iter().find(|i| i.feed == url || i.id == url).cloned() {
         return Ok(existente);
@@ -667,6 +805,7 @@ pub fn adicionar_inscricao_canal(
             "Nenhum canal selecionado.".to_string(),
         ));
     }
+    let _mutacao = bloquear_mutacao();
     let mut itens = carregar_inscricoes_raw();
     if let Some(existente) = itens.iter_mut().find(|i| i.id == id) {
         if !nome.trim().is_empty() {
@@ -700,6 +839,7 @@ pub fn adicionar_inscricao_canal(
 }
 
 pub fn remover_inscricao(chave: &str) -> Result<(), Erro> {
+    let _mutacao = bloquear_mutacao();
     let mut itens = carregar_inscricoes_raw();
     itens.retain(|i| i.id != chave && i.feed != chave);
     salvar_inscricoes(&itens)?;
@@ -710,6 +850,7 @@ pub fn remover_inscricao(chave: &str) -> Result<(), Erro> {
 /// Atualiza nome/avatar de uma inscrição existente. Devolve `true` se algo
 /// mudou e o arquivo foi regravado.
 pub fn atualizar_info_inscricao(id: &str, nome: &str, avatar: Option<&str>) -> Result<bool, Erro> {
+    let _mutacao = bloquear_mutacao();
     let mut itens = carregar_inscricoes_raw();
     let Some(inscricao) = itens.iter_mut().find(|i| i.id == id) else {
         return Ok(false);
@@ -737,7 +878,26 @@ pub fn atualizar_info_inscricao(id: &str, nome: &str, avatar: Option<&str>) -> R
 /// Extrai o nome do canal a partir do feed RSS, como alternativa quando a API
 /// não está configurada ou falha.
 pub fn nome_do_feed(url: &str) -> Option<String> {
-    let corpo = crate::comando::capturar("curl", &["-fsSL", "--max-time", "15", url]).ok()?;
+    let url = normalizar_url_feed_rss(url).ok()?;
+    let corpo = crate::comando::capturar_limitado(
+        "curl",
+        &[
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-redirs",
+            "3",
+            "--max-time",
+            "15",
+            "--max-filesize",
+            "4194304",
+            &url,
+        ],
+        crate::comando::LIMITE_SAIDA_REDE,
+    )
+    .ok()?;
     let cabecalho = corpo.split("<entry>").next().unwrap_or(&corpo);
     let nome = extrair_tag(cabecalho, "name").or_else(|| extrair_tag(cabecalho, "title"))?;
     let nome = nome.trim();
@@ -994,7 +1154,25 @@ pub fn videos_de_inscricoes() -> Result<Vec<VideoResumo>, Erro> {
 }
 
 fn carregar_feed_rss(url: &str) -> Result<Vec<VideoResumo>, Erro> {
-    let corpo = crate::comando::capturar("curl", &["-fsSL", "--max-time", "15", url])?;
+    let url = normalizar_url_feed_rss(url)?;
+    let corpo = crate::comando::capturar_limitado(
+        "curl",
+        &[
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-redirs",
+            "3",
+            "--max-time",
+            "15",
+            "--max-filesize",
+            "4194304",
+            &url,
+        ],
+        crate::comando::LIMITE_SAIDA_REDE,
+    )?;
     Ok(parse_atom(&corpo))
 }
 
@@ -1056,7 +1234,7 @@ fn extrair_tag(xml: &str, tag: &str) -> Option<String> {
     }
 }
 
-fn carregar_lista(caminho: &PathBuf) -> Vec<Value> {
+fn carregar_lista(caminho: &Path) -> Vec<Value> {
     fs::read_to_string(caminho)
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
@@ -1217,7 +1395,7 @@ pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
     gravar_atomico(&caminho, &corpo, "preferências")
 }
 
-fn salvar_lista(caminho: &PathBuf, itens: &[Value]) -> Result<(), Erro> {
+fn salvar_lista(caminho: &Path, itens: &[Value]) -> Result<(), Erro> {
     let corpo = serde_json::to_string_pretty(&Value::Array(itens.to_vec())).map_err(|e| {
         Erro::RespostaInvalida {
             programa: "biblioteca".to_string(),
@@ -1227,7 +1405,35 @@ fn salvar_lista(caminho: &PathBuf, itens: &[Value]) -> Result<(), Erro> {
     gravar_atomico(caminho, &corpo, "biblioteca")
 }
 
-fn gravar_atomico(caminho: &PathBuf, corpo: &str, contexto: &str) -> Result<(), Erro> {
+fn salvar_lista_sem_lock(caminho: &Path, itens: &[Value]) -> Result<(), Erro> {
+    let corpo = serde_json::to_string_pretty(&Value::Array(itens.to_vec())).map_err(|e| {
+        Erro::RespostaInvalida {
+            programa: "biblioteca".to_string(),
+            motivo: e.to_string(),
+        }
+    })?;
+    gravar_atomico_sem_lock(caminho, &corpo, "biblioteca")
+}
+
+fn modificar_lista<F>(caminho: &Path, f: F) -> Result<(), Erro>
+where
+    F: FnOnce(&mut Vec<Value>),
+{
+    let _mutacao = bloquear_mutacao();
+    let _lock = bloqueio_arquivo(caminho);
+    let _guard = _lock.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut itens = carregar_lista(caminho);
+    f(&mut itens);
+    salvar_lista_sem_lock(caminho, &itens)
+}
+
+fn gravar_atomico(caminho: &Path, corpo: &str, contexto: &str) -> Result<(), Erro> {
+    let _lock = bloqueio_arquivo(caminho);
+    let _guard = _lock.lock().unwrap_or_else(|poison| poison.into_inner());
+    gravar_atomico_sem_lock(caminho, corpo, contexto)
+}
+
+fn gravar_atomico_sem_lock(caminho: &Path, corpo: &str, contexto: &str) -> Result<(), Erro> {
     if let Some(pai) = caminho.parent() {
         fs::create_dir_all(pai).map_err(|fonte| Erro::Ambiente {
             descricao: format!("criar diretório {}", pai.display()),
@@ -1235,25 +1441,69 @@ fn gravar_atomico(caminho: &PathBuf, corpo: &str, contexto: &str) -> Result<(), 
         })?;
     }
 
-    let tmp = caminho.with_extension("json.tmp");
-    fs::write(&tmp, corpo).map_err(|fonte| Erro::Ambiente {
+    let nome = caminho
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("arquivo.json");
+    let contador = CONTADOR_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = caminho.with_file_name(format!(".{nome}.tmp-{}-{contador}", std::process::id()));
+
+    let mut arquivo_tmp = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)
+        }
+        #[cfg(not(unix))]
+        {
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp)
+        }
+    }
+    .map_err(|fonte| Erro::Ambiente {
         descricao: format!("salvar {contexto} ({})", tmp.display()),
         fonte,
     })?;
-    fs::rename(&tmp, caminho).map_err(|fonte| Erro::Ambiente {
-        descricao: format!("salvar {contexto} ({})", caminho.display()),
-        fonte,
-    })?;
 
-    // Histórico/inscrições/preferências são dados do usuário: mantém leitura
-    // restrita ao dono, como a configuração.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(caminho, fs::Permissions::from_mode(0o600));
+    let resultado = (|| {
+        arquivo_tmp
+            .write_all(corpo.as_bytes())
+            .map_err(|fonte| Erro::Ambiente {
+                descricao: format!("salvar {contexto} ({})", tmp.display()),
+                fonte,
+            })?;
+        arquivo_tmp.flush().map_err(|fonte| Erro::Ambiente {
+            descricao: format!("salvar {contexto} ({})", tmp.display()),
+            fonte,
+        })?;
+        arquivo_tmp.sync_all().map_err(|fonte| Erro::Ambiente {
+            descricao: format!("salvar {contexto} ({})", tmp.display()),
+            fonte,
+        })?;
+        fs::rename(&tmp, caminho).map_err(|fonte| Erro::Ambiente {
+            descricao: format!("salvar {contexto} ({})", caminho.display()),
+            fonte,
+        })?;
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(caminho, fs::Permissions::from_mode(0o600));
+        }
+
+        Ok(())
+    })();
+
+    if resultado.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-
-    Ok(())
+    resultado
 }
 
 fn item_para_video(v: Value) -> Option<VideoResumo> {
