@@ -2,6 +2,8 @@
 // Copyright (c) 2026 RustTube contributors
 
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// Estado resumido do player, usado pelo comando `status` e pela interface.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,36 +74,56 @@ pub fn estado() -> Result<EstadoPlayer, Erro> {
     })
 }
 
+/// Handle do observador do mpv; solicita parada ao ser descartado.
+pub struct ObservadorPlayer {
+    parar: Arc<AtomicBool>,
+}
+
+impl Drop for ObservadorPlayer {
+    fn drop(&mut self) {
+        self.parar.store(true, Ordering::Relaxed);
+    }
+}
+
 /// Inicia, em segundo plano, um observador dos eventos do mpv.
-///
-/// A thread tenta se conectar ao socket IPC a cada segundo, então pode ser
-/// iniciada antes do mpv existir. Ao perder a conexão (fim do mpv), o estado
-/// volta ao inicial e a reconexão continua até o processo terminar.
-pub fn iniciar_observador<F>(callback: F)
+pub fn iniciar_observador<F>(callback: F) -> ObservadorPlayer
 where
     F: Fn(EventoPlayer) + Send + 'static,
 {
+    let parar = Arc::new(AtomicBool::new(false));
+    let parar_thread = Arc::clone(&parar);
     thread::spawn(move || {
         let mut estado = EstadoPlayer::default();
 
-        loop {
+        while !parar_thread.load(Ordering::Relaxed) {
             let resultado = Conexao::conectar_observador().and_then(|mut conexao| {
                 conexao.observar(&PROPRIEDADES_OBSERVADAS)?;
                 conexao.acompanhar(&mut estado, &callback)
             });
 
-            // Conexão perdida (mpv encerrado ou ainda ausente): zera o estado
-            // visível e tenta de novo depois de um intervalo.
             let _ = resultado;
+            if parar_thread.load(Ordering::Relaxed) {
+                break;
+            }
 
             if estado != EstadoPlayer::default() {
                 estado = EstadoPlayer::default();
                 callback(EventoPlayer::Estado(estado.clone()));
             }
 
-            thread::sleep(INTERVALO_RECONEXAO);
+            let mut restante = INTERVALO_RECONEXAO;
+            while restante > Duration::from_millis(0) {
+                if parar_thread.load(Ordering::Relaxed) {
+                    return;
+                }
+                let fatia = std::cmp::min(restante, Duration::from_millis(100));
+                thread::sleep(fatia);
+                restante = restante.saturating_sub(fatia);
+            }
         }
     });
+
+    ObservadorPlayer { parar }
 }
 
 /// Lê o final do log do mpv para dar uma causa mais útil ao usuário.

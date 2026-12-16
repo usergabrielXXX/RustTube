@@ -118,6 +118,8 @@ struct JanelaPrincipal {
     /// A tela de inscrições anexa linhas diretamente à grade, fora de
     /// `cartoes`; o reflow de colunas não deve apagá-las.
     modo_inscricoes: bool,
+    /// Observador do mpv (encerrado ao descartar o modelo).
+    observador_player: Option<player::ObservadorPlayer>,
     /// Quando verdadeiro, a grade mostra a fila manual ("Assistir depois").
     modo_fila: bool,
     /// Segmentos SponsorBlock do vídeo atual.
@@ -561,7 +563,7 @@ impl SimpleComponent for JanelaPrincipal {
         barra.autoplay.set_active(autoplay_ativo);
         barra.check_legendas.set_active(legendas_ativo);
 
-        let model = JanelaPrincipal {
+        let mut model = JanelaPrincipal {
             cabecalho: "Em alta no Brasil".to_string(),
             geracao: 0,
             topo: widgets.topo,
@@ -597,6 +599,7 @@ impl SimpleComponent for JanelaPrincipal {
             canal_atual_uploads: None,
             modo_playlists_canal: false,
             modo_inscricoes: false,
+            observador_player: None,
             modo_fila: false,
             segmentos: Vec::new(),
             ultimo_salto: None,
@@ -727,10 +730,10 @@ impl SimpleComponent for JanelaPrincipal {
         });
 
         let sender_eventos = sender.clone();
-        player::iniciar_observador(move |evento| {
+        model.observador_player = Some(player::iniciar_observador(move |evento| {
             // Ignora eventos se o componente já foi encerrado (evita panic).
             let _ = sender_eventos.input_sender().send(Mensagem::Evento(evento));
-        });
+        }));
 
         let _ = sender.input_sender().send(Mensagem::CarregarTendencias);
 
