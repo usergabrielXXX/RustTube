@@ -87,6 +87,24 @@ struct JanelaPrincipal {
     barra: BarraPlayer,
     /// ID do vídeo atual, usado pelo SponsorBlock.
     video_atual: Option<String>,
+    /// ID do item de histórico correspondente ao vídeo atual.
+    video_hist_id: Option<String>,
+    /// Dados completos do vídeo atual (usados ao enfileirar a partir do player).
+    video_atual_resumo: Option<VideoResumo>,
+    /// Última posição conhecida do vídeo atual: (segundos, duração).
+    posicao_atual: Option<(u64, Option<u64>)>,
+    /// Instante do último salvamento da posição no histórico.
+    ultima_gravacao_posicao: std::time::Instant,
+    /// URL completa do vídeo atual (usada para baixar legendas).
+    url_atual: Option<String>,
+    /// Legendas/CC ativadas pelo usuário no player.
+    legendas_ativo: bool,
+    /// Idioma/faixa de legenda escolhido (`None` = automático).
+    legenda_idioma: Option<String>,
+    /// Descarta resultados antigos de download de legendas.
+    geracao_legendas: u64,
+    /// Descarta listagens antigas de faixas de legenda.
+    geracao_lista_legendas: u64,
     /// Canal do vídeo atual.
     canal_atual: Option<String>,
     /// Playlist de uploads do canal atual (para paginação/abas).
@@ -98,6 +116,8 @@ struct JanelaPrincipal {
     /// A tela de inscrições anexa linhas diretamente à grade, fora de
     /// `cartoes`; o reflow de colunas não deve apagá-las.
     modo_inscricoes: bool,
+    /// Quando verdadeiro, a grade mostra a fila manual ("Assistir depois").
+    modo_fila: bool,
     /// Segmentos SponsorBlock do vídeo atual.
     segmentos: Vec<sponsorblock::Segmento>,
     /// Posição do último salto automático, para evitar laço de seek.
@@ -161,6 +181,7 @@ struct JanelaPrincipal {
     rotulos_laterais: Vec<gtk::Label>,
     nav_inicio: gtk::Button,
     nav_inscricoes: gtk::Button,
+    nav_fila: gtk::Button,
     nav_historico: gtk::Button,
     /// Estado recolhido da barra lateral.
     barra_lateral_recolhida: bool,
@@ -181,7 +202,10 @@ struct JanelaPrincipal {
     periodo_busca: String,
     categoria: Option<String>,
     categorias_ids: Vec<String>,
+    /// Fila automática com os vídeos seguintes da lista atual.
     fila: Vec<VideoResumo>,
+    /// Fila manual persistida ("Assistir depois").
+    fila_manual: Vec<VideoResumo>,
     regiao: String,
     idioma: String,
     posicao_rolagem: f64,
@@ -250,6 +274,7 @@ struct Widgets {
     rotulos_laterais: Vec<gtk::Label>,
     nav_inicio: gtk::Button,
     nav_inscricoes: gtk::Button,
+    nav_fila: gtk::Button,
     nav_historico: gtk::Button,
     entrada_busca: gtk::Entry,
     sugestoes_popover: gtk::Popover,
@@ -267,6 +292,8 @@ struct BarraPlayer {
     volume: gtk::Scale,
     icone_volume: gtk::Image,
     autoplay: gtk::ToggleButton,
+    /// Liga/desliga as legendas no menu do player.
+    check_legendas: gtk::CheckButton,
     /// Mostra/oculta o vídeo quando o usuário está lendo os comentários.
     botao_video: gtk::Button,
     icone_video: gtk::Image,
@@ -315,6 +342,15 @@ enum Mensagem {
         titulo: String,
         canal: Option<String>,
     },
+    /// Abre o vídeo no player, opcionalmente a partir de uma posição em segundos.
+    IniciarVideo {
+        url: String,
+        titulo: String,
+        canal: Option<String>,
+        inicio: Option<f64>,
+    },
+    /// Volta o vídeo atual ao início e descarta a posição salva.
+    RecomecarVideo,
     Reproducao {
         titulo: String,
         resultado: Result<(), Erro>,
@@ -322,6 +358,28 @@ enum Mensagem {
     AlternarPausa,
     AlternarMudo,
     AlternarAutoplay(bool),
+    /// Liga/desliga as legendas no vídeo atual.
+    AlternarLegendas(bool),
+    /// Abre o diálogo com as faixas de legenda disponíveis.
+    AbrirDialogoLegendas,
+    /// Resposta assíncrona da listagem de faixas de legenda.
+    LegendasDisponiveis {
+        geracao: u64,
+        legendas: Result<Vec<ytdlp::LegendaIdioma>, Erro>,
+    },
+    /// Define o idioma da legenda (`None` = automático).
+    DefinirIdiomaLegenda(Option<String>),
+    /// Legendas baixadas pelo yt-dlp, prontas para aplicar no mpv.
+    LegendasCarregadas {
+        geracao: u64,
+        resultado: Result<ytdlp::ResultadoLegendas, Erro>,
+    },
+    /// Resultado da aplicação das legendas no mpv.
+    LegendasAplicadas {
+        geracao: u64,
+        rotulo: String,
+        resultado: Result<(), Erro>,
+    },
     /// Rolagem do painel de comentários (valor do ajuste vertical).
     RolagemComentarios(f64),
     /// Mostra ou oculta o vídeo para dar lugar aos comentários.
@@ -344,8 +402,22 @@ enum Mensagem {
         segmentos: Vec<sponsorblock::Segmento>,
     },
     AlternarSponsorBlock,
+    /// Abre a seção da fila manual ("Assistir depois").
+    MostrarFila,
+    /// Enfileira um vídeo em "Assistir depois".
+    AdicionarFila(Box<VideoResumo>),
+    /// Enfileira o vídeo atual a partir do menu do player.
+    EnfileirarAtual,
+    RemoverFila(String),
+    MoverFila {
+        id: String,
+        para_cima: bool,
+    },
+    LimparFila,
     MostrarHistorico,
     MostrarInscricoes,
+    /// Feed agregado dos vídeos recentes de todos os canais inscritos.
+    MostrarVideosInscricoes,
     MostrarFeedInscricao {
         nome: String,
         feed: String,
@@ -479,8 +551,11 @@ impl SimpleComponent for JanelaPrincipal {
             30 => 30,
             _ => 5,
         };
+        let legendas_ativo = prefs.legendas.unwrap_or(false);
+        let legenda_idioma = prefs.legenda_idioma.clone();
         barra.volume.set_value(volume_inicial);
         barra.autoplay.set_active(autoplay_ativo);
+        barra.check_legendas.set_active(legendas_ativo);
 
         let model = JanelaPrincipal {
             cabecalho: "Em alta no Brasil".to_string(),
@@ -504,10 +579,20 @@ impl SimpleComponent for JanelaPrincipal {
             modo_player: false,
             barra,
             video_atual: None,
+            video_hist_id: None,
+            video_atual_resumo: None,
+            posicao_atual: None,
+            ultima_gravacao_posicao: std::time::Instant::now(),
+            url_atual: None,
+            legendas_ativo,
+            legenda_idioma,
+            geracao_legendas: 0,
+            geracao_lista_legendas: 0,
             canal_atual: None,
             canal_atual_uploads: None,
             modo_playlists_canal: false,
             modo_inscricoes: false,
+            modo_fila: false,
             segmentos: Vec::new(),
             ultimo_salto: None,
             janela: root.clone(),
@@ -551,6 +636,7 @@ impl SimpleComponent for JanelaPrincipal {
             rotulos_laterais: widgets.rotulos_laterais.clone(),
             nav_inicio: widgets.nav_inicio.clone(),
             nav_inscricoes: widgets.nav_inscricoes.clone(),
+            nav_fila: widgets.nav_fila.clone(),
             nav_historico: widgets.nav_historico.clone(),
             barra_lateral_recolhida: prefs.barra_lateral_recolhida.unwrap_or(false),
             botao_mais: widgets.botao_mais,
@@ -577,6 +663,7 @@ impl SimpleComponent for JanelaPrincipal {
             categoria: None,
             categorias_ids: Vec::new(),
             fila: Vec::new(),
+            fila_manual: biblioteca::carregar_fila(),
             regiao,
             idioma,
             posicao_rolagem: 0.0,

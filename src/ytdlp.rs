@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 RustTube contributors
 
+use std::fs;
+use std::path::PathBuf;
+
 use serde_json::Value;
 
 use crate::video::VideoResumo;
@@ -287,6 +290,370 @@ fn escolher_miniatura(entrada: &Value) -> Option<String> {
     escolhida.map(|(_, url)| url)
 }
 
+/// Faixa de legenda disponível no vídeo (manual ou automática).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegendaIdioma {
+    pub codigo: String,
+    pub nome: String,
+    pub automatica: bool,
+}
+
+impl LegendaIdioma {
+    /// Rótulo amigável exibido no menu/diálogo de legendas.
+    pub fn rotulo(&self) -> String {
+        if self.automatica {
+            format!("{} (automática)", self.nome)
+        } else {
+            self.nome.clone()
+        }
+    }
+}
+
+/// Resultado do download de legendas para o vídeo atual.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultadoLegendas {
+    pub arquivos: Vec<PathBuf>,
+    pub rotulo: String,
+}
+
+/// Diretório de cache das legendas baixadas.
+pub fn caminho_legendas() -> PathBuf {
+    let base = std::env::var("XDG_CACHE_HOME")
+        .ok()
+        .filter(|diretorio| !diretorio.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .filter(|diretorio| !diretorio.trim().is_empty())
+                .map(|diretorio| PathBuf::from(diretorio).join(".cache"))
+        })
+        .unwrap_or_else(std::env::temp_dir);
+
+    base.join("rusttube").join("legendas")
+}
+
+/// Lista as faixas de legenda (manuais e automáticas) disponíveis no vídeo.
+///
+/// Usa `yt-dlp --list-subs` e interpreta a saída textual; é a forma mais
+/// estável de descobrir também os idiomas traduzidos automaticamente.
+pub fn listar_legendas(url: &str) -> Result<Vec<LegendaIdioma>, Erro> {
+    let mut args: Vec<String> = vec![
+        "--no-warnings".to_string(),
+        "--skip-download".to_string(),
+        "--list-subs".to_string(),
+    ];
+    args.extend(crate::configuracao::ytdlp_argumentos_extras());
+    args.push("--".to_string());
+    args.push(url.to_string());
+
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let saida = comando::capturar("yt-dlp", &refs)?;
+    Ok(interpretar_lista_legendas(&saida))
+}
+
+/// Interpreta a saída de `yt-dlp --list-subs`.
+pub fn interpretar_lista_legendas(saida: &str) -> Vec<LegendaIdioma> {
+    let mut manuais: Vec<LegendaIdioma> = Vec::new();
+    let mut automaticas: Vec<LegendaIdioma> = Vec::new();
+    let mut secao: Option<bool> = None;
+
+    for linha in saida.lines() {
+        let texto = linha.trim();
+        if texto.contains("Available subtitles for") {
+            secao = Some(false);
+            continue;
+        }
+        if texto.contains("Available automatic captions for") {
+            secao = Some(true);
+            continue;
+        }
+        if texto.is_empty() || texto.starts_with('[') || texto.starts_with("Language") {
+            continue;
+        }
+        let Some(eh_automatica) = secao else {
+            continue;
+        };
+
+        let palavras: Vec<&str> = texto.split_whitespace().collect();
+        let Some(codigo) = palavras.first().copied() else {
+            continue;
+        };
+        if codigo.is_empty() || codigo.contains(char::is_whitespace) {
+            continue;
+        }
+
+        // A última coluna traz os formatos separados por vírgula; o alinhamento
+        // do yt-dlp pode usar só um espaço entre o nome e os formatos.
+        let mut fim = palavras.len();
+        while fim > 1 {
+            let token = palavras[fim - 1];
+            let formatos_validos = token
+                .split(',')
+                .map(str::trim)
+                .filter(|formato| !formato.is_empty())
+                .all(eh_formato)
+                && token.split(',').any(|formato| !formato.trim().is_empty());
+            if !formatos_validos {
+                break;
+            }
+            fim -= 1;
+        }
+
+        let mut nome = palavras[1..fim].join(" ");
+        if nome.is_empty() {
+            nome = nome_idioma_padrao(codigo);
+        }
+
+        let item = LegendaIdioma {
+            codigo: codigo.to_string(),
+            nome,
+            automatica: eh_automatica,
+        };
+        if eh_automatica {
+            automaticas.push(item);
+        } else {
+            manuais.push(item);
+        }
+    }
+
+    // Faixa manual tem prioridade sobre a automática do mesmo idioma.
+    let codigos_manuais: Vec<String> = manuais.iter().map(|l| l.codigo.clone()).collect();
+    automaticas.retain(|l| !codigos_manuais.contains(&l.codigo));
+
+    manuais.sort_by_key(|a| a.nome.to_lowercase());
+    automaticas.sort_by(|a, b| {
+        let prioridade = |l: &LegendaIdioma| -> u8 {
+            if l.codigo.starts_with("pt") {
+                0
+            } else if !l.codigo.contains('-') {
+                1
+            } else {
+                2
+            }
+        };
+        (
+            prioridade(a),
+            a.nome.to_lowercase(),
+            a.codigo.to_lowercase(),
+        )
+            .cmp(&(
+                prioridade(b),
+                b.nome.to_lowercase(),
+                b.codigo.to_lowercase(),
+            ))
+    });
+
+    manuais.append(&mut automaticas);
+    manuais
+}
+
+fn eh_formato(formato: &str) -> bool {
+    matches!(
+        formato,
+        "vtt" | "srt" | "ttml" | "srv1" | "srv2" | "srv3" | "json3" | "ass" | "lrc" | "mp4"
+    )
+}
+
+/// Nome amigável para códigos de idioma quando o yt-dlp não informa um.
+pub fn nome_idioma_padrao(codigo: &str) -> String {
+    match codigo {
+        "pt-BR" => return "Português (Brasil)".to_string(),
+        "pt-PT" => return "Português (Portugal)".to_string(),
+        _ => {}
+    }
+    let base = codigo.split('-').next().unwrap_or(codigo);
+    let nome = match base {
+        "pt" => "Português",
+        "en" => "Inglês",
+        "es" => "Espanhol",
+        "fr" => "Francês",
+        "de" => "Alemão",
+        "it" => "Italiano",
+        "ja" => "Japonês",
+        "ko" => "Coreano",
+        "zh" => "Chinês",
+        "ru" => "Russo",
+        "ar" => "Árabe",
+        "hi" => "Hindi",
+        "id" => "Indonésio",
+        "tr" => "Turco",
+        "nl" => "Holandês",
+        "pl" => "Polonês",
+        "sv" => "Sueco",
+        "uk" => "Ucraniano",
+        "vi" => "Vietnamita",
+        "th" => "Tailandês",
+        "fa" => "Persa",
+        "he" => "Hebraico",
+        "ro" => "Romeno",
+        "el" => "Grego",
+        "cs" => "Tcheco",
+        "hu" => "Húngaro",
+        "fi" => "Finlandês",
+        "da" => "Dinamarquês",
+        "no" => "Norueguês",
+        "bn" => "Bengali",
+        "ta" => "Tâmil",
+        "te" => "Telugo",
+        "mr" => "Marati",
+        "ur" => "Urdu",
+        "ms" => "Malaio",
+        "fil" => "Filipino",
+        _ => return codigo.to_uppercase(),
+    };
+    nome.to_string()
+}
+
+/// Escolhe a melhor faixa padrão: prefere português (manual, depois
+/// automática), depois inglês, depois a primeira faixa manual ou automática.
+pub fn escolher_idioma_padrao(legendas: &[LegendaIdioma]) -> Option<String> {
+    for alvo in ["pt-BR", "pt-PT", "pt"] {
+        if let Some(l) = legendas.iter().find(|l| !l.automatica && l.codigo == alvo) {
+            return Some(l.codigo.clone());
+        }
+    }
+    if let Some(l) = legendas
+        .iter()
+        .find(|l| !l.automatica && l.codigo.starts_with("pt"))
+    {
+        return Some(l.codigo.clone());
+    }
+    for alvo in ["pt-BR", "pt-PT", "pt"] {
+        if let Some(l) = legendas.iter().find(|l| l.automatica && l.codigo == alvo) {
+            return Some(l.codigo.clone());
+        }
+    }
+    if let Some(l) = legendas
+        .iter()
+        .find(|l| l.automatica && l.codigo.starts_with("pt"))
+    {
+        return Some(l.codigo.clone());
+    }
+    if let Some(l) = legendas
+        .iter()
+        .find(|l| l.codigo == "en" || l.codigo.starts_with("en-"))
+    {
+        return Some(l.codigo.clone());
+    }
+    legendas
+        .iter()
+        .find(|l| !l.automatica)
+        .or_else(|| legendas.first())
+        .map(|l| l.codigo.clone())
+}
+
+fn id_seguro(url: &str) -> String {
+    let bruto = if let Some(v) = url
+        .split("v=")
+        .nth(1)
+        .and_then(|resto| resto.split('&').next())
+    {
+        v.to_string()
+    } else if let Some(resto) = url.strip_prefix("https://youtu.be/") {
+        resto
+            .split(['?', '&', '/'])
+            .next()
+            .unwrap_or(resto)
+            .to_string()
+    } else {
+        url.to_string()
+    };
+
+    let mut seguro: String = bruto
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect();
+    if seguro.is_empty() {
+        seguro = "video".to_string();
+    }
+    seguro
+}
+
+/// Baixa as legendas do idioma informado para o cache e devolve os arquivos.
+pub fn baixar_legendas(url: &str, idioma: &str) -> Result<Vec<PathBuf>, Erro> {
+    let dir = caminho_legendas().join(id_seguro(url));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|fonte| Erro::Ambiente {
+        descricao: format!("o diretório de legendas {}", dir.display()),
+        fonte,
+    })?;
+
+    let modelo = dir.join("%(id)s.%(ext)s");
+    let mut args: Vec<String> = vec![
+        "--no-warnings".to_string(),
+        "--skip-download".to_string(),
+        "--write-subs".to_string(),
+        "--write-auto-subs".to_string(),
+        "--sub-langs".to_string(),
+        idioma.to_string(),
+        "--sub-format".to_string(),
+        "vtt/srt/best".to_string(),
+        "-o".to_string(),
+        modelo.to_string_lossy().to_string(),
+    ];
+    args.extend(crate::configuracao::ytdlp_argumentos_extras());
+    args.push("--".to_string());
+    args.push(url.to_string());
+
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    comando::capturar("yt-dlp", &refs)?;
+
+    let mut arquivos: Vec<PathBuf> = fs::read_dir(&dir)
+        .map_err(|fonte| Erro::Ambiente {
+            descricao: format!("o diretório de legendas {}", dir.display()),
+            fonte,
+        })?
+        .filter_map(Result::ok)
+        .map(|entrada| entrada.path())
+        .filter(|caminho| {
+            caminho
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| matches!(ext.to_lowercase().as_str(), "vtt" | "srt" | "ass" | "ssa"))
+                .unwrap_or(false)
+        })
+        .collect();
+    arquivos.sort();
+    Ok(arquivos)
+}
+
+/// Prepara as legendas do vídeo: usa o idioma salvo ou escolhe um padrão.
+pub fn preparar_legendas(url: &str, idioma: Option<&str>) -> Result<ResultadoLegendas, Erro> {
+    if let Some(codigo) = idioma.map(str::trim).filter(|s| !s.is_empty()) {
+        let arquivos = baixar_legendas(url, codigo)?;
+        if !arquivos.is_empty() {
+            return Ok(ResultadoLegendas {
+                arquivos,
+                rotulo: nome_idioma_padrao(codigo),
+            });
+        }
+        // O idioma salvo pode não existir neste vídeo: cai no padrão abaixo.
+    }
+
+    let lista = listar_legendas(url)?;
+    let Some(codigo) = escolher_idioma_padrao(&lista) else {
+        return Ok(ResultadoLegendas {
+            arquivos: Vec::new(),
+            rotulo: String::new(),
+        });
+    };
+    let rotulo = lista
+        .iter()
+        .find(|l| l.codigo == codigo)
+        .map(LegendaIdioma::rotulo)
+        .unwrap_or_else(|| nome_idioma_padrao(&codigo));
+    let arquivos = baixar_legendas(url, &codigo)?;
+    Ok(ResultadoLegendas { arquivos, rotulo })
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -382,5 +749,118 @@ mod testes {
         assert!(avaliar_versao("2026.12.01").is_none());
         assert!(avaliar_versao("2024.01.01").is_some());
         assert!(avaliar_versao("nightly").is_none());
+    }
+
+    const LISTA_LEGENDAS_EXEMPLO: &str = "\
+[info] Available automatic captions for jNQXAC9IVRw:
+Language    Name                               Formats
+en                                             vtt
+de                                             vtt
+pt-en       Portuguese from English            vtt, srt, ttml
+[info] Available subtitles for jNQXAC9IVRw:
+Language    Name                               Formats
+en          English                            vtt, srt
+de          German                             vtt
+";
+
+    #[test]
+    fn interpreta_lista_de_legendas() {
+        let lista = interpretar_lista_legendas(LISTA_LEGENDAS_EXEMPLO);
+        let codigos: Vec<&str> = lista.iter().map(|l| l.codigo.as_str()).collect();
+        assert_eq!(codigos, vec!["en", "de", "pt-en"]);
+
+        // Manual tem prioridade e é ordenada por nome; traduções automáticas
+        // vêm depois, com português primeiro.
+        assert!(!lista[0].automatica);
+        assert_eq!(lista[0].nome, "English");
+        assert!(!lista[1].automatica);
+        assert_eq!(lista[1].nome, "German");
+        assert!(lista[2].automatica);
+        assert_eq!(lista[2].nome, "Portuguese from English");
+        assert_eq!(lista[2].rotulo(), "Portuguese from English (automática)");
+    }
+
+    #[test]
+    fn interpreta_legendas_manuais_com_um_espaco() {
+        let saida = "\
+[info] Available subtitles for 3nLsQ3cWthU:
+Language Name                Formats
+pt-BR    Portuguese (Brazil) vtt, srt, ttml, srv3, srv2, srv1, json3
+en       English             vtt
+";
+        let lista = interpretar_lista_legendas(saida);
+        assert_eq!(lista.len(), 2);
+        assert_eq!(lista[0].codigo, "en");
+        assert_eq!(lista[0].nome, "English");
+        assert_eq!(lista[1].codigo, "pt-BR");
+        assert_eq!(lista[1].nome, "Portuguese (Brazil)");
+        assert!(!lista[1].automatica);
+    }
+
+    #[test]
+    fn interpreta_legendas_automaticas_sem_nome() {
+        let saida = "\
+[info] Available automatic captions for abc:
+Language  Name  Formats
+en              vtt
+pt-en           vtt
+fr-en           vtt
+";
+        let lista = interpretar_lista_legendas(saida);
+        let codigos: Vec<&str> = lista.iter().map(|l| l.codigo.as_str()).collect();
+        assert_eq!(codigos, vec!["pt-en", "en", "fr-en"]);
+        assert_eq!(lista[0].nome, "Português");
+        assert_eq!(lista[1].nome, "Inglês");
+        assert_eq!(lista[2].nome, "Francês");
+    }
+
+    #[test]
+    fn escolhe_idioma_padrao_para_legendas() {
+        let faixa = |codigo: &str, automatica: bool| LegendaIdioma {
+            codigo: codigo.to_string(),
+            nome: codigo.to_string(),
+            automatica,
+        };
+
+        assert_eq!(escolher_idioma_padrao(&[]), None);
+        assert_eq!(
+            escolher_idioma_padrao(&[faixa("en", false), faixa("pt-BR", true)]),
+            Some("pt-BR".to_string()),
+            "português automático vence inglês"
+        );
+        assert_eq!(
+            escolher_idioma_padrao(&[faixa("pt-en", true), faixa("pt", false)]),
+            Some("pt".to_string()),
+            "português manual vence automático"
+        );
+        assert_eq!(
+            escolher_idioma_padrao(&[faixa("fr", false), faixa("en", false)]),
+            Some("en".to_string()),
+            "inglês é preferido quando não há português"
+        );
+        assert_eq!(
+            escolher_idioma_padrao(&[faixa("fr", true), faixa("de", false)]),
+            Some("de".to_string()),
+            "fallback prefere a primeira faixa manual"
+        );
+    }
+
+    #[test]
+    fn nome_de_idioma_padrao() {
+        assert_eq!(nome_idioma_padrao("pt-BR"), "Português (Brasil)");
+        assert_eq!(nome_idioma_padrao("pt-PT"), "Português (Portugal)");
+        assert_eq!(nome_idioma_padrao("en"), "Inglês");
+        assert_eq!(nome_idioma_padrao("pt-en"), "Português");
+        assert_eq!(nome_idioma_padrao("xx"), "XX");
+    }
+
+    #[test]
+    fn gera_id_seguro_para_cache() {
+        assert_eq!(
+            id_seguro("https://www.youtube.com/watch?v=jNQXAC9IVRw"),
+            "jNQXAC9IVRw"
+        );
+        assert_eq!(id_seguro("https://youtu.be/abc_123?t=10"), "abc_123");
+        assert_eq!(id_seguro("https://www.youtube.com/watch?v=a/b c"), "a_b_c");
     }
 }

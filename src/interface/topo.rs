@@ -247,6 +247,16 @@ pub(super) fn montar_topo(
     let sender_i = sender.clone();
     inscricoes.connect_clicked(move |_| enviar(&sender_i, Mensagem::MostrarInscricoes));
 
+    let fila = gtk::Button::with_label("Assistir depois");
+    fila.add_css_class("flat");
+    let sender_fila = sender.clone();
+    fila.connect_clicked(move |_| enviar(&sender_fila, Mensagem::MostrarFila));
+
+    let recentes = gtk::Button::with_label("Vídeos recentes das inscrições");
+    recentes.add_css_class("flat");
+    let sender_r = sender.clone();
+    recentes.connect_clicked(move |_| enviar(&sender_r, Mensagem::MostrarVideosInscricoes));
+
     let voltar_lista = gtk::Button::with_label("Voltar à posição da lista");
     voltar_lista.add_css_class("flat");
     let sender_vl = sender.clone();
@@ -265,6 +275,8 @@ pub(super) fn montar_topo(
     menu_caixa.append(&atualizar);
     menu_caixa.append(&historico);
     menu_caixa.append(&inscricoes);
+    menu_caixa.append(&fila);
+    menu_caixa.append(&recentes);
     menu_caixa.append(&voltar_lista);
     menu_caixa.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     menu_caixa.append(&configuracoes);

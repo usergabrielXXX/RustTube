@@ -63,10 +63,35 @@ impl JanelaPrincipal {
             return;
         }
 
+        let acoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        acoes.add_css_class("inscricoes-acoes");
+        acoes.set_halign(gtk::Align::Start);
+        acoes.set_margin_start(6);
+        acoes.set_margin_end(6);
+
+        let recentes = gtk::Button::with_label("Vídeos recentes");
+        recentes.add_css_class("suggested-action");
+        recentes.set_tooltip_text(Some(
+            "Junta os vídeos mais recentes de todos os canais inscritos (com cache curto)",
+        ));
+        let sender_recentes = sender.clone();
+        recentes.connect_clicked(move |_| {
+            enviar(&sender_recentes, Mensagem::MostrarVideosInscricoes);
+        });
+        acoes.append(&recentes);
+
+        let gerenciar = gtk::Button::with_label("Gerenciar inscrições");
+        let sender_gerenciar = sender.clone();
+        gerenciar.connect_clicked(move |_| {
+            enviar(&sender_gerenciar, Mensagem::GerenciarInscricoes);
+        });
+        acoes.append(&gerenciar);
+        self.grade.attach(&acoes, 0, 0, 1, 1);
+
         let total = inscricoes.len();
         for (i, ins) in inscricoes.iter().enumerate() {
             let linha = super::cartoes::montar_cartao_inscricao(ins, i, sender);
-            self.grade.attach(&linha, 0, i as i32, 1, 1);
+            self.grade.attach(&linha, 0, i as i32 + 1, 1, 1);
         }
 
         let texto = if total == 1 {
@@ -526,8 +551,10 @@ impl JanelaPrincipal {
 
         self.atualizar_colunas_pela_largura();
 
+        let posicoes = biblioteca::posicoes_videos();
         for (indice, video) in self.videos.iter().enumerate().skip(inicio) {
-            let (cartao, miniatura) = montar_cartao(video, indice, sender);
+            let posicao = posicoes.get(&video.id).map(|p| p.segundos);
+            let (cartao, miniatura) = montar_cartao(video, indice, sender, posicao);
             self.miniaturas.push(miniatura);
             let colunas = self.colunas.max(1);
             self.grade.attach(
@@ -563,8 +590,123 @@ impl JanelaPrincipal {
         }
     }
 
+    pub(super) fn mostrar_fila(&mut self, sender: &ComponentSender<Self>) {
+        self.salvar_posicao_atual();
+        self.ocultar_cabecalho_canal();
+        self.geracao += 1;
+        self.cabecalho = "Assistir depois".to_string();
+        self.proxima_pagina = None;
+        self.botao_mais.set_visible(false);
+        self.definir_nav_ativo(Some("fila"));
+        self.modo_playlists_canal = false;
+        self.videos.clear();
+        self.renderizar_fila(sender);
+    }
+
+    /// Redesenha a seção "Assistir depois" a partir de `fila_manual`.
+    pub(super) fn renderizar_fila(&mut self, sender: &ComponentSender<Self>) {
+        self.limpar_grade();
+        self.modo_fila = true;
+
+        let videos = self.fila_manual.clone();
+        if videos.is_empty() {
+            self.atualizar_estado(
+                "A fila está vazia. Use o botão + nos cartões ou “Adicionar a Assistir depois” no player.",
+                false,
+            );
+            let aviso = gtk::Label::new(Some("Nenhum vídeo em Assistir depois."));
+            aviso.add_css_class("meta");
+            aviso.set_margin_top(24);
+            self.grade.attach(&aviso, 0, 0, 1, 1);
+            self.grade.queue_resize();
+            return;
+        }
+
+        let total = videos.len();
+        let acoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        acoes.add_css_class("fila-acoes");
+        acoes.set_halign(gtk::Align::Start);
+        acoes.set_margin_start(6);
+        acoes.set_margin_end(6);
+
+        let dica = gtk::Label::new(Some(
+            "Use as setas para reordenar; o vídeo sai da fila ao começar a tocar.",
+        ));
+        dica.add_css_class("meta");
+        dica.set_xalign(0.0);
+        dica.set_hexpand(true);
+        acoes.append(&dica);
+
+        let limpar = gtk::Button::with_label("Limpar fila");
+        limpar.add_css_class("flat");
+        let sender_limpar = sender.clone();
+        limpar.connect_clicked(move |_| {
+            enviar(&sender_limpar, Mensagem::LimparFila);
+        });
+        acoes.append(&limpar);
+        self.grade.attach(&acoes, 0, 0, 1, 1);
+
+        let posicoes = biblioteca::posicoes_videos();
+        for (indice, video) in videos.iter().enumerate() {
+            let posicao = posicoes.get(&video.id).map(|p| p.segundos);
+            let linha = super::cartoes::montar_linha_fila(video, indice, total, sender, posicao);
+            self.grade.attach(&linha, 0, indice as i32 + 1, 1, 1);
+        }
+
+        let texto = if total == 1 {
+            "Assistir depois · 1 vídeo".to_string()
+        } else {
+            format!("Assistir depois · {total} vídeos")
+        };
+        self.atualizar_estado(&texto, false);
+        self.botao_mais.set_visible(false);
+        self.grade.queue_resize();
+    }
+
+    pub(super) fn salvar_fila_manual(&self) {
+        if let Err(erro) = biblioteca::salvar_fila(&self.fila_manual) {
+            self.mostrar_toast(&format!("Falha ao salvar a fila: {erro}"));
+        }
+    }
+
+    pub(super) fn adicionar_a_fila(&mut self, video: VideoResumo, sender: &ComponentSender<Self>) {
+        if self.fila_manual.iter().any(|item| item.id == video.id) {
+            self.mostrar_toast("Este vídeo já está em Assistir depois.");
+            return;
+        }
+        if self.fila_manual.len() >= biblioteca::LIMITE_FILA {
+            self.mostrar_toast(&format!(
+                "A fila atingiu o limite de {} vídeos.",
+                biblioteca::LIMITE_FILA
+            ));
+            return;
+        }
+        if biblioteca::fila_adicionar(&mut self.fila_manual, video) {
+            self.salvar_fila_manual();
+            self.mostrar_toast("Adicionado a Assistir depois.");
+            if self.modo_fila {
+                self.renderizar_fila(sender);
+            }
+        }
+    }
+
+    /// Devolve o próximo vídeo a tocar, priorizando a fila manual.
+    ///
+    /// O item da fila manual só sai da fila ao iniciar de fato em
+    /// `IniciarVideo`; assim, cancelar o diálogo de retomada não o perde.
+    pub(super) fn retirar_proximo_da_fila(&mut self) -> Option<VideoResumo> {
+        if let Some(video) = self.fila_manual.first().cloned() {
+            return Some(video);
+        }
+        if self.fila.is_empty() {
+            return None;
+        }
+        Some(self.fila.remove(0))
+    }
+
     pub(super) fn limpar_grade(&mut self) {
         self.modo_inscricoes = false;
+        self.modo_fila = false;
         while let Some(filho) = self.grade.first_child() {
             self.grade.remove(&filho);
         }
@@ -641,13 +783,15 @@ impl JanelaPrincipal {
     pub(super) fn atualizar_lateral(&self, sender: &ComponentSender<Self>) {
         self.limpar_lateral();
 
+        let posicoes = biblioteca::posicoes_videos();
         let mut adicionados = 0usize;
         for video in &self.videos {
             if self.video_atual.as_deref() == Some(video.id.as_str()) {
                 continue;
             }
 
-            let cartao = montar_cartao_lateral(video, adicionados, sender);
+            let posicao = posicoes.get(&video.id).map(|p| p.segundos);
+            let cartao = montar_cartao_lateral(video, adicionados, sender, posicao);
             self.lista_lateral.append(&cartao);
             adicionados += 1;
 
@@ -976,7 +1120,7 @@ impl JanelaPrincipal {
 
     /// Reaplica os cartões na grade quando o número de colunas muda.
     pub(super) fn reflow_grade(&mut self) {
-        if self.modo_inscricoes {
+        if self.modo_inscricoes || self.modo_fila {
             return;
         }
         let largura = self.grade.width();

@@ -36,6 +36,35 @@ fn descreve_comando_com_varios_tipos() {
 }
 
 #[test]
+fn monta_loadfile_com_e_sem_inicio() {
+    assert_eq!(
+        comando_loadfile("https://exemplo/v", None),
+        vec![
+            json!("loadfile"),
+            json!("https://exemplo/v"),
+            json!("replace")
+        ]
+    );
+    assert_eq!(
+        comando_loadfile("https://exemplo/v", Some(75.5)),
+        vec![
+            json!("loadfile"),
+            json!("https://exemplo/v"),
+            json!("replace"),
+            json!("start=75.500")
+        ]
+    );
+    assert_eq!(
+        comando_loadfile("https://exemplo/v", Some(-1.0)),
+        vec![
+            json!("loadfile"),
+            json!("https://exemplo/v"),
+            json!("replace")
+        ]
+    );
+}
+
+#[test]
 fn interpreta_mudanca_de_propriedade() {
     let mut estado = EstadoPlayer::default();
     let mensagem = json!({

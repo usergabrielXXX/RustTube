@@ -287,17 +287,74 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
     });
     menu_player_caixa.append(&sponsor);
 
+    let rotulo_legendas_menu = gtk::Label::new(Some("Legendas"));
+    rotulo_legendas_menu.add_css_class("meta");
+    rotulo_legendas_menu.set_xalign(0.0);
+    menu_player_caixa.append(&rotulo_legendas_menu);
+
+    let check_legendas = gtk::CheckButton::with_label("Ativar legendas/CC");
+    check_legendas.set_active(
+        biblioteca::carregar_preferencias()
+            .legendas
+            .unwrap_or(false),
+    );
+    let sender_legendas = sender.clone();
+    check_legendas.connect_toggled(move |botao| {
+        let _ = sender_legendas
+            .input_sender()
+            .send(Mensagem::AlternarLegendas(botao.is_active()));
+    });
+    menu_player_caixa.append(&check_legendas);
+
+    let escolher_legenda = gtk::Button::with_label("Idioma/faixa das legendas…");
+    escolher_legenda.add_css_class("flat");
+    let sender_escolher_legenda = sender.clone();
+    let menu_fechar_legenda = menu_player.clone();
+    escolher_legenda.connect_clicked(move |_| {
+        let menu_fechar_legenda = menu_fechar_legenda.clone();
+        let sender_escolher_legenda = sender_escolher_legenda.clone();
+        gtk::glib::idle_add_local_once(move || {
+            menu_fechar_legenda.popdown();
+            let _ = sender_escolher_legenda
+                .input_sender()
+                .send(Mensagem::AbrirDialogoLegendas);
+        });
+    });
+    menu_player_caixa.append(&escolher_legenda);
+
     let canal_atual = gtk::Button::with_label("Abrir canal do vídeo");
     canal_atual.add_css_class("flat");
     let sender_canal = sender.clone();
     canal_atual.connect_clicked(move |_| enviar(&sender_canal, Mensagem::AbrirCanalAtual));
     menu_player_caixa.append(&canal_atual);
 
+    let assistir_depois = gtk::Button::with_label("Adicionar a Assistir depois");
+    assistir_depois.add_css_class("flat");
+    let sender_assistir_depois = sender.clone();
+    let menu_fechar_assistir_depois = menu_player.clone();
+    assistir_depois.connect_clicked(move |_| {
+        enviar(&sender_assistir_depois, Mensagem::EnfileirarAtual);
+        let menu_fechar = menu_fechar_assistir_depois.clone();
+        gtk::glib::idle_add_local_once(move || menu_fechar.popdown());
+    });
+    menu_player_caixa.append(&assistir_depois);
+
     let fila_btn = gtk::Button::with_label("Tocar próximo da fila");
     fila_btn.add_css_class("flat");
     let sender_f = sender.clone();
     fila_btn.connect_clicked(move |_| enviar(&sender_f, Mensagem::TocarFila));
     menu_player_caixa.append(&fila_btn);
+
+    let recomecar = gtk::Button::with_label("Começar do início");
+    recomecar.add_css_class("flat");
+    let sender_recomecar = sender.clone();
+    let menu_fechar_recomecar = menu_player.clone();
+    recomecar.connect_clicked(move |_| {
+        enviar(&sender_recomecar, Mensagem::RecomecarVideo);
+        let menu_fechar = menu_fechar_recomecar.clone();
+        gtk::glib::idle_add_local_once(move || menu_fechar.popdown());
+    });
+    menu_player_caixa.append(&recomecar);
 
     let abrir_log = gtk::Button::with_label("Abrir log do mpv");
     abrir_log.add_css_class("flat");
@@ -367,6 +424,7 @@ pub(super) fn montar_barra(sender: &ComponentSender<JanelaPrincipal>) -> BarraPl
         volume,
         icone_volume,
         autoplay,
+        check_legendas,
         botao_video,
         icone_video,
         icone_tela_cheia,

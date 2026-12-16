@@ -10,8 +10,8 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
 
 > **Status:** aplicativo funcional — interface gráfica com tendências, busca,
 > modo “assistindo” (vídeo + coluna lateral), tela cheia, histórico,
-> inscrições por RSS, SponsorBlock, download sob demanda e atualização manual
-> pelo código-fonte.
+> inscrições por RSS, SponsorBlock, legendas/CC, download sob demanda e
+> atualização manual pelo código-fonte.
 
 ## Destaques
 
@@ -36,15 +36,29 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
   do SponsorBlock (pode ser desligado).
 - **Biblioteca local:** histórico e inscrições por RSS (sem login), salvos em
   `~/.config/rusttube/`.
+- **Retomar de onde parou:** a posição de reprodução é salva por vídeo no
+  histórico (`historico.json`); cartões com progresso mostram “Continuar de
+  mm:ss” e, ao reabrir, o app oferece continuar ou começar do início. A posição
+  é limpa ao terminar o vídeo, ao escolher “Começar do início” no menu do
+  player ou ao começar um vídeo do zero.
+- **Vídeos recentes das inscrições:** reúne os feeds RSS de todos os canais
+  inscritos, ordena por data (até 100 vídeos) e mantém cache curto de 5 minutos
+  em `~/.cache/rusttube/inscricoes-videos.json`, baixando os feeds em paralelo.
 - **Sugestões de busca:** dropdown com histórico local (ícone de relógio e
   botão de remover) e sugestões do YouTube, com o termo digitado destacado;
   navegação por teclado e debounce de 200 ms.
 - **Interface polida:** grade responsiva (1–5 colunas) com miniaturas 16:9,
   toasts do libadwaita para ações rápidas, e janelas nativas de “Atalhos do
   teclado” e “Sobre o RustTube”.
+- **Legendas/CC:** ligar/desligar no menu do player e escolher idioma/faixa
+  (manual ou automática) entre as disponíveis no vídeo; o `yt-dlp` baixa para
+  `~/.cache/rusttube/legendas/` e o `mpv` exibe via `sub-add`. A preferência é
+  salva e, sem escolha manual, prefere português, depois inglês, depois a
+  primeira faixa disponível.
 - **Opções do player (engrenagem):** qualidade (automática/720p/480p/360p/
   1080p/1440p/2160p/melhor), velocidade (0,25x–2x), repetir vídeo, SponsorBlock,
-  abrir canal, próximo da fila, log do mpv e parar a reprodução.
+  legendas/CC, abrir canal, próximo da fila, começar do início, log do mpv e
+  parar a reprodução.
 - **Capítulos:** timestamps da descrição viram botões de seek no painel do vídeo.
 - **Região/idioma:** menu “Região e idioma…” usa `i18nRegions`/`i18nLanguages`.
 - **Erros acionáveis:** falhas do yt-dlp/mpv mostram dica (anti-bot, 403,
@@ -204,9 +218,17 @@ tendências/categorias dependem da API.
   uma busca recente.
 - Colar URL de vídeo (`watch`/`youtu.be`/`shorts`), playlist (`list=`), canal
   (`/channel/UC...`, `/@handle`, `/user/`, `/c/`) ou `@handle` na busca abre o conteúdo.
-- Menu do avatar: região/idioma, inscrições RSS, gerenciar inscrições, atalhos e sobre.
+- Menu do avatar: região/idioma, inscrições RSS, “Assistir depois”, vídeos
+  recentes das inscrições, gerenciar inscrições, atalhos e sobre.
+- A tela **Inscrições** lista os canais inscritos e traz os botões “Vídeos
+  recentes” (feed agregado de todos os canais) e “Gerenciar inscrições”.
+- A tela **Fila** (“Assistir depois”) mostra os vídeos enfileirados manualmente,
+  permite tocar, reordenar, remover itens e limpar a fila.
 - Clicar em um cartão abre o vídeo no modo **assistindo**: player à esquerda,
   detalhes/comentários abaixo e lista “A seguir”/resultados à direita.
+- Vídeos com posição salva exibem “Continuar de mm:ss” no cartão; ao clicar, um
+  diálogo pergunta se deseja continuar de onde parou ou começar do início. A
+  barra do player também tem a opção “Começar do início” na engrenagem.
 - Ao rolar os comentários, o vídeo recolhe para cima e libera a tela; voltar ao
   topo ou usar o botão de olho na barra do player reexibe o vídeo.
 - A página de assistir mostra título, canal, views/data, likes/comentários
@@ -216,10 +238,10 @@ tendências/categorias dependem da API.
 - A página do canal mostra avatar, inscritos, descrição, uploads e playlists.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
 - O menu dá acesso a histórico, inscrições RSS (com janela para adicionar e
-  remover feeds), como atualizar, configuração, atalhos, sobre e sair.
+  remover feeds), “Assistir depois”, vídeos recentes das inscrições, como atualizar, configuração, atalhos, sobre e sair.
 - A **engrenagem** na barra do player abre as opções: qualidade, velocidade
-  (0,25x–2x), pulo (5/10/15/30s), repetir vídeo, SponsorBlock, canal do vídeo,
-  fila, log e parar.
+  (0,25x–2x), pulo (5/10/15/30s), repetir vídeo, SponsorBlock, legendas/CC, canal do vídeo,
+  adicionar a “Assistir depois”, próximo da fila, começar do início, log e parar.
 - O player tem também botões de voltar/avançar, volume (0–130%, restaurado ao
   reabrir) e atalhos de teclado:
   `K`/Espaço pausa, `J/L` ±10s, `←/→` pulo, `↑/↓` volume, `M` mudo, `F` tela cheia, `0/Home` início.
@@ -261,7 +283,7 @@ Notas de desempenho:
 ```
 src/
   main.rs            ponto de entrada e comandos do CLI
-  biblioteca.rs      histórico, inscrições RSS e preferências
+  biblioteca.rs      histórico, fila, inscrições RSS e preferências
   comando.rs         execução de programas externos
   configuracao.rs    chave da API e caminhos XDG
   diagnostico.rs     verificação do ambiente

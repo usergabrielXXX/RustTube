@@ -823,6 +823,205 @@ pub(super) fn mostrar_diagnostico(janela: &gtk::ApplicationWindow) {
     dialogo.present();
 }
 
+/// Mostra o diálogo de escolha de idioma/faixa de legenda.
+pub(super) fn mostrar_legendas(
+    janela: &gtk::ApplicationWindow,
+    legendas: &[ytdlp::LegendaIdioma],
+    idioma_atual: Option<&str>,
+    sender: &ComponentSender<JanelaPrincipal>,
+) {
+    let dialogo = janela_dialogo(janela, "Legendas", 480, 520);
+
+    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    raiz.set_margin_all(18);
+
+    let titulo = gtk::Label::new(Some("Legendas/CC"));
+    titulo.add_css_class("titulo-dialogo");
+    titulo.set_xalign(0.0);
+    raiz.append(&titulo);
+
+    let dica = gtk::Label::new(Some(
+        "Escolha o idioma ou faixa de legenda para o vídeo atual. \
+         A escolha fica salva para os próximos vídeos.",
+    ));
+    dica.add_css_class("meta");
+    dica.set_xalign(0.0);
+    dica.set_wrap(true);
+    raiz.append(&dica);
+
+    let lista = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    lista.set_hexpand(true);
+
+    let adicionar_opcao =
+        |rotulo: &str, detalhe: &str, selecionado: bool, idioma: Option<String>| {
+            let botao = gtk::Button::new();
+            botao.add_css_class("legenda-item");
+            if selecionado {
+                botao.add_css_class("legenda-selecionada");
+            }
+
+            let caixa = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            caixa.set_margin_all(8);
+
+            let linha = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            if selecionado {
+                let check = gtk::Image::from_icon_name("object-select-symbolic");
+                check.set_pixel_size(14);
+                linha.append(&check);
+            }
+            let nome = gtk::Label::new(Some(rotulo));
+            nome.add_css_class("legenda-nome");
+            nome.set_xalign(0.0);
+            nome.set_hexpand(true);
+            nome.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            linha.append(&nome);
+            caixa.append(&linha);
+
+            let meta = gtk::Label::new(Some(detalhe));
+            meta.add_css_class("meta");
+            meta.set_xalign(0.0);
+            meta.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            caixa.append(&meta);
+
+            botao.set_child(Some(&caixa));
+
+            let dialogo_escolha = dialogo.clone();
+            let sender_escolha = sender.clone();
+            botao.connect_clicked(move |_| {
+                let _ = sender_escolha
+                    .input_sender()
+                    .send(Mensagem::DefinirIdiomaLegenda(idioma.clone()));
+                dialogo_escolha.close();
+            });
+
+            lista.append(&botao);
+        };
+
+    adicionar_opcao(
+        "Automático (preferir português)",
+        "Português manual, depois automático, depois inglês",
+        idioma_atual.is_none(),
+        None,
+    );
+
+    for legenda in legendas {
+        let tipo = if legenda.automatica {
+            "automática"
+        } else {
+            "manual"
+        };
+        adicionar_opcao(
+            &legenda.rotulo(),
+            &format!("Faixa {tipo} • código {}", legenda.codigo),
+            idioma_atual == Some(legenda.codigo.as_str()),
+            Some(legenda.codigo.clone()),
+        );
+    }
+
+    let rolagem = gtk::ScrolledWindow::new();
+    rolagem.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    rolagem.set_vexpand(true);
+    rolagem.set_child(Some(&lista));
+    raiz.append(&rolagem);
+
+    let fechar = gtk::Button::with_label("Fechar");
+    fechar.add_css_class("flat");
+    fechar.set_halign(gtk::Align::End);
+    let dialogo_fechar = dialogo.clone();
+    fechar.connect_clicked(move |_| dialogo_fechar.close());
+    raiz.append(&fechar);
+
+    dialogo.set_default_widget(Some(&fechar));
+    dialogo.set_child(Some(&raiz));
+    dialogo.present();
+}
+
+/// Pergunta se o vídeo deve continuar da posição salva ou começar do início.
+pub(super) fn mostrar_retomar_video(
+    janela: &gtk::ApplicationWindow,
+    sender: &ComponentSender<JanelaPrincipal>,
+    url: String,
+    titulo: String,
+    canal: Option<String>,
+    segundos: u64,
+) {
+    let dialogo = janela_dialogo(janela, "Retomar vídeo", 460, 220);
+
+    let raiz = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    raiz.set_margin_all(18);
+
+    let cabecalho = gtk::Label::new(Some("Retomar vídeo?"));
+    cabecalho.add_css_class("titulo-dialogo");
+    cabecalho.set_xalign(0.0);
+    raiz.append(&cabecalho);
+
+    let nome = gtk::Label::new(Some(&titulo));
+    nome.add_css_class("titulo-video");
+    nome.set_xalign(0.0);
+    nome.set_wrap(true);
+    nome.set_lines(2);
+    nome.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    raiz.append(&nome);
+
+    let dica = gtk::Label::new(Some(&format!(
+        "Você parou em {}. Deseja continuar de onde parou ou começar do início?",
+        formato::duracao(Some(segundos))
+    )));
+    dica.add_css_class("meta");
+    dica.set_xalign(0.0);
+    dica.set_wrap(true);
+    raiz.append(&dica);
+
+    let acoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    acoes.set_halign(gtk::Align::End);
+    acoes.set_vexpand(true);
+    acoes.set_valign(gtk::Align::End);
+
+    let inicio = gtk::Button::with_label("Começar do início");
+    inicio.add_css_class("flat");
+    let dialogo_inicio = dialogo.clone();
+    let sender_inicio = sender.clone();
+    let url_inicio = url.clone();
+    let titulo_inicio = titulo.clone();
+    let canal_inicio = canal.clone();
+    inicio.connect_clicked(move |_| {
+        let _ = sender_inicio.input_sender().send(Mensagem::IniciarVideo {
+            url: url_inicio.clone(),
+            titulo: titulo_inicio.clone(),
+            canal: canal_inicio.clone(),
+            inicio: None,
+        });
+        dialogo_inicio.close();
+    });
+
+    let continuar = gtk::Button::with_label(&format!(
+        "Continuar de {}",
+        formato::duracao(Some(segundos))
+    ));
+    continuar.add_css_class("suggested-action");
+    let dialogo_continuar = dialogo.clone();
+    let sender_continuar = sender.clone();
+    continuar.connect_clicked(move |_| {
+        let _ = sender_continuar
+            .input_sender()
+            .send(Mensagem::IniciarVideo {
+                url: url.clone(),
+                titulo: titulo.clone(),
+                canal: canal.clone(),
+                inicio: Some(segundos as f64),
+            });
+        dialogo_continuar.close();
+    });
+
+    acoes.append(&inicio);
+    acoes.append(&continuar);
+    raiz.append(&acoes);
+
+    dialogo.set_default_widget(Some(&continuar));
+    dialogo.set_child(Some(&raiz));
+    dialogo.present();
+}
+
 /// Mostra a janela "Sobre" nativa do libadwaita.
 pub(super) fn mostrar_sobre(janela: &gtk::ApplicationWindow) {
     let sobre = adw::AboutWindow::builder()

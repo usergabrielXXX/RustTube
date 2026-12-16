@@ -96,6 +96,7 @@ pub(super) struct BarraLateralWidgets {
     pub rotulos: Vec<gtk::Label>,
     pub nav_inicio: gtk::Button,
     pub nav_inscricoes: gtk::Button,
+    pub nav_fila: gtk::Button,
     pub nav_historico: gtk::Button,
 }
 
@@ -145,6 +146,13 @@ fn montar_barra_lateral(sender: &ComponentSender<JanelaPrincipal>) -> BarraLater
     barra.append(&inscricoes);
     rotulos.push(lbl);
 
+    let (fila, lbl) = botao("playlist-symbolic", "Fila");
+    fila.set_tooltip_text(Some("Assistir depois (fila)"));
+    let s = sender.clone();
+    fila.connect_clicked(move |_| enviar(&s, Mensagem::MostrarFila));
+    barra.append(&fila);
+    rotulos.push(lbl);
+
     let (historico, lbl) = botao("document-open-recent-symbolic", "Histórico");
     let s = sender.clone();
     historico.connect_clicked(move |_| enviar(&s, Mensagem::MostrarHistorico));
@@ -162,6 +170,7 @@ fn montar_barra_lateral(sender: &ComponentSender<JanelaPrincipal>) -> BarraLater
         rotulos,
         nav_inicio: inicio,
         nav_inscricoes: inscricoes,
+        nav_fila: fila,
         nav_historico: historico,
     }
 }
@@ -331,6 +340,7 @@ pub(super) fn montar_corpo(
             rotulos_laterais,
             nav_inicio: lateral.nav_inicio,
             nav_inscricoes: lateral.nav_inscricoes,
+            nav_fila: lateral.nav_fila,
             nav_historico: lateral.nav_historico,
             entrada_busca: busca.entrada,
             sugestoes_popover: busca.popover,

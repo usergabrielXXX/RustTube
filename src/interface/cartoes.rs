@@ -3,11 +3,47 @@
 
 use super::*;
 
+fn etiqueta_retomar(posicao: Option<u64>) -> Option<gtk::Label> {
+    let segundos = posicao?;
+    let rotulo = gtk::Label::new(Some(&format!(
+        "Continuar de {}",
+        formato::duracao(Some(segundos))
+    )));
+    rotulo.add_css_class("retomar");
+    rotulo.set_xalign(0.0);
+    rotulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    Some(rotulo)
+}
+
+/// Botão que enfileira um vídeo em "Assistir depois".
+pub(super) fn botao_assistir_depois(
+    video: &VideoResumo,
+    sender: &ComponentSender<JanelaPrincipal>,
+) -> gtk::Button {
+    let botao = botao_icone("list-add-symbolic", 16);
+    botao.add_css_class("assistir-depois");
+    botao.set_tooltip_text(Some("Adicionar a Assistir depois"));
+    botao.set_focus_on_click(false);
+
+    let sender_clique = sender.clone();
+    let video_clique = video.clone();
+    botao.connect_clicked(move |_| {
+        let _ = sender_clique
+            .input_sender()
+            .send(Mensagem::AdicionarFila(Box::new(video_clique.clone())));
+    });
+    botao
+}
+
 pub(super) fn montar_cartao_lateral(
     video: &VideoResumo,
     indice: usize,
     sender: &ComponentSender<JanelaPrincipal>,
-) -> gtk::Button {
+    posicao: Option<u64>,
+) -> gtk::Box {
+    let linha = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    linha.set_hexpand(true);
+
     let botao = gtk::Button::new();
     botao.add_css_class("cartao-lateral");
     botao.set_hexpand(true);
@@ -81,6 +117,9 @@ pub(super) fn montar_cartao_lateral(
     textos.append(&titulo);
     textos.append(&canal_rotulo);
     textos.append(&meta);
+    if let Some(retomar) = etiqueta_retomar(posicao) {
+        textos.append(&retomar);
+    }
 
     caixa.append(&miniatura);
     caixa.append(&textos);
@@ -103,7 +142,178 @@ pub(super) fn montar_cartao_lateral(
         );
     });
 
-    botao
+    linha.append(&botao);
+
+    let enfileirar = botao_assistir_depois(video, sender);
+    enfileirar.set_valign(gtk::Align::Center);
+    enfileirar.set_margin_end(4);
+    linha.append(&enfileirar);
+
+    linha
+}
+
+/// Monta uma linha da seção "Assistir depois" com número, cartão clicável e
+/// botões para mover ou remover o item da fila.
+pub(super) fn montar_linha_fila(
+    video: &VideoResumo,
+    indice: usize,
+    total: usize,
+    sender: &ComponentSender<JanelaPrincipal>,
+    posicao: Option<u64>,
+) -> gtk::Box {
+    let linha = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    linha.add_css_class("linha-fila");
+    linha.set_hexpand(true);
+
+    let numero = gtk::Label::new(Some(&format!("{}.", indice + 1)));
+    numero.add_css_class("fila-numero");
+    numero.set_valign(gtk::Align::Center);
+    numero.set_halign(gtk::Align::Center);
+    numero.set_size_request(32, -1);
+    linha.append(&numero);
+
+    let botao = gtk::Button::new();
+    botao.add_css_class("cartao-fila");
+    botao.set_hexpand(true);
+    botao.set_cursor_from_name(Some("pointer"));
+    botao.set_tooltip_text(Some("Tocar agora (sai da fila ao iniciar)"));
+
+    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    caixa.set_margin_all(6);
+
+    let miniatura = gtk::Overlay::new();
+    miniatura.add_css_class("miniatura-fila");
+    miniatura.set_overflow(gtk::Overflow::Hidden);
+    miniatura.set_size_request(144, 81);
+    miniatura.set_halign(gtk::Align::Start);
+    miniatura.set_valign(gtk::Align::Center);
+
+    let caminho = youtube::caminho_miniatura(&video.id);
+    if caminho.is_file() {
+        let foto = gtk::Picture::new();
+        foto.set_filename(Some(&caminho));
+        foto.set_content_fit(gtk::ContentFit::Cover);
+        foto.set_can_shrink(true);
+        foto.set_halign(gtk::Align::Fill);
+        foto.set_valign(gtk::Align::Fill);
+        miniatura.set_child(Some(&foto));
+    } else {
+        let fundo = gtk::Label::new(Some("RustTube"));
+        fundo.add_css_class("logo-nome");
+        fundo.set_halign(gtk::Align::Center);
+        fundo.set_valign(gtk::Align::Center);
+        miniatura.set_child(Some(&fundo));
+    }
+
+    if video.ao_vivo {
+        let etiqueta = etiqueta_miniatura("AO VIVO");
+        etiqueta.add_css_class("ao-vivo");
+        miniatura.add_overlay(&etiqueta);
+    } else if let Some(segundos) = video.duracao_segundos {
+        let etiqueta = etiqueta_miniatura(&formato::duracao(Some(segundos)));
+        miniatura.add_overlay(&etiqueta);
+    }
+
+    if let Some(selos) = selos_miniatura(video) {
+        miniatura.add_overlay(&selos);
+    }
+
+    let textos = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    textos.set_hexpand(true);
+    textos.set_valign(gtk::Align::Center);
+
+    let titulo = gtk::Label::new(Some(&video.titulo));
+    titulo.add_css_class("titulo-video");
+    titulo.set_wrap(true);
+    titulo.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    titulo.set_lines(2);
+    titulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    titulo.set_xalign(0.0);
+    titulo.set_halign(gtk::Align::Fill);
+    titulo.set_hexpand(true);
+
+    let canal = gtk::Label::new(Some(video.canal.as_deref().unwrap_or("canal desconhecido")));
+    canal.add_css_class("meta");
+    canal.set_xalign(0.0);
+    canal.set_ellipsize(gtk::pango::EllipsizeMode::End);
+
+    let partes = partes_meta(video);
+    let meta = gtk::Label::new(Some(&partes.join(" • ")));
+    meta.add_css_class("meta");
+    meta.set_xalign(0.0);
+    meta.set_ellipsize(gtk::pango::EllipsizeMode::End);
+
+    textos.append(&titulo);
+    textos.append(&canal);
+    textos.append(&meta);
+    if let Some(retomar) = etiqueta_retomar(posicao) {
+        textos.append(&retomar);
+    }
+
+    caixa.append(&miniatura);
+    caixa.append(&textos);
+    botao.set_child(Some(&caixa));
+
+    let sender_clique = sender.clone();
+    let url = video.url.clone();
+    let titulo_clique = video.titulo.clone();
+    let canal_clique = video.canal.clone();
+    botao.connect_clicked(move |_| {
+        enviar(
+            &sender_clique,
+            Mensagem::AbrirVideo {
+                url: url.clone(),
+                titulo: titulo_clique.clone(),
+                canal: canal_clique.clone(),
+            },
+        );
+    });
+    linha.append(&botao);
+
+    let subir = botao_icone("go-up-symbolic", 16);
+    subir.add_css_class("flat");
+    subir.set_valign(gtk::Align::Center);
+    subir.set_tooltip_text(Some("Mover para cima"));
+    subir.set_sensitive(indice > 0);
+    let sender_subir = sender.clone();
+    let id_subir = video.id.clone();
+    subir.connect_clicked(move |_| {
+        let _ = sender_subir.input_sender().send(Mensagem::MoverFila {
+            id: id_subir.clone(),
+            para_cima: true,
+        });
+    });
+    linha.append(&subir);
+
+    let descer = botao_icone("go-down-symbolic", 16);
+    descer.add_css_class("flat");
+    descer.set_valign(gtk::Align::Center);
+    descer.set_tooltip_text(Some("Mover para baixo"));
+    descer.set_sensitive(indice + 1 < total);
+    let sender_descer = sender.clone();
+    let id_descer = video.id.clone();
+    descer.connect_clicked(move |_| {
+        let _ = sender_descer.input_sender().send(Mensagem::MoverFila {
+            id: id_descer.clone(),
+            para_cima: false,
+        });
+    });
+    linha.append(&descer);
+
+    let remover = botao_icone("user-trash-symbolic", 16);
+    remover.add_css_class("flat");
+    remover.set_valign(gtk::Align::Center);
+    remover.set_tooltip_text(Some("Remover da fila"));
+    let sender_remover = sender.clone();
+    let id_remover = video.id.clone();
+    remover.connect_clicked(move |_| {
+        let _ = sender_remover
+            .input_sender()
+            .send(Mensagem::RemoverFila(id_remover.clone()));
+    });
+    linha.append(&remover);
+
+    linha
 }
 
 /// Monta uma linha da tela de inscrições: cartão clicável do canal com
@@ -223,6 +433,7 @@ pub(super) fn montar_cartao(
     video: &VideoResumo,
     indice: usize,
     sender: &ComponentSender<JanelaPrincipal>,
+    posicao: Option<u64>,
 ) -> (gtk::Box, gtk::Grid) {
     let cartao = gtk::Box::new(gtk::Orientation::Vertical, 0);
     cartao.add_css_class("cartao");
@@ -279,6 +490,13 @@ pub(super) fn montar_cartao(
     if let Some(selos) = selos_miniatura(video) {
         miniatura.attach(&selos, 0, 0, 1, 1);
     }
+
+    let assistir_depois = botao_assistir_depois(video, sender);
+    assistir_depois.set_halign(gtk::Align::End);
+    assistir_depois.set_valign(gtk::Align::Start);
+    assistir_depois.set_margin_top(6);
+    assistir_depois.set_margin_end(6);
+    miniatura.attach(&assistir_depois, 0, 0, 1, 1);
 
     // A moldura 16:9 mantém a miniatura proporcional em qualquer largura de
     // coluna (2 a 5 colunas na grade responsiva).
@@ -348,6 +566,9 @@ pub(super) fn montar_cartao(
     textos.append(&titulo);
     textos.append(&canal_rotulo);
     textos.append(&meta);
+    if let Some(retomar) = etiqueta_retomar(posicao) {
+        textos.append(&retomar);
+    }
 
     info.append(&avatar);
     info.append(&textos);

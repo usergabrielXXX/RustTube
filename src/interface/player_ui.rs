@@ -61,6 +61,40 @@ impl JanelaPrincipal {
         self.barra.revelador.set_reveal_child(true);
     }
 
+    /// Grava no histórico a última posição conhecida do vídeo atual.
+    pub(super) fn salvar_posicao_atual(&mut self) {
+        if let (Some(id), Some((segundos, duracao))) =
+            (self.video_hist_id.as_deref(), self.posicao_atual)
+        {
+            let _ = biblioteca::salvar_posicao_video(id, segundos, duracao);
+        }
+        self.ultima_gravacao_posicao = std::time::Instant::now();
+    }
+
+    /// Acompanha a posição do mpv e grava periodicamente no histórico.
+    fn registrar_posicao_do_estado(&mut self, estado: &player::EstadoPlayer) {
+        if estado.ocioso || estado.fim {
+            return;
+        }
+        let Some(posicao) = estado.posicao else {
+            return;
+        };
+        if !posicao.is_finite() || posicao < 1.0 {
+            return;
+        }
+        let segundos = posicao as u64;
+        let duracao = estado
+            .duracao
+            .filter(|total| total.is_finite() && *total > 0.0)
+            .map(|total| total as u64);
+        let mudou = self.posicao_atual != Some((segundos, duracao));
+        self.posicao_atual = Some((segundos, duracao));
+        let intervalo = Duration::from_secs(5);
+        if mudou && (estado.pausado || self.ultima_gravacao_posicao.elapsed() >= intervalo) {
+            self.salvar_posicao_atual();
+        }
+    }
+
     /// Reflete na barra o retrato enviado pelo observador do mpv.
     pub(super) fn aplicar_estado(&mut self, estado: &player::EstadoPlayer) {
         self.video_ocioso.set(estado.ocioso);
@@ -140,6 +174,8 @@ impl JanelaPrincipal {
         if self.modo_player && (!estado.ocioso || estado.fim) {
             self.barra.revelador.set_reveal_child(true);
         }
+
+        self.registrar_posicao_do_estado(estado);
     }
 
     /// Mantém o capítulo ativo visível no painel lateral.
@@ -233,7 +269,39 @@ impl JanelaPrincipal {
             legenda_busca: Some(self.legenda_busca),
             incorporavel_busca: Some(self.incorporavel_busca),
             periodo_busca: Some(self.periodo_busca.clone()),
+            legendas: Some(self.legendas_ativo),
+            legenda_idioma: self.legenda_idioma.clone(),
         });
+    }
+
+    /// Inicia (em segundo plano) o download/aplicação das legendas do vídeo
+    /// atual, se a preferência estiver ativa e houver URL carregada.
+    pub(super) fn iniciar_carregamento_legendas(&mut self, sender: &ComponentSender<Self>) {
+        self.geracao_legendas = self.geracao_legendas.wrapping_add(1);
+        let geracao = self.geracao_legendas;
+
+        if !self.legendas_ativo {
+            return;
+        }
+        let Some(url) = self.url_atual.clone() else {
+            return;
+        };
+
+        let idioma = self.legenda_idioma.clone();
+        let sender_leg = sender.clone();
+        thread::spawn(move || {
+            let resultado = ytdlp::preparar_legendas(&url, idioma.as_deref());
+            let _ = sender_leg
+                .input_sender()
+                .send(Mensagem::LegendasCarregadas { geracao, resultado });
+        });
+    }
+
+    /// Invalida carregamentos pendentes ao parar/fechar o vídeo atual.
+    pub(super) fn limpar_estado_legendas(&mut self) {
+        self.url_atual = None;
+        self.geracao_legendas = self.geracao_legendas.wrapping_add(1);
+        self.geracao_lista_legendas = self.geracao_lista_legendas.wrapping_add(1);
     }
 
     pub(super) fn aplicar_estado_barra_lateral(&self) {
@@ -251,6 +319,7 @@ impl JanelaPrincipal {
         for (nome, botao) in [
             ("inicio", &self.nav_inicio),
             ("inscricoes", &self.nav_inscricoes),
+            ("fila", &self.nav_fila),
             ("historico", &self.nav_historico),
         ] {
             if Some(nome) == ativo {

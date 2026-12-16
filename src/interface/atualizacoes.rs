@@ -185,42 +185,98 @@ impl JanelaPrincipal {
                 });
             }
             Mensagem::AbrirVideo { url, titulo, canal } => {
+                let id = self
+                    .videos
+                    .iter()
+                    .chain(self.fila_manual.iter())
+                    .find(|v| v.url == url)
+                    .map(|v| v.id.clone())
+                    .or_else(|| sponsorblock::id_de_url(&url))
+                    .unwrap_or_else(|| url.clone());
+                if let Some(posicao) = biblioteca::posicao_video(&id) {
+                    self.salvar_posicao_atual();
+                    dialogos::mostrar_retomar_video(
+                        &self.janela,
+                        &sender,
+                        url,
+                        titulo,
+                        canal,
+                        posicao.segundos,
+                    );
+                    return;
+                }
+                enviar(
+                    &sender,
+                    Mensagem::IniciarVideo {
+                        url,
+                        titulo,
+                        canal,
+                        inicio: None,
+                    },
+                );
+            }
+            Mensagem::IniciarVideo {
+                url,
+                titulo,
+                canal,
+                inicio,
+            } => {
+                self.salvar_posicao_atual();
                 self.preparar_barra();
                 self.atualizar_estado(&format!("Abrindo no mpv: {titulo}"), false);
                 self.segmentos.clear();
                 self.ultimo_salto = None;
                 self.video_atual = sponsorblock::id_de_url(&url);
-                self.canal_atual = self
+                self.url_atual = Some(url.clone());
+                let video_encontrado = self
                     .videos
                     .iter()
+                    .chain(self.fila_manual.iter())
                     .find(|v| v.url == url)
-                    .and_then(|v| v.canal_id.clone());
-                let video_hist = self
-                    .videos
-                    .iter()
-                    .find(|v| v.url == url)
-                    .cloned()
-                    .unwrap_or(VideoResumo {
-                        id: self.video_atual.clone().unwrap_or_else(|| url.clone()),
-                        titulo: titulo.clone(),
-                        canal: canal.clone(),
-                        canal_id: self.canal_atual.clone(),
-                        duracao_segundos: None,
-                        visualizacoes: None,
-                        publicado_em: None,
-                        ao_vivo: false,
-                        url: url.clone(),
-                        miniatura: None,
-                        descricao: None,
-                        curtidas: None,
-                        contagem_comentarios: None,
-                        legendas: false,
-                        hd: false,
-                        incorporavel: None,
-                        espectadores_ao_vivo: None,
-                        restricao_regional: None,
-                    });
+                    .cloned();
+                self.canal_atual = video_encontrado.as_ref().and_then(|v| v.canal_id.clone());
+                let video_hist = video_encontrado.unwrap_or(VideoResumo {
+                    id: self.video_atual.clone().unwrap_or_else(|| url.clone()),
+                    titulo: titulo.clone(),
+                    canal: canal.clone(),
+                    canal_id: self.canal_atual.clone(),
+                    duracao_segundos: None,
+                    visualizacoes: None,
+                    publicado_em: None,
+                    ao_vivo: false,
+                    url: url.clone(),
+                    miniatura: None,
+                    descricao: None,
+                    curtidas: None,
+                    contagem_comentarios: None,
+                    legendas: false,
+                    hd: false,
+                    incorporavel: None,
+                    espectadores_ao_vivo: None,
+                    restricao_regional: None,
+                });
+                self.video_atual_resumo = Some(video_hist.clone());
+                if inicio.is_none() {
+                    let _ = biblioteca::limpar_posicao_video(&video_hist.id);
+                }
                 let _ = biblioteca::registrar_historico(&video_hist);
+                self.video_hist_id = Some(video_hist.id.clone());
+                if biblioteca::fila_remover(&mut self.fila_manual, &video_hist.id) {
+                    self.salvar_fila_manual();
+                    if self.modo_fila {
+                        self.renderizar_fila(&sender);
+                        self.atualizar_estado(&format!("Abrindo no mpv: {titulo}"), false);
+                    }
+                }
+                self.posicao_atual =
+                    inicio.map(|segundos| (segundos.max(0.0) as u64, video_hist.duracao_segundos));
+                self.ultima_gravacao_posicao = std::time::Instant::now();
+                if let Some(segundos) = inicio {
+                    self.mostrar_toast(&format!(
+                        "Continuando de {}.",
+                        formato::duracao(Some(segundos.max(0.0) as u64))
+                    ));
+                }
 
                 if let Some(id) = self.video_atual.clone() {
                     let sender_sb = sender.clone();
@@ -245,6 +301,7 @@ impl JanelaPrincipal {
                 self.preparar_painel_assistindo(&video_hist);
                 let wid = self.preparar_video_embutido();
                 self.entrar_modo_player(&sender);
+                self.iniciar_carregamento_legendas(&sender);
 
                 // Carrega detalhes completos e comentários públicos (sem OAuth).
                 if let Some(id) = self.video_atual.clone() {
@@ -288,8 +345,8 @@ impl JanelaPrincipal {
                 let sender = sender.clone();
                 thread::spawn(move || {
                     let resultado = match wid {
-                        Some(wid) => player::tocar_embutido(&url, wid),
-                        None => player::tocar(&url),
+                        Some(wid) => player::tocar_embutido_com_inicio(&url, wid, inicio),
+                        None => player::tocar_com_inicio(&url, inicio),
                     };
                     let _ = sender
                         .input_sender()
@@ -300,11 +357,15 @@ impl JanelaPrincipal {
                 Ok(()) => self.atualizar_estado(&format!("Tocando no mpv: {titulo}"), false),
                 Err(erro) => {
                     self.mostrar_erro("Falha ao tocar", &erro);
+                    self.video_hist_id = None;
+                    self.video_atual_resumo = None;
+                    self.posicao_atual = None;
                     self.revelador_video.set_reveal_child(false);
                     if let Some(video) = &self.video_embutido {
                         video.ocultar();
                     }
                     self.barra.revelador.set_reveal_child(false);
+                    self.limpar_estado_legendas();
                     self.sair_modo_player(&sender);
                 }
             },
@@ -319,6 +380,118 @@ impl JanelaPrincipal {
                 } else {
                     "Reprodução automática desativada."
                 });
+            }
+            Mensagem::AlternarLegendas(ativo) => {
+                if self.legendas_ativo == ativo {
+                    return;
+                }
+                self.legendas_ativo = ativo;
+                self.salvar_preferencias();
+                if ativo {
+                    self.mostrar_toast("Legendas ativadas.");
+                    self.iniciar_carregamento_legendas(&sender);
+                } else {
+                    self.geracao_legendas = self.geracao_legendas.wrapping_add(1);
+                    if player::mpv_ativo() {
+                        self.executar_controle(&sender, || {
+                            player::definir_legendas_visiveis(false)
+                        });
+                    }
+                    self.mostrar_toast("Legendas desativadas.");
+                }
+            }
+            Mensagem::AbrirDialogoLegendas => {
+                let Some(url) = self.url_atual.clone() else {
+                    self.mostrar_toast("Abra um vídeo para escolher a faixa de legenda.");
+                    return;
+                };
+                self.geracao_lista_legendas = self.geracao_lista_legendas.wrapping_add(1);
+                let geracao = self.geracao_lista_legendas;
+                self.mostrar_toast("Buscando faixas de legenda…");
+                let sender_lista = sender.clone();
+                thread::spawn(move || {
+                    let legendas = ytdlp::listar_legendas(&url);
+                    let _ = sender_lista
+                        .input_sender()
+                        .send(Mensagem::LegendasDisponiveis { geracao, legendas });
+                });
+            }
+            Mensagem::LegendasDisponiveis { geracao, legendas } => {
+                if geracao != self.geracao_lista_legendas {
+                    return;
+                }
+                match legendas {
+                    Ok(lista) if lista.is_empty() => {
+                        self.mostrar_toast("Nenhuma faixa de legenda disponível.");
+                    }
+                    Ok(lista) => {
+                        dialogos::mostrar_legendas(
+                            &self.janela,
+                            &lista,
+                            self.legenda_idioma.as_deref(),
+                            &sender,
+                        );
+                    }
+                    Err(erro) => self.mostrar_erro("Falha ao listar legendas", &erro),
+                }
+            }
+            Mensagem::DefinirIdiomaLegenda(idioma) => {
+                self.legenda_idioma = idioma;
+                self.legendas_ativo = true;
+                if !self.barra.check_legendas.is_active() {
+                    self.barra.check_legendas.set_active(true);
+                }
+                self.salvar_preferencias();
+                self.iniciar_carregamento_legendas(&sender);
+            }
+            Mensagem::LegendasCarregadas { geracao, resultado } => {
+                if geracao != self.geracao_legendas {
+                    return;
+                }
+                match resultado {
+                    Ok(resultado) if resultado.arquivos.is_empty() => {
+                        self.mostrar_toast("Nenhuma legenda disponível para este vídeo.");
+                    }
+                    Ok(resultado) => {
+                        let arquivos = resultado.arquivos;
+                        let rotulo = resultado.rotulo;
+                        let sender_aplicar = sender.clone();
+                        thread::spawn(move || {
+                            let mut resultado = Ok(());
+                            for arquivo in &arquivos {
+                                if let Err(erro) = player::adicionar_legenda(arquivo) {
+                                    resultado = Err(erro);
+                                    break;
+                                }
+                            }
+                            if resultado.is_ok() {
+                                resultado = player::definir_legendas_visiveis(true);
+                            }
+                            let _ =
+                                sender_aplicar
+                                    .input_sender()
+                                    .send(Mensagem::LegendasAplicadas {
+                                        geracao,
+                                        rotulo,
+                                        resultado,
+                                    });
+                        });
+                    }
+                    Err(erro) => self.mostrar_erro("Falha ao carregar legendas", &erro),
+                }
+            }
+            Mensagem::LegendasAplicadas {
+                geracao,
+                rotulo,
+                resultado,
+            } => {
+                if geracao != self.geracao_legendas {
+                    return;
+                }
+                match resultado {
+                    Ok(()) => self.mostrar_toast(&format!("Legendas: {rotulo}.")),
+                    Err(erro) => self.mostrar_erro("Falha ao aplicar legendas", &erro),
+                }
             }
             Mensagem::AlternarTelaCheia => {
                 self.alternar_tela_cheia();
@@ -419,7 +592,18 @@ impl JanelaPrincipal {
                     self.executar_controle(&sender, move || player::definir_volume(valor_u));
                 }
             }
+            Mensagem::RecomecarVideo => {
+                if let Some(id) = self.video_hist_id.clone() {
+                    let _ = biblioteca::limpar_posicao_video(&id);
+                }
+                self.posicao_atual = None;
+                self.ultima_gravacao_posicao = std::time::Instant::now();
+                self.barra.ajustando.set(false);
+                self.executar_controle(&sender, || player::ir_para(0.0));
+                self.mostrar_toast("Começando do início.");
+            }
             Mensagem::Parar => {
+                self.salvar_posicao_atual();
                 let sender = sender.clone();
                 thread::spawn(move || {
                     let resultado = player::parar();
@@ -433,12 +617,16 @@ impl JanelaPrincipal {
             }
             Mensagem::Parada(resultado) => match resultado {
                 Ok(()) => {
+                    self.video_hist_id = None;
+                    self.video_atual_resumo = None;
+                    self.posicao_atual = None;
                     self.barra.ajustando.set(false);
                     self.barra.revelador.set_reveal_child(false);
                     self.revelador_video.set_reveal_child(false);
                     if let Some(video) = &self.video_embutido {
                         video.ocultar();
                     }
+                    self.limpar_estado_legendas();
                     self.sair_modo_player(&sender);
                     self.mostrar_toast("Reprodução parada.");
                 }
@@ -450,18 +638,22 @@ impl JanelaPrincipal {
                     self.verificar_sponsorblock(&estado, &sender);
                 }
                 EventoPlayer::Fim => {
+                    if let Some(id) = self.video_hist_id.take() {
+                        let _ = biblioteca::limpar_posicao_video(&id);
+                    }
+                    self.video_atual_resumo = None;
+                    self.posicao_atual = None;
                     self.barra
                         .icone_pausa
                         .set_icon_name(Some("media-playback-start-symbolic"));
 
                     let proximo = if self.autoplay_ativo {
-                        self.fila.first().cloned()
+                        self.retirar_proximo_da_fila()
                     } else {
                         None
                     };
 
                     if let Some(proximo) = proximo {
-                        self.fila.remove(0);
                         enviar(
                             &sender,
                             Mensagem::AbrirVideo {
@@ -478,6 +670,7 @@ impl JanelaPrincipal {
                             video.ocultar();
                         }
                         self.barra.revelador.set_reveal_child(false);
+                        self.limpar_estado_legendas();
                         self.sair_modo_player(&sender);
                         self.mostrar_toast("Vídeo concluído.");
                     }
@@ -519,7 +712,44 @@ impl JanelaPrincipal {
                 self.salvar_preferencias();
                 self.mostrar_toast(texto);
             }
+            Mensagem::MostrarFila => self.mostrar_fila(&sender),
+            Mensagem::AdicionarFila(video) => self.adicionar_a_fila(*video, &sender),
+            Mensagem::EnfileirarAtual => {
+                if let Some(video) = self.video_atual_resumo.clone() {
+                    self.adicionar_a_fila(video, &sender);
+                } else {
+                    self.mostrar_toast("Nenhum vídeo em reprodução para enfileirar.");
+                }
+            }
+            Mensagem::RemoverFila(id) => {
+                if biblioteca::fila_remover(&mut self.fila_manual, &id) {
+                    self.salvar_fila_manual();
+                    self.mostrar_toast("Removido de Assistir depois.");
+                    if self.modo_fila {
+                        self.renderizar_fila(&sender);
+                    }
+                }
+            }
+            Mensagem::MoverFila { id, para_cima } => {
+                if biblioteca::fila_mover(&mut self.fila_manual, &id, para_cima) {
+                    self.salvar_fila_manual();
+                    if self.modo_fila {
+                        self.renderizar_fila(&sender);
+                    }
+                }
+            }
+            Mensagem::LimparFila => {
+                if !self.fila_manual.is_empty() {
+                    self.fila_manual.clear();
+                    self.salvar_fila_manual();
+                    self.mostrar_toast("Fila limpa.");
+                    if self.modo_fila {
+                        self.renderizar_fila(&sender);
+                    }
+                }
+            }
             Mensagem::MostrarHistorico => {
+                self.salvar_posicao_atual();
                 self.ocultar_cabecalho_canal();
                 self.geracao += 1;
                 self.cabecalho = "Histórico".to_string();
@@ -530,6 +760,38 @@ impl JanelaPrincipal {
                 self.exibir_resultados(videos, None, false, &sender);
             }
             Mensagem::MostrarInscricoes => self.carregar_inscricoes(&sender),
+            Mensagem::MostrarVideosInscricoes => {
+                self.ocultar_cabecalho_canal();
+                self.geracao += 1;
+                let geracao = self.geracao;
+                self.cabecalho = "Vídeos recentes das inscrições".to_string();
+                self.proxima_pagina = None;
+                self.botao_mais.set_visible(false);
+                self.definir_nav_ativo(Some("inscricoes"));
+                self.limpar_grade();
+                self.videos.clear();
+                self.modo_playlists_canal = false;
+                self.atualizar_estado("Carregando vídeos recentes das inscrições…", false);
+                let sender_recentes = sender.clone();
+                thread::spawn(move || {
+                    let resultado = biblioteca::videos_de_inscricoes().map(|v| (v, None));
+                    let miniaturas = resultado.as_ref().ok().map(|(videos, _)| videos.clone());
+                    enviar(
+                        &sender_recentes,
+                        Mensagem::Resultados {
+                            geracao,
+                            videos: resultado,
+                            anexar: false,
+                        },
+                    );
+                    if let Some(videos) = miniaturas {
+                        fonte::preparar_miniaturas(&videos);
+                        let _ = sender_recentes
+                            .input_sender()
+                            .send(Mensagem::MiniaturasProntas { geracao });
+                    }
+                });
+            }
             Mensagem::MostrarFeedInscricao {
                 nome,
                 feed,
@@ -974,8 +1236,7 @@ impl JanelaPrincipal {
                 self.categoria = None;
             }
             Mensagem::TocarFila => {
-                if let Some(proximo) = self.fila.first().cloned() {
-                    self.fila.remove(0);
+                if let Some(proximo) = self.retirar_proximo_da_fila() {
                     enviar(
                         &sender,
                         Mensagem::AbrirVideo {
@@ -986,6 +1247,7 @@ impl JanelaPrincipal {
                     );
                 } else {
                     self.atualizar_estado("Fila vazia.", false);
+                    self.mostrar_toast("A fila está vazia.");
                 }
             }
             Mensagem::DetalhesVideoCarregados { id, video } => {

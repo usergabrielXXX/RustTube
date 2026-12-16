@@ -71,6 +71,26 @@ fn normalizar_chave(chave: &str) -> Option<String> {
 /// exemplo `cookies-from-browser=firefox` ou
 /// `js-runtimes=quickjs:/caminho/qjs,extractor-args=youtube:player_client=web`.
 /// Vírgulas dentro de valores podem ser escapadas com `\,`.
+/// Converte as opções extras do yt-dlp em argumentos de linha de comando.
+///
+/// O valor no `config.json` usa o formato `chave=valor,chave=valor` (como o
+/// `--ytdl-raw-options` do mpv). Para chamadas diretas ao `yt-dlp`, cada par
+/// vira `--chave=valor`.
+pub fn ytdlp_argumentos_extras() -> Vec<String> {
+    ytdlp_raw_options()
+        .map(|valor| converter_argumentos_ytdlp(&valor))
+        .unwrap_or_default()
+}
+
+fn converter_argumentos_ytdlp(valor: &str) -> Vec<String> {
+    dividir_opcoes(valor)
+        .into_iter()
+        .map(|parte| parte.trim().replace("\\,", ","))
+        .filter(|parte| !parte.is_empty())
+        .map(|parte| format!("--{parte}"))
+        .collect()
+}
+
 pub fn ytdlp_raw_options() -> Option<String> {
     if let Ok(valor) = std::env::var("RUSTTUBE_YTDLP_RAW_OPTIONS") {
         let valor = valor.trim();
@@ -225,6 +245,23 @@ mod testes {
         .is_ok());
         assert!(
             validar_ytdlp_raw_options("extractor-args=youtube:key=valor\\,com-virgula").is_ok()
+        );
+    }
+
+    #[test]
+    fn converte_opcoes_do_ytdlp_em_argumentos() {
+        assert_eq!(
+            converter_argumentos_ytdlp(
+                "cookies-from-browser=firefox,js-runtimes=quickjs:/usr/bin/qjs"
+            ),
+            vec![
+                "--cookies-from-browser=firefox".to_string(),
+                "--js-runtimes=quickjs:/usr/bin/qjs".to_string()
+            ]
+        );
+        assert_eq!(
+            converter_argumentos_ytdlp("extractor-args=youtube:key=valor\\,com-virgula"),
+            vec!["--extractor-args=youtube:key=valor,com-virgula".to_string()]
         );
     }
 

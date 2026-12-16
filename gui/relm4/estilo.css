@@ -468,6 +468,13 @@ button.canal:hover {
   margin-top: 2px;
 }
 
+.retomar {
+  color: #FF4E45;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
 .avatar-canal {
   border-radius: 18px;
   color: #ffffff;
@@ -883,6 +890,31 @@ button.botao-respostas {
   border-radius: 24px;
 }
 
+/* Diálogo de legendas do player */
+.legenda-item {
+  background-color: #181818;
+  background-image: none;
+  border: 1px solid #303030;
+  border-radius: 10px;
+  padding: 4px 8px;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+
+.legenda-item:hover {
+  background-color: #242424;
+  border-color: #3A3A3A;
+}
+
+.legenda-item.legenda-selecionada {
+  border-color: #FF4B1F;
+}
+
+.legenda-nome {
+  color: #F5F5F5;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 /* Configurações: itens de ajuda e diálogos informativos */
 .ajuda-item {
   background-color: #181818;
@@ -941,4 +973,60 @@ button.botao-respostas {
   font-family: "DejaVu Sans Mono", "Noto Sans Mono", monospace;
   color: #DDDDDD;
   font-size: 12px;
+}
+
+/* Fila manual / "Assistir depois" */
+button.assistir-depois {
+  background-color: rgba(0, 0, 0, 0.72);
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: #F5F5F5;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 16px;
+}
+
+button.assistir-depois:hover {
+  background-color: #FF4B1F;
+  color: #FFFFFF;
+}
+
+.fila-acoes {
+  margin-bottom: 6px;
+}
+
+.linha-fila {
+  padding: 2px 6px;
+}
+
+.fila-numero {
+  color: #A1A1A1;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+button.cartao-fila {
+  background-color: transparent;
+  background-image: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  border-radius: 10px;
+  padding: 0;
+  color: #F5F5F5;
+}
+
+button.cartao-fila:hover {
+  background-color: #242424;
+  border-color: #303030;
+}
+
+.miniatura-fila {
+  background-color: #242424;
+  border-radius: 8px;
+}
+
+button.cartao-fila .titulo-video {
+  font-size: 13px;
 }

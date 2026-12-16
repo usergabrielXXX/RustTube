@@ -8,23 +8,41 @@ pub(crate) const TEMPO_LIMITE_IPC: Duration = Duration::from_secs(10);
 /// Intervalo mínimo entre eventos de posição enviados à interface.
 pub(crate) const INTERVALO_TEMPO: Duration = Duration::from_millis(250);
 
+/// Monta o comando `loadfile`, opcionalmente com posição inicial (segundos).
+pub(crate) fn comando_loadfile(url: &str, inicio: Option<f64>) -> Vec<Value> {
+    match inicio.filter(|segundos| segundos.is_finite() && *segundos > 0.0) {
+        Some(segundos) => vec![
+            json!("loadfile"),
+            json!(url),
+            json!("replace"),
+            json!(format!("start={segundos:.3}")),
+        ],
+        None => vec![json!("loadfile"), json!(url), json!("replace")],
+    }
+}
+
 /// Carrega uma URL no mpv, iniciando o player se necessário.
 pub fn tocar(url: &str) -> Result<(), Erro> {
+    tocar_com_inicio(url, None)
+}
+
+/// Carrega uma URL no mpv começando na posição informada (segundos).
+pub fn tocar_com_inicio(url: &str, inicio: Option<f64>) -> Result<(), Erro> {
     validar_url(url)?;
     garantir_mpv()?;
 
     let mut conexao = Conexao::conectar()?;
-    conexao.comando(&[json!("loadfile"), json!(url), json!("replace")])?;
+    conexao.comando(&comando_loadfile(url, inicio))?;
     Ok(())
 }
 
-/// Carrega uma URL no mpv embutido em um XID da janela.
-pub fn tocar_embutido(url: &str, wid: u64) -> Result<(), Erro> {
+/// Carrega uma URL no mpv embutido começando na posição informada.
+pub fn tocar_embutido_com_inicio(url: &str, wid: u64, inicio: Option<f64>) -> Result<(), Erro> {
     validar_url(url)?;
     garantir_mpv_embutido(wid)?;
 
     let mut conexao = Conexao::conectar()?;
-    conexao.comando(&[json!("loadfile"), json!(url), json!("replace")])?;
+    conexao.comando(&comando_loadfile(url, inicio))?;
     Ok(())
 }
 
@@ -102,6 +120,49 @@ pub fn definir_repeticao(ativa: bool) -> Result<(), Erro> {
     let valor = if ativa { json!("inf") } else { json!("no") };
     let mut conexao = Conexao::conectar()?;
     conexao.comando(&[json!("set_property"), json!("loop-file"), valor])?;
+    Ok(())
+}
+
+/// Adiciona um arquivo de legenda externo e o seleciona no mpv.
+///
+/// Como o download pode terminar antes de o mpv carregar o vídeo, tenta
+/// novamente por alguns segundos até o comando ser aceito.
+pub fn adicionar_legenda(caminho: &Path) -> Result<(), Erro> {
+    let caminho = caminho.to_string_lossy().to_string();
+    let mut ultimo_erro = None;
+
+    for tentativa in 0..100 {
+        let resultado = (|| {
+            let mut conexao = Conexao::conectar()?;
+            conexao.comando(&[json!("sub-add"), json!(caminho), json!("select")])?;
+            conexao.comando(&[json!("set_property"), json!("sub-visibility"), json!(true)])?;
+            Ok(())
+        })();
+
+        match resultado {
+            Ok(()) => return Ok(()),
+            Err(erro) => {
+                ultimo_erro = Some(erro);
+                if tentativa < 99 {
+                    thread::sleep(Duration::from_millis(200));
+                }
+            }
+        }
+    }
+
+    Err(ultimo_erro.unwrap_or_else(|| Erro::PlayerIndisponivel {
+        motivo: "não foi possível aplicar a legenda no mpv".to_string(),
+    }))
+}
+
+/// Liga/desliga a exibição das legendas no player.
+pub fn definir_legendas_visiveis(visivel: bool) -> Result<(), Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&[
+        json!("set_property"),
+        json!("sub-visibility"),
+        json!(visivel),
+    ])?;
     Ok(())
 }
 
