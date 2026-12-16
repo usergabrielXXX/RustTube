@@ -108,6 +108,7 @@ fn atualizar_posicao_do_item(item: &mut Value, posicao: Option<PosicaoSalva>) ->
 
 pub fn registrar_historico(video: &VideoResumo) -> Result<(), Erro> {
     let caminho = arquivo("historico.json");
+    let _mutacao = bloquear_mutacao();
     let mut itens = carregar_lista(&caminho);
     let anterior = itens
         .iter()
@@ -164,6 +165,7 @@ pub fn posicoes_videos() -> std::collections::HashMap<String, PosicaoSalva> {
 
 fn alterar_posicao_no_historico(id: &str, posicao: Option<PosicaoSalva>) -> Result<(), Erro> {
     let caminho = arquivo("historico.json");
+    let _mutacao = bloquear_mutacao();
     let mut itens = carregar_lista(&caminho);
     let mut mudou = false;
     for item in &mut itens {
@@ -383,6 +385,44 @@ mod testes {
                 "deveria rejeitar: {url}"
             );
         }
+    }
+
+    #[test]
+    fn parse_atom_le_entrada_valida() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <yt:videoId>abc123</yt:videoId>
+    <yt:channelId>UCXYZ</yt:channelId>
+    <title>Vídeo &amp; teste</title>
+    <author><name>Canal Áçênto</name></author>
+    <published>2026-01-02T03:04:05+00:00</published>
+  </entry>
+</feed>"#;
+        let videos = super::parse_atom(xml);
+        assert_eq!(videos.len(), 1);
+        assert_eq!(videos[0].id, "abc123");
+        assert_eq!(videos[0].titulo, "Vídeo & teste");
+        assert_eq!(videos[0].canal.as_deref(), Some("Canal Áçênto"));
+        assert_eq!(videos[0].canal_id.as_deref(), Some("UCXYZ"));
+        assert_eq!(
+            videos[0].publicado_em.as_deref(),
+            Some("2026-01-02T03:04:05+00:00")
+        );
+    }
+
+    #[test]
+    fn parse_atom_ignora_entrada_sem_id_e_xml_invalido() {
+        let sem_id = r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Sem id</title></entry></feed>"#;
+        assert!(super::parse_atom(sem_id).is_empty());
+        assert!(super::parse_atom("<feed><entry>").is_empty());
+        assert!(super::parse_atom("").is_empty());
+    }
+
+    #[test]
+    fn nome_do_feed_xml_usa_autor() {
+        let xml = r#"<feed xmlns="http://www.w3.org/2005/Atom"><author><name>Meu Canal</name></author></feed>"#;
+        assert_eq!(super::nome_do_feed_xml(xml).as_deref(), Some("Meu Canal"));
     }
 
     fn video_teste(id: &str, publicado_em: Option<&str>) -> VideoResumo {
@@ -898,8 +938,26 @@ pub fn nome_do_feed(url: &str) -> Option<String> {
         crate::comando::LIMITE_SAIDA_REDE,
     )
     .ok()?;
-    let cabecalho = corpo.split("<entry>").next().unwrap_or(&corpo);
-    let nome = extrair_tag(cabecalho, "name").or_else(|| extrair_tag(cabecalho, "title"))?;
+    nome_do_feed_xml(&corpo)
+}
+
+fn nome_do_feed_xml(xml: &str) -> Option<String> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let feed = doc
+        .descendants()
+        .find(|n| n.is_element() && n.tag_name().name() == "feed")?;
+    let nome = feed
+        .children()
+        .find(|n| n.is_element() && n.tag_name().name() == "author")
+        .and_then(|autor| texto_xml(autor, "name"))
+        .or_else(|| {
+            feed.children()
+                .find(|n| n.is_element() && n.tag_name().name() == "title")
+                .and_then(|n| n.text())
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        })?;
     let nome = nome.trim();
     if nome.is_empty() || nome.eq_ignore_ascii_case("YouTube") {
         None
@@ -1176,20 +1234,52 @@ fn carregar_feed_rss(url: &str) -> Result<Vec<VideoResumo>, Erro> {
     Ok(parse_atom(&corpo))
 }
 
+fn texto_xml(no: roxmltree::Node<'_, '_>, nome_local: &str) -> Option<String> {
+    no.descendants()
+        .find(|n| n.is_element() && n.tag_name().name() == nome_local)
+        .and_then(|n| n.text())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
+
 fn parse_atom(xml: &str) -> Vec<VideoResumo> {
+    const MAX_ENTRADAS: usize = 200;
+    const MAX_TAMANHO: usize = 4 * 1024 * 1024;
+    if xml.len() > MAX_TAMANHO {
+        return Vec::new();
+    }
+
+    let doc = match roxmltree::Document::parse(xml) {
+        Ok(doc) => doc,
+        Err(_) => return Vec::new(),
+    };
+
     let mut videos = Vec::new();
-    for bloco in xml.split("<entry>").skip(1) {
-        let bloco = bloco.split("</entry>").next().unwrap_or(bloco);
-        let id = extrair_tag(bloco, "yt:videoId").unwrap_or_default();
+    for entry in doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "entry")
+    {
+        if videos.len() >= MAX_ENTRADAS {
+            break;
+        }
+
+        let id = texto_xml(entry, "videoId").unwrap_or_default();
         if id.is_empty() {
             continue;
         }
-        let titulo = extrair_tag(bloco, "title").unwrap_or_else(|| "Sem título".to_string());
-        let canal = extrair_tag(bloco, "name");
-        let canal_id = extrair_tag(bloco, "yt:channelId");
-        let publicado_em = extrair_tag(bloco, "published");
+
+        let titulo = texto_xml(entry, "title").unwrap_or_else(|| "Sem título".to_string());
+        let canal = entry
+            .descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == "author")
+            .and_then(|autor| texto_xml(autor, "name"))
+            .or_else(|| texto_xml(entry, "name"));
+        let canal_id = texto_xml(entry, "channelId");
+        let publicado_em = texto_xml(entry, "published");
         let url = format!("https://www.youtube.com/watch?v={id}");
         let miniatura = Some(format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"));
+
         videos.push(VideoResumo {
             id: id.clone(),
             titulo,
@@ -1211,27 +1301,8 @@ fn parse_atom(xml: &str) -> Vec<VideoResumo> {
             restricao_regional: None,
         });
     }
-    videos
-}
 
-fn extrair_tag(xml: &str, tag: &str) -> Option<String> {
-    let abre = format!("<{tag}>");
-    let fecha = format!("</{tag}>");
-    let inicio = xml.find(&abre)? + abre.len();
-    let fim = xml[inicio..].find(&fecha)? + inicio;
-    let texto = xml[inicio..fim]
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .trim()
-        .to_string();
-    if texto.is_empty() {
-        None
-    } else {
-        Some(texto)
-    }
+    videos
 }
 
 fn carregar_lista(caminho: &Path) -> Vec<Value> {
