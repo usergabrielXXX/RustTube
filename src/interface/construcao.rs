@@ -271,12 +271,34 @@ pub(super) fn montar_corpo(
     rolagem.set_vexpand(true);
     rolagem.set_child(Some(&conteudo));
 
+    // `value_changed` dispara a cada pixel rolado. Sem filtro, isso enfileira
+    // centenas de `CarregarMais` por segundo no main loop. Só reagimos uma vez
+    // por aproximação ao fim, e somente quando o usuário está descendo.
+    let ultimo_valor = Rc::new(Cell::new(0.0f64));
+    let armado = Rc::new(Cell::new(true));
     let sender_scroll = sender.clone();
     rolagem.vadjustment().connect_value_changed(move |adj| {
-        let restante = adj.upper() - (adj.value() + adj.page_size());
-        if restante < 400.0 {
-            let _ = sender_scroll.input_sender().send(Mensagem::CarregarMais);
+        let valor = adj.value();
+        let anterior = ultimo_valor.get();
+        ultimo_valor.set(valor);
+
+        let mut pode_disparar = armado.get();
+        if valor < anterior - 20.0 {
+            pode_disparar = true;
         }
+        let restante = adj.upper() - (valor + adj.page_size());
+        if restante > 350.0 {
+            // Saiu da zona de paginação: rearma para a próxima descida.
+            armado.set(true);
+            return;
+        }
+        if !pode_disparar || valor <= anterior {
+            armado.set(pode_disparar);
+            return;
+        }
+
+        armado.set(false);
+        enviar(&sender_scroll, Mensagem::CarregarMais);
     });
 
     let toasts = adw::ToastOverlay::new();
@@ -365,27 +387,51 @@ pub(super) fn montar_filtros(
     sender: &ComponentSender<JanelaPrincipal>,
     iniciais: &FiltrosIniciais,
 ) -> (gtk::Box, gtk::DropDown) {
-    // Duas linhas: a primeira vale para tendências e busca; a segunda refina
-    // apenas a busca.
-    let caixa = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    // Um único botão na barra; todas as opções ficam dentro do popover.
+    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     caixa.add_css_class("filtros");
     caixa.set_margin_start(16);
     caixa.set_margin_end(16);
 
-    let primeira = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let botao = gtk::Button::new();
+    botao.add_css_class("botao-filtros");
+    botao.set_tooltip_text(Some("Filtros de tendências e busca"));
+    let conteudo_botao = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let icone = gtk::Image::from_icon_name("funnel-symbolic");
+    icone.set_pixel_size(16);
+    conteudo_botao.append(&icone);
+    conteudo_botao.append(&gtk::Label::new(Some("Filtros")));
+    let distintivo = gtk::Label::new(None);
+    distintivo.add_css_class("distintivo-filtros");
+    distintivo.set_visible(false);
+    conteudo_botao.append(&distintivo);
+    botao.set_child(Some(&conteudo_botao));
+    caixa.append(&botao);
 
-    let rotulo = gtk::Label::new(Some("Filtros:"));
-    rotulo.add_css_class("meta");
-    primeira.append(&rotulo);
+    let popover = gtk::Popover::new();
+    popover.add_css_class("popover-filtros");
+    popover.set_parent(&botao);
 
+    let painel = gtk::Grid::new();
+    painel.add_css_class("filtros");
+    painel.add_css_class("painel-filtros");
+    painel.set_column_spacing(10);
+    painel.set_row_spacing(10);
+    painel.set_margin_top(6);
+    painel.set_margin_bottom(6);
+    painel.set_margin_start(6);
+    painel.set_margin_end(6);
+
+    let rotulo_geral = gtk::Label::new(Some("Filtros"));
+    rotulo_geral.add_css_class("meta");
+    rotulo_geral.set_xalign(0.0);
+    painel.attach(&rotulo_geral, 0, 0, 5, 1);
+
+    // Primeira linha: vale para tendências e busca.
     let categoria = gtk::DropDown::from_strings(&["Todas as categorias"]);
     categoria.set_selected(0);
     categoria.set_tooltip_text(Some("Categoria (tendências e busca)"));
-    let s = sender.clone();
-    categoria.connect_selected_notify(move |d| {
-        enviar(&s, Mensagem::DefinirCategoriaIndice(d.selected()));
-    });
-    primeira.append(&categoria);
+    painel.attach(&categoria, 0, 1, 1, 1);
 
     let ordem = gtk::DropDown::from_strings(&["Relevância", "Data", "Visualizações", "Avaliação"]);
     ordem.set_selected(match iniciais.ordem.as_str() {
@@ -394,17 +440,7 @@ pub(super) fn montar_filtros(
         "rating" => 3,
         _ => 0,
     });
-    let s = sender.clone();
-    ordem.connect_selected_notify(move |d| {
-        let v = match d.selected() {
-            1 => "date",
-            2 => "viewCount",
-            3 => "rating",
-            _ => "relevance",
-        };
-        enviar(&s, Mensagem::DefinirFiltroOrdem(v.to_string()));
-    });
-    primeira.append(&ordem);
+    painel.attach(&ordem, 1, 1, 1, 1);
 
     let duracao = gtk::DropDown::from_strings(&[
         "Qualquer duração",
@@ -418,47 +454,22 @@ pub(super) fn montar_filtros(
         "long" => 3,
         _ => 0,
     });
-    let s = sender.clone();
-    duracao.connect_selected_notify(move |d| {
-        let v = match d.selected() {
-            1 => "short",
-            2 => "medium",
-            3 => "long",
-            _ => "any",
-        };
-        enviar(&s, Mensagem::DefinirFiltroDuracao(v.to_string()));
-    });
-    primeira.append(&duracao);
+    painel.attach(&duracao, 2, 1, 1, 1);
 
     let ao_vivo = gtk::CheckButton::with_label("Ao vivo");
     ao_vivo.set_active(iniciais.ao_vivo);
-    let s = sender.clone();
-    ao_vivo.connect_toggled(move |c| {
-        enviar(&s, Mensagem::DefinirFiltroAoVivo(c.is_active()));
-    });
-    primeira.append(&ao_vivo);
+    painel.attach(&ao_vivo, 3, 1, 1, 1);
 
-    caixa.append(&primeira);
-
-    let segunda = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-
-    let rotulo_refinar = gtk::Label::new(Some("Refinar busca:"));
+    let rotulo_refinar = gtk::Label::new(Some("Refinar busca"));
     rotulo_refinar.add_css_class("meta");
-    segunda.append(&rotulo_refinar);
+    rotulo_refinar.set_xalign(0.0);
+    painel.attach(&rotulo_refinar, 0, 2, 5, 1);
 
+    // Segunda linha: refina apenas os resultados da busca.
     let tipo = gtk::DropDown::from_strings(&["Vídeos", "Canais", "Playlists"]);
     tipo.set_selected(0);
     tipo.set_tooltip_text(Some("Tipo de resultado da busca"));
-    let s = sender.clone();
-    tipo.connect_selected_notify(move |d| {
-        let v = match d.selected() {
-            1 => "channel",
-            2 => "playlist",
-            _ => "video",
-        };
-        enviar(&s, Mensagem::DefinirFiltroTipo(v.to_string()));
-    });
-    segunda.append(&tipo);
+    painel.attach(&tipo, 0, 3, 1, 1);
 
     let definicao = gtk::DropDown::from_strings(&["Qualquer definição", "HD", "Somente SD"]);
     definicao.set_selected(match iniciais.definicao.as_str() {
@@ -467,34 +478,17 @@ pub(super) fn montar_filtros(
         _ => 0,
     });
     definicao.set_tooltip_text(Some("Qualidade do vídeo"));
-    let s = sender.clone();
-    definicao.connect_selected_notify(move |d| {
-        let v = match d.selected() {
-            1 => "high",
-            2 => "standard",
-            _ => "any",
-        };
-        enviar(&s, Mensagem::DefinirFiltroDefinicao(v.to_string()));
-    });
-    segunda.append(&definicao);
+    painel.attach(&definicao, 1, 3, 1, 1);
 
     let legenda = gtk::CheckButton::with_label("Com legenda");
     legenda.set_tooltip_text(Some("Somente vídeos com legenda"));
     legenda.set_active(iniciais.legenda);
-    let s = sender.clone();
-    legenda.connect_toggled(move |c| {
-        enviar(&s, Mensagem::DefinirFiltroLegenda(c.is_active()));
-    });
-    segunda.append(&legenda);
+    painel.attach(&legenda, 2, 3, 1, 1);
 
     let incorporavel = gtk::CheckButton::with_label("Incorporável");
     incorporavel.set_tooltip_text(Some("Somente vídeos que podem ser incorporados"));
     incorporavel.set_active(iniciais.incorporavel);
-    let s = sender.clone();
-    incorporavel.connect_toggled(move |c| {
-        enviar(&s, Mensagem::DefinirFiltroIncorporavel(c.is_active()));
-    });
-    segunda.append(&incorporavel);
+    painel.attach(&incorporavel, 3, 3, 1, 1);
 
     let periodo = gtk::DropDown::from_strings(&[
         "Qualquer data",
@@ -511,6 +505,131 @@ pub(super) fn montar_filtros(
         _ => 0,
     });
     periodo.set_tooltip_text(Some("Data de publicação"));
+    painel.attach(&periodo, 4, 3, 1, 1);
+
+    popover.set_child(Some(&painel));
+
+    // O distintivo mostra quantos filtros estão fora do valor padrão.
+    let atualizar_indicador = std::rc::Rc::new({
+        let botao = botao.clone();
+        let distintivo = distintivo.clone();
+        let categoria = categoria.clone();
+        let ordem = ordem.clone();
+        let duracao = duracao.clone();
+        let ao_vivo = ao_vivo.clone();
+        let tipo = tipo.clone();
+        let definicao = definicao.clone();
+        let legenda = legenda.clone();
+        let incorporavel = incorporavel.clone();
+        let periodo = periodo.clone();
+        move || {
+            let ativos = [
+                categoria.selected() != 0,
+                ordem.selected() != 0,
+                duracao.selected() != 0,
+                ao_vivo.is_active(),
+                tipo.selected() != 0,
+                definicao.selected() != 0,
+                legenda.is_active(),
+                incorporavel.is_active(),
+                periodo.selected() != 0,
+            ]
+            .into_iter()
+            .filter(|ativo| *ativo)
+            .count();
+            if ativos == 0 {
+                distintivo.set_text("");
+                distintivo.set_visible(false);
+                botao.remove_css_class("filtros-ativos");
+                botao.set_tooltip_text(Some("Filtros de tendências e busca"));
+            } else {
+                distintivo.set_text(&ativos.to_string());
+                distintivo.set_visible(true);
+                botao.add_css_class("filtros-ativos");
+                botao.set_tooltip_text(Some(&format!("{ativos} filtro(s) ativo(s)")));
+            }
+        }
+    });
+
+    let ind = atualizar_indicador.clone();
+    let s = sender.clone();
+    categoria.connect_selected_notify(move |d| {
+        enviar(&s, Mensagem::DefinirCategoriaIndice(d.selected()));
+        ind();
+    });
+
+    let ind = atualizar_indicador.clone();
+    let s = sender.clone();
+    ordem.connect_selected_notify(move |d| {
+        let v = match d.selected() {
+            1 => "date",
+            2 => "viewCount",
+            3 => "rating",
+            _ => "relevance",
+        };
+        enviar(&s, Mensagem::DefinirFiltroOrdem(v.to_string()));
+        ind();
+    });
+
+    let ind = atualizar_indicador.clone();
+    let s = sender.clone();
+    duracao.connect_selected_notify(move |d| {
+        let v = match d.selected() {
+            1 => "short",
+            2 => "medium",
+            3 => "long",
+            _ => "any",
+        };
+        enviar(&s, Mensagem::DefinirFiltroDuracao(v.to_string()));
+        ind();
+    });
+
+    let ind = atualizar_indicador.clone();
+    let s = sender.clone();
+    ao_vivo.connect_toggled(move |c| {
+        enviar(&s, Mensagem::DefinirFiltroAoVivo(c.is_active()));
+        ind();
+    });
+
+    let ind = atualizar_indicador.clone();
+    let s = sender.clone();
+    tipo.connect_selected_notify(move |d| {
+        let v = match d.selected() {
+            1 => "channel",
+            2 => "playlist",
+            _ => "video",
+        };
+        enviar(&s, Mensagem::DefinirFiltroTipo(v.to_string()));
+        ind();
+    });
+
+    let ind = atualizar_indicador.clone();
+    let s = sender.clone();
+    definicao.connect_selected_notify(move |d| {
+        let v = match d.selected() {
+            1 => "high",
+            2 => "standard",
+            _ => "any",
+        };
+        enviar(&s, Mensagem::DefinirFiltroDefinicao(v.to_string()));
+        ind();
+    });
+
+    let ind = atualizar_indicador.clone();
+    let s = sender.clone();
+    legenda.connect_toggled(move |c| {
+        enviar(&s, Mensagem::DefinirFiltroLegenda(c.is_active()));
+        ind();
+    });
+
+    let ind = atualizar_indicador.clone();
+    let s = sender.clone();
+    incorporavel.connect_toggled(move |c| {
+        enviar(&s, Mensagem::DefinirFiltroIncorporavel(c.is_active()));
+        ind();
+    });
+
+    let ind = atualizar_indicador.clone();
     let s = sender.clone();
     periodo.connect_selected_notify(move |d| {
         let v = match d.selected() {
@@ -521,10 +640,23 @@ pub(super) fn montar_filtros(
             _ => "any",
         };
         enviar(&s, Mensagem::DefinirFiltroPeriodo(v.to_string()));
+        ind();
     });
-    segunda.append(&periodo);
 
-    caixa.append(&segunda);
+    // Abre/fecha o painel no clique; o adiamento evita o aviso de estado ativo.
+    let menu_filtros = popover.clone();
+    botao.connect_clicked(move |_| {
+        let menu = menu_filtros.clone();
+        gtk::glib::idle_add_local_once(move || {
+            if menu.is_visible() {
+                menu.popdown();
+            } else {
+                menu.popup();
+            }
+        });
+    });
+
+    atualizar_indicador();
 
     (caixa, categoria)
 }

@@ -647,6 +647,7 @@ impl JanelaPrincipal {
             let posicao = posicoes.get(&video.id).map(|p| p.segundos);
             let (cartao, miniatura) = montar_cartao(video, indice, sender, posicao);
             self.miniaturas.push(miniatura);
+            self.fotos_aplicadas.borrow_mut().push(false);
             let colunas = self.colunas.max(1);
             self.grade.attach(
                 &cartao,
@@ -658,7 +659,9 @@ impl JanelaPrincipal {
             self.cartoes.push(cartao);
         }
 
-        self.ajustar_altura_miniaturas(self.grade.width());
+        // Altura só muda se a largura/colunas mudaram; nesse caso todos os
+        // cartões são atualizados de uma vez, senão apenas os novos.
+        self.ajustar_altura_miniaturas(self.grade.width(), Some(inicio));
 
         let total = self.videos.len();
         let texto = if total == 1 {
@@ -798,6 +801,11 @@ impl JanelaPrincipal {
     pub(super) fn limpar_grade(&mut self) {
         self.modo_inscricoes = false;
         self.modo_fila = false;
+        // Incrementa a geração: o callback em andamento percebe e encerra.
+        self.geracao_miniaturas
+            .set(self.geracao_miniaturas.get() + 1);
+        self.fotos_aplicadas.borrow_mut().clear();
+        self.altura_miniatura = 0;
         while let Some(filho) = self.grade.first_child() {
             self.grade.remove(&filho);
         }
@@ -1194,7 +1202,7 @@ impl JanelaPrincipal {
             return;
         }
         self.colunas = colunas_para_largura(largura);
-        self.ajustar_altura_miniaturas(largura);
+        self.ajustar_altura_miniaturas(largura, None);
     }
 
     /// Fixa a altura mínima das molduras 16:9 conforme a largura da coluna.
@@ -1205,7 +1213,7 @@ impl JanelaPrincipal {
     /// cartões, sem essa medida as miniaturas colapsam para alguns pixels.
     /// `RECUO_CARTAO` é a soma das margens e do padding de `.cartao` no CSS
     /// (6px + 8px de cada lado).
-    pub(super) fn ajustar_altura_miniaturas(&self, largura_grade: i32) {
+    pub(super) fn ajustar_altura_miniaturas(&mut self, largura_grade: i32, novos: Option<usize>) {
         const RECUO_CARTAO: i32 = 28;
         if largura_grade <= 0 {
             return;
@@ -1215,13 +1223,31 @@ impl JanelaPrincipal {
         let largura_coluna = (largura_grade - espacamento * (colunas - 1)) / colunas;
         let largura_miniatura = (largura_coluna - RECUO_CARTAO).max(1);
         let altura = ((largura_miniatura as f64) * 9.0 / 16.0).round().max(1.0) as i32;
-        for cartao in &self.cartoes {
-            if let Some(moldura) = cartao
-                .first_child()
-                .and_then(|filho| filho.downcast::<gtk::AspectFrame>().ok())
-            {
-                moldura.set_height_request(altura);
+
+        if altura == self.altura_miniatura {
+            // Sem mudança de largura, só os cartões recém-adicionados precisam
+            // receber a altura: percorrer a grade inteira a cada página custa
+            // O(n) invalidações de layout e engasga a rolagem.
+            if let Some(inicio) = novos {
+                for cartao in self.cartoes.iter().skip(inicio) {
+                    Self::aplicar_altura_moldura(cartao, altura);
+                }
             }
+            return;
+        }
+
+        self.altura_miniatura = altura;
+        for cartao in &self.cartoes {
+            Self::aplicar_altura_moldura(cartao, altura);
+        }
+    }
+
+    fn aplicar_altura_moldura(cartao: &gtk::Box, altura: i32) {
+        if let Some(moldura) = cartao
+            .first_child()
+            .and_then(|filho| filho.downcast::<gtk::AspectFrame>().ok())
+        {
+            moldura.set_height_request(altura);
         }
     }
 
@@ -1237,7 +1263,7 @@ impl JanelaPrincipal {
         let novas = colunas_para_largura(largura);
         let anteriores = self.colunas;
         self.colunas = novas;
-        self.ajustar_altura_miniaturas(largura);
+        self.ajustar_altura_miniaturas(largura, None);
         if novas == anteriores && !self.cartoes.is_empty() {
             return;
         }
@@ -1258,16 +1284,62 @@ impl JanelaPrincipal {
         }
     }
 
-    /// Atualiza as miniaturas no lugar depois que as imagens chegam.
+    /// Atualiza as miniaturas no lugar, em lotes pequenos por frame.
     ///
-    /// Antes a grade inteira era recriada a cada lote de miniaturas, o que
-    /// travava a rolagem. Agora só os cartões que ainda não têm foto recebem
-    /// a imagem; nada é remontado.
+    /// Aplicar dezenas de `Picture::set_filename` de uma vez satura o worker
+    /// de imagens do GTK (`gdrv0`) e engasga a rolagem. A fila aplica apenas
+    /// alguns cartões por frame e ignora os que já receberam foto.
     pub(super) fn atualizar_miniaturas(&self, sender: &ComponentSender<Self>) {
-        for (video, miniatura) in self.videos.iter().zip(self.miniaturas.iter()) {
-            preencher_miniatura(miniatura, &video.id);
+        // Cancela a leva anterior sem remover `SourceId` (o GTK já pode tê-la
+        // encerrado, e `remove()` panica nesse caso).
+        let geracao = self.geracao_miniaturas.get() + 1;
+        self.geracao_miniaturas.set(geracao);
+
+        let mut pendentes = std::collections::VecDeque::new();
+        {
+            let aplicadas = self.fotos_aplicadas.borrow();
+            for (indice, (video, miniatura)) in
+                self.videos.iter().zip(self.miniaturas.iter()).enumerate()
+            {
+                if aplicadas.get(indice).copied().unwrap_or(false) {
+                    continue;
+                }
+                pendentes.push_back((indice, miniatura.clone(), video.id.clone()));
+            }
         }
-        self.grade.queue_draw();
+        if pendentes.is_empty() {
+            return;
+        }
+
+        let pendentes = Rc::new(RefCell::new(pendentes));
+        let aplicadas = self.fotos_aplicadas.clone();
+        let grade = self.grade.clone();
+        let geracao_atual = self.geracao_miniaturas.clone();
+        gtk::glib::idle_add_local(move || {
+            if geracao_atual.get() != geracao {
+                return gtk::glib::ControlFlow::Break;
+            }
+            let mut pendentes = pendentes.borrow_mut();
+            let mut aplicadas = aplicadas.borrow_mut();
+            let mut processados = 0;
+            while processados < 4 {
+                let Some((indice, miniatura, id)) = pendentes.pop_front() else {
+                    break;
+                };
+                if preencher_miniatura(&miniatura, &id) {
+                    if let Some(flag) = aplicadas.get_mut(indice) {
+                        *flag = true;
+                    }
+                }
+                processados += 1;
+            }
+            if pendentes.is_empty() {
+                grade.queue_draw();
+                gtk::glib::ControlFlow::Break
+            } else {
+                gtk::glib::ControlFlow::Continue
+            }
+        });
 
         if self.modo_player {
             self.atualizar_lateral(sender);

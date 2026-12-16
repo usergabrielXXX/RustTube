@@ -20,6 +20,10 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
   janela externa quando o embed não está disponível.
 - **API oficial + fallback:** YouTube Data API v3 para tendências/busca;
   fallback automático para `yt-dlp` na busca.
+- **Filtros em um painel único:** o botão **Filtros** na barra abre um painel
+  com todas as opções de tendências e busca (categoria, ordem, duração, ao vivo,
+  tipo, definição, legenda, incorporável e período). Um distintivo com o número
+  de filtros ativos aparece no botão quando algo sai do padrão.
 - **Filtros de busca:** tipo (vídeos/canais/playlists), ordem, duração,
   categoria, HD, legenda, incorporável e período (última hora a 30 dias);
   cartões mostram selos HD/CC, espectadores ao vivo e contagem de comentários.
@@ -49,12 +53,19 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
 - **Vídeos recentes das inscrições:** reúne os feeds RSS de todos os canais
   inscritos, ordena por data (até 100 vídeos) e mantém cache curto de 5 minutos
   em `~/.cache/rusttube/inscricoes-videos.json`, baixando os feeds em paralelo.
-- **Sugestões de busca:** dropdown com histórico local (ícone de relógio e
-  botão de remover) e sugestões do YouTube, com o termo digitado destacado;
-  navegação por teclado e debounce de 200 ms.
+- **Sugestões de busca:** dropdown posicionado abaixo do campo (sem cobrir o
+  texto digitado), com histórico local e sugestões do YouTube agrupados em
+  “Buscas recentes” e “Sugestões”. Ícones em destaque, termo digitado realçado,
+  rodapé com atalhos (`↑ ↓`, `Enter`, `Esc`), navegação por teclado e debounce
+  de 200 ms.
 - **Interface polida:** grade responsiva (1–5 colunas) com miniaturas 16:9,
   toasts do libadwaita para ações rápidas, e janelas nativas de “Atalhos do
   teclado” e “Sobre o RustTube”.
+- **Rolagem fluida:** paginação disparada uma vez por aproximação ao fim da
+  lista (sem flood de mensagens no main loop), miniaturas aplicadas em pequenos
+  lotes por frame, altura dos cartões recalculada só quando a largura muda e
+  guard de paginação atrelado à geração da consulta (não trava ao trocar busca
+  ou filtro).
 - **Legendas/CC:** ligar/desligar no menu do player e escolher idioma/faixa
   (manual ou automática) entre as disponíveis no vídeo; o `yt-dlp` baixa para
   `~/.cache/rusttube/legendas/` e o `mpv` exibe via `sub-add`. A preferência é
@@ -227,10 +238,11 @@ tendências/categorias dependem da API.
 
 - A janela abre maximizada, com tema escuro.
 - A tela inicial mostra as **tendências do Brasil** (com filtro de categoria).
-- A busca no topo aceita termos; filtros de busca ficam logo abaixo.
-- O campo de busca sugere termos do YouTube e buscas recentes; use **↑/↓**
-  para navegar, **Enter** para aceitar e **Esc** para fechar. O **×** remove
-  uma busca recente.
+- A busca no topo aceita termos; o botão **Filtros** abre um único painel com
+  todas as opções, com um badge indicando quantas estão ativas.
+- O campo de busca sugere termos do YouTube e buscas recentes em seções
+  separadas; use **↑/↓** para navegar, **Enter** para aceitar e **Esc** para
+  fechar. O **×** (visível ao passar o mouse na linha) remove uma busca recente.
 - Colar URL de vídeo (`watch`/`youtu.be`/`shorts`), playlist (`list=`), canal
   (`/channel/UC...`, `/@handle`, `/user/`, `/c/`) ou `@handle` na busca abre o conteúdo.
 - Menu do topo (avatar): **Atualizar tendências**, **Histórico**,
@@ -292,6 +304,14 @@ janela externa do mpv.
 Notas de desempenho:
 - Tendências/busca pela API costumam responder rápido; miniaturas carregam em
   segundo plano.
+- A rolagem da grade envia uma paginação por aproximação ao fim (o sinal
+  `value_changed` do GTK dispara a cada pixel e é filtrado), evitando enfileirar
+  centenas de mensagens no main loop.
+- As fotos são aplicadas em lotes de quatro por frame, apenas nos cartões que
+  ainda não têm imagem; a altura 16:9 das molduras é recalculada só quando a
+  largura/colunas mudam.
+- O guard de paginação é liberado pela geração da resposta, de modo que uma
+  troca de busca/filtro durante uma carga não deixa “Carregar mais” inerte.
 - O atraso até o primeiro quadro costuma vir da extração do `yt-dlp` pelo mpv
   (alguns segundos por vídeo).
 

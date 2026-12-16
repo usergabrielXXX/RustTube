@@ -774,7 +774,7 @@ fn realcar_termo(texto: &str, termo: &str) -> String {
             break;
         }
         saida.push_str(&escapar(&texto[cursor..inicio]));
-        saida.push_str("<span weight=\"bold\" foreground=\"#FF633D\">");
+        saida.push_str("<span weight=\"semibold\" foreground=\"#FF8A65\">");
         saida.push_str(&escapar(&texto[inicio..fim]));
         saida.push_str("</span>");
         cursor = fim;
@@ -787,6 +787,7 @@ pub(super) fn montar_linha_sugestao(
     item: &Sugestao,
     termo: &str,
     sender: &ComponentSender<JanelaPrincipal>,
+    cabecalho: Option<&str>,
 ) -> gtk::ListBoxRow {
     let (texto, icone) = match item {
         Sugestao::Recente(texto) => (texto, "document-open-recent-symbolic"),
@@ -798,13 +799,27 @@ pub(super) fn montar_linha_sugestao(
     linha.set_can_focus(false);
     linha.set_focus_on_click(false);
 
-    let caixa = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    let caixa = gtk::Box::new(gtk::Orientation::Vertical, 4);
     caixa.add_css_class("sugestoes-linha");
 
+    if let Some(titulo) = cabecalho {
+        let titulo_cabecalho = gtk::Label::new(Some(titulo));
+        titulo_cabecalho.add_css_class("sugestoes-cabecalho");
+        titulo_cabecalho.set_xalign(0.0);
+        caixa.append(&titulo_cabecalho);
+    }
+
+    let conteudo = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    conteudo.add_css_class("sugestoes-conteudo");
+
+    let chip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    chip.add_css_class("sugestoes-icone");
+    chip.set_halign(gtk::Align::Center);
+    chip.set_valign(gtk::Align::Center);
     let imagem = gtk::Image::from_icon_name(icone);
-    imagem.set_pixel_size(16);
-    imagem.set_valign(gtk::Align::Center);
-    caixa.append(&imagem);
+    imagem.set_pixel_size(15);
+    chip.append(&imagem);
+    conteudo.append(&chip);
 
     let rotulo = gtk::Label::new(None);
     rotulo.add_css_class("sugestoes-texto");
@@ -816,7 +831,7 @@ pub(super) fn montar_linha_sugestao(
     } else {
         rotulo.set_markup(&realcar_termo(texto, termo));
     }
-    caixa.append(&rotulo);
+    conteudo.append(&rotulo);
 
     if matches!(item, Sugestao::Recente(_)) {
         let remover = gtk::Button::new();
@@ -825,7 +840,7 @@ pub(super) fn montar_linha_sugestao(
         remover.set_focus_on_click(false);
 
         let icone_remover = gtk::Image::from_icon_name("window-close-symbolic");
-        icone_remover.set_pixel_size(14);
+        icone_remover.set_pixel_size(13);
         remover.set_child(Some(&icone_remover));
 
         let termo = texto.clone();
@@ -835,9 +850,10 @@ pub(super) fn montar_linha_sugestao(
                 .input_sender()
                 .send(Mensagem::RemoverBuscaRecente(termo.clone()));
         });
-        caixa.append(&remover);
+        conteudo.append(&remover);
     }
 
+    caixa.append(&conteudo);
     linha.set_child(Some(&caixa));
     linha
 }
@@ -944,7 +960,7 @@ mod testes {
     #[test]
     fn destaca_ocorrencia_ignorando_caixa() {
         let markup = realcar_termo("Rust e GTK", "gtk");
-        assert!(markup.contains("<span weight=\"bold\" foreground=\"#FF633D\">GTK</span>"));
+        assert!(markup.contains("<span weight=\"semibold\" foreground=\"#FF8A65\">GTK</span>"));
         assert!(markup.starts_with("Rust e "));
     }
 
@@ -952,7 +968,7 @@ mod testes {
     fn escapa_markup_do_texto() {
         let markup = realcar_termo("A & B <C>", "b");
         assert!(markup.starts_with("A &amp; "));
-        assert!(markup.contains("<span weight=\"bold\" foreground=\"#FF633D\">B</span>"));
+        assert!(markup.contains("<span weight=\"semibold\" foreground=\"#FF8A65\">B</span>"));
         assert!(markup.ends_with(" &lt;C&gt;"));
     }
 

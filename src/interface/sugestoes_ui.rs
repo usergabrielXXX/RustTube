@@ -90,8 +90,18 @@ impl JanelaPrincipal {
         self.sugestoes = itens;
 
         let termo = self.entrada_busca.text().trim().to_string();
-        for item in &self.sugestoes {
-            let linha = montar_linha_sugestao(item, &termo, sender);
+        for (indice, item) in self.sugestoes.iter().enumerate() {
+            let cabecalho = match item {
+                Sugestao::Recente(_) if indice == 0 => Some("Buscas recentes"),
+                Sugestao::Remota(_)
+                    if indice == 0
+                        || matches!(self.sugestoes[indice - 1], Sugestao::Recente(_)) =>
+                {
+                    Some("Sugestões")
+                }
+                _ => None,
+            };
+            let linha = montar_linha_sugestao(item, &termo, sender, cabecalho);
             self.sugestoes_lista.append(&linha);
         }
 

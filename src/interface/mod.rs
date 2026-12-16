@@ -185,6 +185,14 @@ struct JanelaPrincipal {
     cartoes: Vec<gtk::Box>,
     /// Número atual de colunas da grade.
     colunas: usize,
+    /// Última altura 16:9 aplicada às molduras das miniaturas (evita O(n) por lote).
+    altura_miniatura: i32,
+    /// Índices que já receberam foto; evita `is_file()` repetido a cada lote.
+    fotos_aplicadas: Rc<RefCell<Vec<bool>>>,
+    /// Geração da aplicação progressiva de miniaturas; increménto cancela a anterior.
+    geracao_miniaturas: Rc<Cell<u64>>,
+    /// Geração da paginação em voo (libera o guard mesmo se a consulta mudar).
+    carregando_mais_geracao: u64,
     /// Barra lateral de navegação.
     barra_lateral: gtk::Box,
     /// Rótulos da barra lateral (ocultados no modo recolhido).
@@ -667,6 +675,10 @@ impl SimpleComponent for JanelaPrincipal {
             miniaturas: Vec::new(),
             cartoes: Vec::new(),
             colunas: COLUNAS_PADRAO,
+            altura_miniatura: 0,
+            fotos_aplicadas: Rc::new(RefCell::new(Vec::new())),
+            geracao_miniaturas: Rc::new(Cell::new(0)),
+            carregando_mais_geracao: 0,
             barra_lateral: widgets.barra_lateral.clone(),
             rotulos_laterais: widgets.rotulos_laterais.clone(),
             nav_inicio: widgets.nav_inicio.clone(),

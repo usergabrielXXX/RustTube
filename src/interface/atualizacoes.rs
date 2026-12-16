@@ -4,6 +4,15 @@
 use super::*;
 
 impl JanelaPrincipal {
+    /// Libera o guard de paginação somente quando a resposta pertence à carga
+    /// que está em voo. Respostas antigas (geração diferente) não podem liberar
+    /// uma paginação mais nova, mas também não podem deixar a flag presa.
+    fn liberar_carregamento(&mut self, geracao: u64) {
+        if self.carregando_mais && geracao == self.carregando_mais_geracao {
+            self.carregando_mais = false;
+        }
+    }
+
     /// Processa as mensagens da interface (corpo original de `update`).
     pub(super) fn processar(&mut self, mensagem: Mensagem, sender: ComponentSender<Self>) {
         match mensagem {
@@ -120,11 +129,11 @@ impl JanelaPrincipal {
                 videos,
                 anexar,
             } => {
+                self.liberar_carregamento(geracao);
                 if geracao != self.geracao {
                     return;
                 }
 
-                self.carregando_mais = false;
                 match videos {
                     Ok((videos, proxima_pagina)) => {
                         self.exibir_resultados(videos, proxima_pagina, anexar, &sender)
@@ -140,6 +149,7 @@ impl JanelaPrincipal {
             Mensagem::CarregarMais => {
                 if self.proxima_pagina.is_some() && !self.carregando_mais {
                     self.carregando_mais = true;
+                    self.carregando_mais_geracao = self.geracao;
                     if self.modo_playlists_canal {
                         let Some(canal_id) = self.canal_atual.clone() else {
                             self.carregando_mais = false;
@@ -1143,10 +1153,10 @@ impl JanelaPrincipal {
                 });
             }
             Mensagem::SecoesCanalCarregadas { geracao, secoes } => {
+                self.liberar_carregamento(geracao);
                 if geracao != self.geracao {
                     return;
                 }
-                self.carregando_mais = false;
                 match secoes {
                     Ok(secoes) => {
                         self.limpar_grade();
@@ -1181,10 +1191,10 @@ impl JanelaPrincipal {
                 proxima_pagina,
                 anexar,
             } => {
+                self.liberar_carregamento(geracao);
                 if geracao != self.geracao {
                     return;
                 }
-                self.carregando_mais = false;
                 if !anexar {
                     self.limpar_grade();
                     self.videos.clear();
@@ -1218,10 +1228,10 @@ impl JanelaPrincipal {
                 proxima_pagina,
                 anexar,
             } => {
+                self.liberar_carregamento(geracao);
                 if geracao != self.geracao {
                     return;
                 }
-                self.carregando_mais = false;
                 if !anexar {
                     self.limpar_grade();
                     self.videos.clear();
@@ -1291,11 +1301,11 @@ impl JanelaPrincipal {
                 playlists,
                 anexar,
             } => {
+                self.liberar_carregamento(geracao);
                 if geracao != self.geracao {
                     return;
                 }
                 let _ = canal_id;
-                self.carregando_mais = false;
                 match playlists {
                     Ok((listas, proxima)) => {
                         if !anexar {
@@ -1327,7 +1337,7 @@ impl JanelaPrincipal {
                             );
                             self.cartoes.push(cartao);
                         }
-                        self.ajustar_altura_miniaturas(self.grade.width());
+                        self.ajustar_altura_miniaturas(self.grade.width(), None);
                     }
                     Err(erro) => self.atualizar_estado(
                         &format!("Não foi possível carregar playlists: {erro}"),

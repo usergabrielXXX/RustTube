@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// Altura do campo de busca; usada também para deslocar o popover abaixo dela.
+const ALTURA_CAIXA_BUSCA: i32 = 40;
+
 pub(super) fn montar_topo(
     janela: &gtk::ApplicationWindow,
     sender: &ComponentSender<JanelaPrincipal>,
@@ -47,7 +50,7 @@ pub(super) fn montar_topo(
 
     let caixa_busca = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     caixa_busca.add_css_class("caixa-busca");
-    caixa_busca.set_size_request(537, 40);
+    caixa_busca.set_size_request(537, ALTURA_CAIXA_BUSCA);
     caixa_busca.set_hexpand(false);
     caixa_busca.set_overflow(gtk::Overflow::Hidden);
     caixa_busca.set_valign(gtk::Align::Center);
@@ -61,7 +64,10 @@ pub(super) fn montar_topo(
     let sugestoes_popover = gtk::Popover::new();
     sugestoes_popover.set_parent(&caixa_busca);
     sugestoes_popover.set_position(gtk::PositionType::Bottom);
+    // O GTK ancora o popover no centro vertical do pai; deslocar metade da
+    // altura do campo o coloca logo abaixo da entrada, sem cobrir o texto.
     sugestoes_popover.set_has_arrow(false);
+    sugestoes_popover.set_offset(0, ALTURA_CAIXA_BUSCA / 2);
     sugestoes_popover.add_css_class("sugestoes");
     sugestoes_popover.set_size_request(537, -1);
     sugestoes_popover.set_can_focus(false);
@@ -73,7 +79,33 @@ pub(super) fn montar_topo(
     sugestoes_lista.set_selection_mode(gtk::SelectionMode::Single);
     sugestoes_lista.set_activate_on_single_click(true);
     sugestoes_lista.set_can_focus(false);
-    sugestoes_popover.set_child(Some(&sugestoes_lista));
+
+    let rolagem_sugestoes = gtk::ScrolledWindow::new();
+    rolagem_sugestoes.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    rolagem_sugestoes.set_max_content_height(400);
+    rolagem_sugestoes.set_propagate_natural_height(true);
+    rolagem_sugestoes.set_child(Some(&sugestoes_lista));
+
+    let painel = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    painel.add_css_class("sugestoes-painel");
+    painel.append(&rolagem_sugestoes);
+
+    let rodape = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    rodape.add_css_class("sugestoes-rodape");
+    for (tecla, acao) in [("↑ ↓", "navegar"), ("Enter", "buscar"), ("Esc", "fechar")] {
+        let caixa_dica = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+        caixa_dica.set_valign(gtk::Align::Center);
+        let chave = gtk::Label::new(Some(tecla));
+        chave.add_css_class("sugestoes-tecla");
+        let descricao = gtk::Label::new(Some(acao));
+        descricao.add_css_class("sugestoes-dica");
+        caixa_dica.append(&chave);
+        caixa_dica.append(&descricao);
+        rodape.append(&caixa_dica);
+    }
+    painel.append(&rodape);
+
+    sugestoes_popover.set_child(Some(&painel));
 
     let sugestoes_textos: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
 

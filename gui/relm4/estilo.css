@@ -139,40 +139,72 @@ button.busca-acao:hover {
 
 /* Dropdown de sugestões da busca */
 popover.sugestoes {
-  background-color: #242424;
-  border: 1px solid #303030;
-  border-radius: 12px;
-  padding: 4px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  background-color: #202020;
+  border: 1px solid #3A3A3A;
+  border-radius: 14px;
+  padding: 5px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.62);
 }
 
 popover.sugestoes > contents {
-  background-color: #242424;
-  border-radius: 12px;
+  background-color: transparent;
+  border-radius: 14px;
+}
+
+.sugestoes-painel {
+  background-color: transparent;
 }
 
 .sugestoes-lista {
   background-color: transparent;
+  border-radius: 10px;
+  padding: 2px;
 }
 
 .sugestoes-lista row {
   background-color: transparent;
-  border-radius: 8px;
+  border-radius: 10px;
+  margin: 1px 2px;
   padding: 0;
+  transition: background-color 120ms ease-out;
 }
 
-.sugestoes-lista row:hover,
+.sugestoes-lista row:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
 .sugestoes-lista row:selected {
-  background-color: #303030;
+  background-color: rgba(255, 75, 31, 0.14);
+  border-left: 2px solid #FF4B1F;
 }
 
 .sugestoes-linha {
   padding: 8px 10px;
-  min-height: 24px;
+  min-height: 30px;
 }
 
-.sugestoes-linha image {
-  color: #A1A1A1;
+.sugestoes-cabecalho {
+  color: #8A8A8A;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 0 0 2px;
+}
+
+.sugestoes-conteudo {
+  min-height: 28px;
+}
+
+.sugestoes-icone {
+  background-color: #303030;
+  border-radius: 8px;
+  min-width: 28px;
+  min-height: 28px;
+  color: #B9B9B9;
+}
+
+.sugestoes-icone image,
+.sugestoes-conteudo image {
+  color: #B9B9B9;
 }
 
 .sugestoes-texto {
@@ -185,16 +217,44 @@ button.sugestoes-remover {
   background-image: none;
   border: none;
   box-shadow: none;
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 26px;
+  min-height: 26px;
   padding: 0;
-  border-radius: 14px;
+  border-radius: 13px;
   color: #A1A1A1;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.sugestoes-lista row:hover button.sugestoes-remover,
+.sugestoes-lista row:selected button.sugestoes-remover {
+  opacity: 1;
 }
 
 button.sugestoes-remover:hover {
   background-color: #3A3A3A;
   color: #F5F5F5;
+}
+
+.sugestoes-rodape {
+  border-top: 1px solid #303030;
+  padding: 7px 10px 4px;
+  margin-top: 4px;
+}
+
+.sugestoes-tecla {
+  background-color: #2A2A2A;
+  border: 1px solid #3A3A3A;
+  border-radius: 5px;
+  padding: 1px 6px;
+  color: #D0D0D0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sugestoes-dica {
+  color: #8A8A8A;
+  font-size: 11px;
 }
 
 button.mic {
@@ -341,6 +401,41 @@ button.lateral-ativo image {
 .filtros checkbutton {
   color: #E0E0E0;
   padding: 0 6px;
+}
+
+.filtros.painel-filtros {
+  padding: 12px 14px;
+}
+
+button.botao-filtros {
+  background-color: #242424;
+  background-image: none;
+  border: 1px solid #303030;
+  box-shadow: none;
+  border-radius: 10px;
+  min-height: 34px;
+  padding: 0 12px;
+  color: #F5F5F5;
+}
+
+button.botao-filtros:hover {
+  background-color: #2A2A2A;
+  border-color: #3A3A3A;
+}
+
+button.botao-filtros.filtros-ativos {
+  border-color: #FF4B1F;
+}
+
+.distintivo-filtros {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background-color: #FF4B1F;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 button.botao-mais {
