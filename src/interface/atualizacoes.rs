@@ -212,6 +212,7 @@ impl JanelaPrincipal {
                         titulo,
                         canal,
                         inicio: None,
+                        tentativa: 0,
                     },
                 );
             }
@@ -220,10 +221,22 @@ impl JanelaPrincipal {
                 titulo,
                 canal,
                 inicio,
+                tentativa,
             } => {
-                self.salvar_posicao_atual();
+                let retry = tentativa > 0;
+                self.tentativas_reproducao = tentativa;
+                if !retry {
+                    self.salvar_posicao_atual();
+                }
                 self.preparar_barra();
-                self.atualizar_estado(&format!("Abrindo no mpv: {titulo}"), false);
+                self.atualizar_estado(
+                    &if retry {
+                        format!("Tentando novamente: {titulo}")
+                    } else {
+                        format!("Abrindo no mpv: {titulo}")
+                    },
+                    false,
+                );
                 self.segmentos.clear();
                 self.ultimo_salto = None;
                 self.video_atual = sponsorblock::id_de_url(&url);
@@ -256,12 +269,12 @@ impl JanelaPrincipal {
                     restricao_regional: None,
                 });
                 self.video_atual_resumo = Some(video_hist.clone());
-                if inicio.is_none() {
+                if inicio.is_none() && !retry {
                     let _ = biblioteca::limpar_posicao_video(&video_hist.id);
                 }
                 let _ = biblioteca::registrar_historico(&video_hist);
                 self.video_hist_id = Some(video_hist.id.clone());
-                if biblioteca::fila_remover(&mut self.fila_manual, &video_hist.id) {
+                if !retry && biblioteca::fila_remover(&mut self.fila_manual, &video_hist.id) {
                     self.salvar_fila_manual();
                     if self.modo_fila {
                         self.renderizar_fila(&sender);
@@ -271,7 +284,9 @@ impl JanelaPrincipal {
                 self.posicao_atual =
                     inicio.map(|segundos| (segundos.max(0.0) as u64, video_hist.duracao_segundos));
                 self.ultima_gravacao_posicao = std::time::Instant::now();
-                if let Some(segundos) = inicio {
+                if retry {
+                    self.mostrar_toast("Falha transitória (403). Tentando novamente…");
+                } else if let Some(segundos) = inicio {
                     self.mostrar_toast(&format!(
                         "Continuando de {}.",
                         formato::duracao(Some(segundos.max(0.0) as u64))
@@ -676,6 +691,30 @@ impl JanelaPrincipal {
                     }
                 }
                 EventoPlayer::Falha(motivo) => {
+                    let inicio = self.posicao_atual.map(|(segundos, _)| segundos as f64);
+                    let pode_retry = self.tentativas_reproducao == 0
+                        && inicio.unwrap_or(0.0) < 30.0
+                        && ytdlp::falha_transitoria_inicio(&motivo);
+                    if pode_retry {
+                        if let (Some(url), Some(video)) =
+                            (self.url_atual.clone(), self.video_atual_resumo.clone())
+                        {
+                            eprintln!(
+                                "Falha transitória na reprodução; tentando novamente (1/1): {motivo}"
+                            );
+                            enviar(
+                                &sender,
+                                Mensagem::IniciarVideo {
+                                    url,
+                                    titulo: video.titulo,
+                                    canal: video.canal,
+                                    inicio,
+                                    tentativa: self.tentativas_reproducao + 1,
+                                },
+                            );
+                            return;
+                        }
+                    }
                     let dica = ytdlp::dica_para_texto(&motivo)
                         .unwrap_or("Veja ~/.cache/rusttube/mpv.log para detalhes.");
                     self.atualizar_estado(&format!("Falha na reprodução: {motivo}. {dica}"), true);

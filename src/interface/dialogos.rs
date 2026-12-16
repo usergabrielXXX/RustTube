@@ -990,6 +990,7 @@ pub(super) fn mostrar_retomar_video(
             titulo: titulo_inicio.clone(),
             canal: canal_inicio.clone(),
             inicio: None,
+            tentativa: 0,
         });
         dialogo_inicio.close();
     });
@@ -1009,6 +1010,7 @@ pub(super) fn mostrar_retomar_video(
                 titulo: titulo.clone(),
                 canal: canal.clone(),
                 inicio: Some(segundos as f64),
+                tentativa: 0,
             });
         dialogo_continuar.close();
     });

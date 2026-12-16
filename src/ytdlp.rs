@@ -120,6 +120,42 @@ pub fn dica_para_erro(erro: &Erro) -> Option<&'static str> {
     dica_para_texto(&erro.to_string())
 }
 
+/// Indica falha transitória de início (403/sem dados), candidata a retry automático.
+///
+/// É conservador: só retorna `true` para padrões típicos de URL/stream recusado
+/// ou reprodução sem dados. Bloqueios explícitos (anti-bot/login/privado) não
+/// entram aqui.
+pub fn falha_transitoria_inicio(texto: &str) -> bool {
+    let minusculo = texto.to_lowercase();
+    let contem = |padroes: &[&str]| padroes.iter().any(|padrao| minusculo.contains(padrao));
+
+    if contem(&[
+        "sign in to confirm",
+        "not a bot",
+        "confirm you're not a bot",
+        "confirm you’re not a bot",
+        "private video",
+        "video unavailable",
+        "this video is not available",
+        "members-only",
+        "member only",
+        "age-restricted",
+    ]) {
+        return false;
+    }
+
+    contem(&[
+        "no audio or video data played",
+        "no video or audio streams selected",
+        "failed to recognize file format",
+        "mpv não obteve stream válido",
+        "acesso/stream negado pelo youtube (http 403)",
+        "http error 403",
+        "403: forbidden",
+        "403 forbidden",
+    ])
+}
+
 /// Avisa quando a versão do yt-dlp parece antiga para o YouTube atual.
 pub fn avaliar_versao(versao: &str) -> Option<String> {
     fn partes(texto: &str) -> Option<Vec<u32>> {
@@ -862,5 +898,21 @@ fr-en           vtt
         );
         assert_eq!(id_seguro("https://youtu.be/abc_123?t=10"), "abc_123");
         assert_eq!(id_seguro("https://www.youtube.com/watch?v=a/b c"), "a_b_c");
+    }
+
+    #[test]
+    fn detecta_falha_transitoria_de_inicio() {
+        assert!(falha_transitoria_inicio(
+            "no audio or video data played — acesso/stream negado pelo YouTube (HTTP 403)."
+        ));
+        assert!(falha_transitoria_inicio("HTTP Error 403: Forbidden"));
+        assert!(falha_transitoria_inicio(
+            "mpv não obteve stream válido (URL expirada, bloqueio do YouTube ou yt-dlp desatualizado)."
+        ));
+        assert!(!falha_transitoria_inicio(
+            "YouTube pediu confirmação anti-bot. Atualize o yt-dlp"
+        ));
+        assert!(!falha_transitoria_inicio("This video is not available"));
+        assert!(!falha_transitoria_inicio("private video"));
     }
 }

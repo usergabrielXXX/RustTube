@@ -95,6 +95,8 @@ struct JanelaPrincipal {
     posicao_atual: Option<(u64, Option<u64>)>,
     /// Instante do último salvamento da posição no histórico.
     ultima_gravacao_posicao: std::time::Instant,
+    /// Tentativas automáticas de reprodução já feitas para o vídeo atual.
+    tentativas_reproducao: u8,
     /// URL completa do vídeo atual (usada para baixar legendas).
     url_atual: Option<String>,
     /// Legendas/CC ativadas pelo usuário no player.
@@ -348,6 +350,8 @@ enum Mensagem {
         titulo: String,
         canal: Option<String>,
         inicio: Option<f64>,
+        /// Tentativa atual de reprodução (0 = primeira; usado no retry automático).
+        tentativa: u8,
     },
     /// Volta o vídeo atual ao início e descarta a posição salva.
     RecomecarVideo,
@@ -583,6 +587,7 @@ impl SimpleComponent for JanelaPrincipal {
             video_atual_resumo: None,
             posicao_atual: None,
             ultima_gravacao_posicao: std::time::Instant::now(),
+            tentativas_reproducao: 0,
             url_atual: None,
             legendas_ativo,
             legenda_idioma,
