@@ -34,13 +34,17 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
   e tela cheia (sem OSC do mpv).
 - **SponsorBlock:** pula trechos de patrocinador/autopromoção/interação via API
   do SponsorBlock (pode ser desligado).
-- **Biblioteca local:** histórico e inscrições por RSS (sem login), salvos em
-  `~/.config/rusttube/`.
+- **Biblioteca local:** histórico, fila manual (“Assistir depois”) e inscrições
+  por RSS (sem login), salvos em `~/.config/rusttube/` (`historico.json`,
+  `fila.json`, `inscricoes.json`).
 - **Retomar de onde parou:** a posição de reprodução é salva por vídeo no
   histórico (`historico.json`); cartões com progresso mostram “Continuar de
   mm:ss” e, ao reabrir, o app oferece continuar ou começar do início. A posição
   é limpa ao terminar o vídeo, ao escolher “Começar do início” no menu do
   player ou ao começar um vídeo do zero.
+- **Fila manual (Assistir depois):** enfileire vídeos pelos cartões/menu, veja a
+  fila na seção dedicada e reordene/remova/limpe itens; o próximo da fila
+  manual tem prioridade na reprodução.
 - **Vídeos recentes das inscrições:** reúne os feeds RSS de todos os canais
   inscritos, ordena por data (até 100 vídeos) e mantém cache curto de 5 minutos
   em `~/.cache/rusttube/inscricoes-videos.json`, baixando os feeds em paralelo.
@@ -63,6 +67,8 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
 - **Região/idioma:** menu “Região e idioma…” usa `i18nRegions`/`i18nLanguages`.
 - **Erros acionáveis:** falhas do yt-dlp/mpv mostram dica (anti-bot, 403,
   vídeo privado, rede, extração) e o log fica em `~/.cache/rusttube/mpv.log`.
+  Em falhas transitórias de início (403/sem dados), o player tenta reabrir
+  automaticamente uma vez.
 - **Download opcional:** só por comando explícito, em `~/Vídeos/RustTube/`.
 
 
@@ -169,11 +175,19 @@ cargo build --release
 ### Comandos úteis
 
 ```sh
+cargo run -- interface        # abre a interface gráfica
 cargo run -- diagnostico      # verifica yt-dlp, mpv, curl, API e caminhos
 cargo run -- tendencias 12    # lista tendências
+cargo run -- categorias       # lista categorias de vídeo
 cargo run -- buscar "linux"   # busca vídeos
 cargo run -- tocar "https://www.youtube.com/watch?v=VIDEO_ID"
+cargo run -- status           # mostra estado do player/mpv
+cargo run -- pausar|continuar|alternar-pausa
+cargo run -- avancar 10       # ou: voltar 10
+cargo run -- volume 80
+cargo run -- parar|sair
 cargo run -- baixar "https://www.youtube.com/watch?v=VIDEO_ID"  # ~/Vídeos/RustTube
+cargo run -- atualizar        # mostra como atualizar pelo código-fonte
 ```
 
 ### Atualizar
@@ -218,8 +232,10 @@ tendências/categorias dependem da API.
   uma busca recente.
 - Colar URL de vídeo (`watch`/`youtu.be`/`shorts`), playlist (`list=`), canal
   (`/channel/UC...`, `/@handle`, `/user/`, `/c/`) ou `@handle` na busca abre o conteúdo.
-- Menu do avatar: região/idioma, inscrições RSS, “Assistir depois”, vídeos
-  recentes das inscrições, gerenciar inscrições, atalhos e sobre.
+- Menu do topo (avatar): **Atualizar tendências**, **Histórico**,
+  **Inscrições**, **Assistir depois**, **Vídeos recentes das inscrições**,
+  **Voltar à posição da lista**, **Configurações…** e **Sair**.
+- Em **Configurações…** você ajusta API do YouTube e região/idioma.
 - A tela **Inscrições** lista os canais inscritos e traz os botões “Vídeos
   recentes” (feed agregado de todos os canais) e “Gerenciar inscrições”.
 - A tela **Fila** (“Assistir depois”) mostra os vídeos enfileirados manualmente,
@@ -237,8 +253,8 @@ tendências/categorias dependem da API.
 - Pesquisar enquanto assiste atualiza a coluna lateral sem parar o vídeo.
 - A página do canal mostra avatar, inscritos, descrição, uploads e playlists.
 - **F11** (ou botão na barra) alterna tela cheia; **Esc** sai da tela cheia.
-- O menu dá acesso a histórico, inscrições RSS (com janela para adicionar e
-  remover feeds), “Assistir depois”, vídeos recentes das inscrições, como atualizar, configuração, atalhos, sobre e sair.
+- A tela de inscrições também permite adicionar/remover feeds RSS; a
+  configuração de região/idioma fica em **Configurações…**.
 - A **engrenagem** na barra do player abre as opções: qualidade, velocidade
   (0,25x–2x), pulo (5/10/15/30s), repetir vídeo, SponsorBlock, legendas/CC, canal do vídeo,
   adicionar a “Assistir depois”, próximo da fila, começar do início, log e parar.
