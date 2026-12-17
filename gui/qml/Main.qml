@@ -36,7 +36,7 @@ ApplicationWindow {
     function corAcento() { return "#FF4B1F" }
 
     Component.onCompleted: backend.iniciar()
-    onVisibilityChanged: backend.sincronizar_tela_cheia(visibility === Window.FullScreen)
+    onVisibilityChanged: backend.sincronizar_tela_cheia(win.visibility === Window.FullScreen)
     onDialogoAbertoChanged: if (dialogoAberto === "") buscaCampo.focus = false
 
     Connections {
@@ -353,7 +353,7 @@ ApplicationWindow {
                                 Label { text: "Vol"; color: corMeta() }
                                 Slider { from: 0; to: 130; value: player.volume || 0; Layout.preferredWidth: 120; onMoved: backend.definir_volume(value) }
                                 Button { text: (player.volume || 0) <= 0.5 ? "🔇" : "🔊"; onClicked: backend.alternar_mudo() }
-                                CheckBox { text: "Autoplay"; checked: !!player.autoplay; onToggled: backend.definir_autoplay(checked) }
+                                CheckBox { text: "Autoplay"; checked: !!player.autoplay; onToggled: function(checked) { backend.definir_autoplay(checked) } }
                                 Item { Layout.fillWidth: true }
                                 Button { text: player.video_recolhido ? "Mostrar vídeo" : "Ocultar vídeo"; onClicked: backend.alternar_video() }
                                 Button { text: "Tela cheia"; onClicked: backend.alternar_tela_cheia() }
@@ -704,9 +704,9 @@ ApplicationWindow {
                 Label { text: "Definição"; color: corMeta() }
                 ComboBox { model: filtros.definicoes || []; currentIndex: filtros.definicao_indice || 0; onActivated: { var vals=["any","high","standard"]; backend.definir_filtro_definicao(vals[currentIndex]||"any") } }
             }
-            CheckBox { text: "Ao vivo"; checked: !!filtros.ao_vivo; onToggled: backend.definir_filtro_ao_vivo(checked) }
-            CheckBox { text: "Com legendas/CC"; checked: !!filtros.legenda; onToggled: backend.definir_filtro_legenda(checked) }
-            CheckBox { text: "Incorporável"; checked: !!filtros.incorporavel; onToggled: backend.definir_filtro_incorporavel(checked) }
+            CheckBox { text: "Ao vivo"; checked: !!filtros.ao_vivo; onToggled: function(checked) { backend.definir_filtro_ao_vivo(checked) } }
+            CheckBox { text: "Com legendas/CC"; checked: !!filtros.legenda; onToggled: function(checked) { backend.definir_filtro_legenda(checked) } }
+            CheckBox { text: "Incorporável"; checked: !!filtros.incorporavel; onToggled: function(checked) { backend.definir_filtro_incorporavel(checked) } }
             Button { text: "Fechar"; onClicked: filtrosPopup.close() }
         }
     }
