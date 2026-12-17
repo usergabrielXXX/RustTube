@@ -46,9 +46,6 @@ atualizar_caches() {
   if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$PREFIX/share/applications" ]; then
     update-desktop-database -q "$PREFIX/share/applications" 2>/dev/null || true
   fi
-  if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -d "$PREFIX/share/icons/hicolor" ]; then
-    gtk-update-icon-cache -q -t -f "$PREFIX/share/icons/hicolor" 2>/dev/null || true
-  fi
 }
 
 if [ "$UNINSTALL" -eq 1 ]; then

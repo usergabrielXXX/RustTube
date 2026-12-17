@@ -381,7 +381,7 @@ Reprodução:
   baixar <url>          baixa o vídeo (sob demanda) em ~/Vídeos/RustTube
 
 Sistema:
-  interface             abre a janela gráfica (Relm4/GTK4)
+  interface             abre a janela gráfica (Qt6/QML)
   diagnostico           mostra yt-dlp, mpv, API do YouTube e ambiente
   atualizar             mostra como atualizar (compilar da fonte)
   ajuda                 mostra esta ajuda

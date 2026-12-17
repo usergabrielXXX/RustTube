@@ -234,11 +234,12 @@ mod testes {
 
     #[test]
     fn destaca_ocorrencia_ignorando_caixa() {
-        let markup = realcar_termo("Rust e GTK", "gtk");
-        assert!(markup.contains("<span weight=\"semibold\" foreground=\"#FF8A65\">GTK</span>"));
+        let markup = realcar_termo("Rust e Qt", "qt");
+        assert!(markup.contains("<span weight=\"semibold\" foreground=\"#FF8A65\">Qt</span>"));
         assert!(markup.starts_with("Rust e "));
-        let html = realcar_html("Rust e GTK", "gtk");
-        assert!(html.contains("style=\"font-weight:600; color:#FF8A65\">GTK</span>"));
+        let html = realcar_html("Rust e Qt", "qt");
+        assert!(html.contains("<span style=\"font-weight:600; color:#FF8A65\">Qt</span>"));
+        assert!(html.starts_with("Rust e "));
     }
 
     #[test]

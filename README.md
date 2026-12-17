@@ -291,7 +291,7 @@ tendências/categorias dependem da API.
                               ▲
                               │ HTTPS + X-Goog-Api-Key
 ┌────────────────────┐        │
-│ RustTube (Relm4)   │────────┘
+│ RustTube (qmetaobject/Qt6)   │────────┘
 │ UI, fila, config   │
 │                    │   fallback de busca   ┌──────────┐
 │                    │──────────────────────>│  yt-dlp  │
@@ -310,7 +310,7 @@ Notas de desempenho:
 - Tendências/busca pela API costumam responder rápido; miniaturas carregam em
   segundo plano.
 - A rolagem da grade envia uma paginação por aproximação ao fim (o sinal
-  `value_changed` do GTK dispara a cada pixel e é filtrado), evitando enfileirar
+  `value_changed` do Qt dispara a cada pixel e é filtrado), evitando enfileirar
   centenas de mensagens no main loop.
 - As fotos são aplicadas em lotes de quatro por frame, apenas nos cartões que
   ainda não têm imagem; a altura 16:9 das molduras é recalculada só quando a
