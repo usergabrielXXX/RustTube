@@ -438,6 +438,53 @@ button.botao-filtros.filtros-ativos {
   font-weight: 700;
 }
 
+.historico-barra {
+  padding: 4px 24px 10px;
+}
+
+.historico-barra entry {
+  background-color: #181818;
+  background-image: none;
+  border: 1px solid #303030;
+  border-radius: 8px;
+  box-shadow: none;
+  color: #F5F5F5;
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.historico-barra entry:focus {
+  border-color: #FF4B1F;
+}
+
+button.botao-limpar-historico {
+  background-color: #2A2A2A;
+  background-image: none;
+  border: 1px solid #3A3A3A;
+  box-shadow: none;
+  border-radius: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  color: #F5F5F5;
+  font-size: 13px;
+}
+
+button.botao-limpar-historico:hover {
+  background-color: #3A3A3A;
+}
+
+button.remover-historico {
+  background-color: rgba(0, 0, 0, 0.65);
+  border-radius: 14px;
+  min-width: 28px;
+  min-height: 28px;
+  color: #F5F5F5;
+}
+
+button.remover-historico:hover {
+  background-color: #FF4B1F;
+}
+
 button.botao-mais {
   background-color: #2A2A2A;
   background-image: none;

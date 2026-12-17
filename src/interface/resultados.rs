@@ -645,7 +645,8 @@ impl JanelaPrincipal {
         let posicoes = biblioteca::posicoes_videos();
         for (indice, video) in self.videos.iter().enumerate().skip(inicio) {
             let posicao = posicoes.get(&video.id).map(|p| p.segundos);
-            let (cartao, miniatura) = montar_cartao(video, indice, sender, posicao);
+            let removivel = self.cabecalho == "Histórico";
+            let (cartao, miniatura) = montar_cartao(video, indice, sender, posicao, removivel);
             self.miniaturas.push(miniatura);
             self.fotos_aplicadas.borrow_mut().push(false);
             let colunas = self.colunas.max(1);
@@ -801,6 +802,7 @@ impl JanelaPrincipal {
     pub(super) fn limpar_grade(&mut self) {
         self.modo_inscricoes = false;
         self.modo_fila = false;
+        self.historico_barra.set_visible(false);
         // Incrementa a geração: o callback em andamento percebe e encerra.
         self.geracao_miniaturas
             .set(self.geracao_miniaturas.get() + 1);
@@ -811,6 +813,23 @@ impl JanelaPrincipal {
         }
         self.miniaturas.clear();
         self.cartoes.clear();
+    }
+
+    /// Filtra os cartões do histórico por título/canal sem recriar a grade.
+    pub(super) fn filtrar_historico(&self, termo: &str) {
+        if self.cabecalho != "Histórico" {
+            return;
+        }
+        let termo = termo.trim().to_lowercase();
+        for (video, cartao) in self.videos.iter().zip(&self.cartoes) {
+            let visivel = termo.is_empty()
+                || video.titulo.to_lowercase().contains(&termo)
+                || video
+                    .canal
+                    .as_deref()
+                    .is_some_and(|canal| canal.to_lowercase().contains(&termo));
+            cartao.set_visible(visivel);
+        }
     }
 
     pub(super) fn atualizar_estado(&self, texto: &str, erro: bool) {

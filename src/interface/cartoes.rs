@@ -35,6 +35,23 @@ pub(super) fn botao_assistir_depois(
     botao
 }
 
+/// Botão que remove um vídeo do histórico (só aparece nessa tela).
+fn botao_remover_historico(id: &str, sender: &ComponentSender<JanelaPrincipal>) -> gtk::Button {
+    let botao = botao_icone("user-trash-symbolic", 16);
+    botao.add_css_class("remover-historico");
+    botao.set_tooltip_text(Some("Remover do histórico"));
+    botao.set_focus_on_click(false);
+
+    let sender_clique = sender.clone();
+    let id = id.to_string();
+    botao.connect_clicked(move |_| {
+        let _ = sender_clique
+            .input_sender()
+            .send(Mensagem::RemoverDoHistorico(id.clone()));
+    });
+    botao
+}
+
 pub(super) fn montar_cartao_lateral(
     video: &VideoResumo,
     indice: usize,
@@ -434,6 +451,7 @@ pub(super) fn montar_cartao(
     indice: usize,
     sender: &ComponentSender<JanelaPrincipal>,
     posicao: Option<u64>,
+    removivel: bool,
 ) -> (gtk::Box, gtk::Grid) {
     let cartao = gtk::Box::new(gtk::Orientation::Vertical, 0);
     cartao.add_css_class("cartao");
@@ -497,6 +515,15 @@ pub(super) fn montar_cartao(
     assistir_depois.set_margin_top(6);
     assistir_depois.set_margin_end(6);
     miniatura.attach(&assistir_depois, 0, 0, 1, 1);
+
+    if removivel {
+        let remover = botao_remover_historico(&video.id, sender);
+        remover.set_halign(gtk::Align::Start);
+        remover.set_valign(gtk::Align::Start);
+        remover.set_margin_top(6);
+        remover.set_margin_start(6);
+        miniatura.attach(&remover, 0, 0, 1, 1);
+    }
 
     // A moldura 16:9 mantém a miniatura proporcional em qualquer largura de
     // coluna (2 a 5 colunas na grade responsiva).

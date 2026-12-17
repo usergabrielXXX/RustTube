@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RustTube contributors
 
 use super::*;
+use relm4::adw::prelude::MessageDialogExt;
 
 pub(super) fn montar(
     janela: &gtk::ApplicationWindow,
@@ -11,7 +12,7 @@ pub(super) fn montar(
 
     let (topo, busca) = montar_topo(janela, sender);
     let barra = montar_barra(sender);
-    let (corpo, widgets) = montar_corpo(sender, &barra.revelador, &topo, busca);
+    let (corpo, widgets) = montar_corpo(janela, sender, &barra.revelador, &topo, busca);
 
     raiz.append(&topo);
     raiz.append(&corpo);
@@ -176,6 +177,7 @@ fn montar_barra_lateral(sender: &ComponentSender<JanelaPrincipal>) -> BarraLater
 }
 
 pub(super) fn montar_corpo(
+    janela: &gtk::ApplicationWindow,
     sender: &ComponentSender<JanelaPrincipal>,
     barra: &gtk::Revealer,
     topo: &gtk::CenterBox,
@@ -219,10 +221,56 @@ pub(super) fn montar_corpo(
     let (filtros, categorias_dropdown) = montar_filtros(sender, &filtros_iniciais);
     let cabecalho_canal = montar_cabecalho_canal(sender);
 
+    // Barra exclusiva do histórico: busca local e limpeza com confirmação.
+    let historico_barra = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    historico_barra.add_css_class("historico-barra");
+    historico_barra.set_margin_start(16);
+    historico_barra.set_margin_end(16);
+    historico_barra.set_visible(false);
+
+    let rotulo_historico = gtk::Label::new(Some("Buscar no histórico:"));
+    rotulo_historico.add_css_class("meta");
+    historico_barra.append(&rotulo_historico);
+
+    let historico_busca = gtk::Entry::new();
+    historico_busca.set_placeholder_text(Some("Título ou canal"));
+    historico_busca.set_hexpand(true);
+    let s = sender.clone();
+    historico_busca.connect_changed(move |entrada| {
+        enviar(&s, Mensagem::FiltrarHistorico(entrada.text().to_string()));
+    });
+    historico_barra.append(&historico_busca);
+
+    let botao_limpar_historico = gtk::Button::with_label("Limpar histórico");
+    botao_limpar_historico.add_css_class("botao-limpar-historico");
+    let janela_limpar = janela.clone();
+    let s = sender.clone();
+    botao_limpar_historico.connect_clicked(move |_| {
+        let dialogo = adw::MessageDialog::builder()
+            .transient_for(&janela_limpar)
+            .modal(true)
+            .heading("Limpar histórico?")
+            .body("Todos os vídeos e posições salvas serão removidos.")
+            .build();
+        dialogo.add_response("cancelar", "Cancelar");
+        dialogo.add_response("limpar", "Limpar");
+        dialogo.set_default_response(Some("cancelar"));
+        dialogo.set_close_response("cancelar");
+        let s = s.clone();
+        dialogo.connect_response(None, move |_, resposta| {
+            if resposta == "limpar" {
+                enviar(&s, Mensagem::LimparHistorico);
+            }
+        });
+        dialogo.present();
+    });
+    historico_barra.append(&botao_limpar_historico);
+
     // Vídeo e barra ficam juntos, fixos no topo; a lista rola abaixo.
     principal.append(&revelador_video);
     principal.append(barra);
     principal.append(&filtros);
+    principal.append(&historico_barra);
     principal.append(&cabecalho_canal.caixa);
 
     let conteudo = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -334,6 +382,8 @@ pub(super) fn montar_corpo(
             rolagem,
             estado,
             filtros,
+            historico_barra,
+            historico_busca,
             categorias_dropdown,
             cabecalho_canal: cabecalho_canal.caixa,
             canal_avatar: cabecalho_canal.avatar,

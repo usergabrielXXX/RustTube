@@ -77,6 +77,9 @@ struct JanelaPrincipal {
     rolagem: gtk::ScrolledWindow,
     estado: gtk::Label,
     filtros: gtk::Box,
+    /// Visível apenas no histórico: busca local e botão de limpar tudo.
+    historico_barra: gtk::Box,
+    historico_busca: gtk::Entry,
     categorias_dropdown: gtk::DropDown,
     cabecalho_canal: gtk::Box,
     canal_avatar: gtk::Label,
@@ -266,6 +269,9 @@ struct Widgets {
     rolagem: gtk::ScrolledWindow,
     estado: gtk::Label,
     filtros: gtk::Box,
+    /// Visível apenas no histórico: busca local e botão de limpar tudo.
+    historico_barra: gtk::Box,
+    historico_busca: gtk::Entry,
     categorias_dropdown: gtk::DropDown,
     cabecalho_canal: gtk::Box,
     canal_avatar: gtk::Label,
@@ -437,6 +443,12 @@ enum Mensagem {
     },
     LimparFila,
     MostrarHistorico,
+    /// Filtra os cartões do histórico por título/canal, sem reconstruir a grade.
+    FiltrarHistorico(String),
+    /// Remove um vídeo do histórico e recarrega a lista.
+    RemoverDoHistorico(String),
+    /// Apaga todo o histórico.
+    LimparHistorico,
     MostrarInscricoes,
     /// Feed agregado dos vídeos recentes de todos os canais inscritos.
     MostrarVideosInscricoes,
@@ -606,6 +618,8 @@ impl SimpleComponent for JanelaPrincipal {
             rolagem: widgets.rolagem,
             estado: widgets.estado,
             filtros: widgets.filtros,
+            historico_barra: widgets.historico_barra,
+            historico_busca: widgets.historico_busca,
             categorias_dropdown: widgets.categorias_dropdown.clone(),
             cabecalho_canal: widgets.cabecalho_canal,
             canal_avatar: widgets.canal_avatar,

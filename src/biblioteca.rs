@@ -119,6 +119,7 @@ pub fn registrar_historico(video: &VideoResumo) -> Result<(), Erro> {
         "id": video.id,
         "titulo": video.titulo,
         "canal": video.canal,
+        "canal_id": video.canal_id,
         "url": video.url,
         "miniatura": video.miniatura,
     });
@@ -141,6 +142,27 @@ pub fn carregar_historico() -> Vec<VideoResumo> {
         .into_iter()
         .filter_map(item_para_video)
         .collect()
+}
+
+fn remover_id_da_lista(itens: &mut Vec<Value>, id: &str) -> bool {
+    let antes = itens.len();
+    itens.retain(|v| v.get("id").and_then(Value::as_str) != Some(id));
+    itens.len() < antes
+}
+
+/// Remove um vídeo do histórico. Retorna `true` quando havia algo a remover.
+pub fn remover_historico(id: &str) -> Result<bool, Erro> {
+    let caminho = arquivo("historico.json");
+    let mut removido = false;
+    modificar_lista(&caminho, |itens| {
+        removido = remover_id_da_lista(itens, id);
+    })?;
+    Ok(removido)
+}
+
+/// Apaga todo o histórico (posições salvas incluídas).
+pub fn limpar_historico() -> Result<(), Erro> {
+    modificar_lista(&arquivo("historico.json"), |itens| itens.clear())
 }
 
 /// Posição salva de um vídeo, se houver e ainda valer para retomada.
@@ -353,10 +375,10 @@ mod testes {
 
     use super::{
         atualizar_posicao_do_item, fila_adicionar, fila_mover, fila_remover,
-        interpretar_cache_inscricoes, normalizar_url_feed_rss, ordenar_e_limitar_videos,
-        posicao_de_item, video_do_cache, video_para_cache, Inscricao, PosicaoSalva, VideoResumo,
-        CACHE_INSCRICOES_SEGUNDOS, LIMITE_FILA, LIMITE_VIDEOS_INSCRICOES, MARGEM_FIM_SEGUNDOS,
-        MINIMO_RETOMADA_SEGUNDOS,
+        interpretar_cache_inscricoes, item_para_video, normalizar_url_feed_rss,
+        ordenar_e_limitar_videos, posicao_de_item, remover_id_da_lista, video_do_cache,
+        video_para_cache, Inscricao, PosicaoSalva, VideoResumo, CACHE_INSCRICOES_SEGUNDOS,
+        LIMITE_FILA, LIMITE_VIDEOS_INSCRICOES, MARGEM_FIM_SEGUNDOS, MINIMO_RETOMADA_SEGUNDOS,
     };
 
     #[test]
@@ -700,6 +722,36 @@ mod testes {
                 "deveria rejeitar: {valor}"
             );
         }
+    }
+
+    #[test]
+    fn remove_apenas_o_id_solicitado_do_historico() {
+        let mut itens = vec![
+            json!({ "id": "a", "titulo": "A" }),
+            json!({ "id": "b", "titulo": "B" }),
+            json!({ "id": "c", "titulo": "C" }),
+        ];
+        assert!(remover_id_da_lista(&mut itens, "b"));
+        let ids: Vec<&str> = itens
+            .iter()
+            .map(|v| v.get("id").and_then(Value::as_str).unwrap())
+            .collect();
+        assert_eq!(ids, ["a", "c"]);
+        assert!(!remover_id_da_lista(&mut itens, "inexistente"));
+        assert_eq!(itens.len(), 2);
+    }
+
+    #[test]
+    fn historico_preserva_o_id_do_canal() {
+        let valor = json!({
+            "id": "v1",
+            "titulo": "Vídeo",
+            "canal": "Canal",
+            "canal_id": "UC123",
+            "url": "https://www.youtube.com/watch?v=v1",
+        });
+        let video = item_para_video(valor).unwrap();
+        assert_eq!(video.canal_id.as_deref(), Some("UC123"));
     }
 }
 
@@ -1669,7 +1721,10 @@ fn item_para_video(v: Value) -> Option<VideoResumo> {
         id,
         titulo,
         canal: v.get("canal").and_then(Value::as_str).map(str::to_string),
-        canal_id: None,
+        canal_id: v
+            .get("canal_id")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         duracao_segundos: None,
         visualizacoes: None,
         publicado_em: None,

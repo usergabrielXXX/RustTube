@@ -811,6 +811,36 @@ impl JanelaPrincipal {
                 self.definir_nav_ativo(Some("historico"));
                 let videos = biblioteca::carregar_historico();
                 self.exibir_resultados(videos, None, false, &sender);
+                self.historico_barra.set_visible(true);
+                let filtro = self.historico_busca.text().to_string();
+                self.filtrar_historico(&filtro);
+            }
+            Mensagem::FiltrarHistorico(termo) => self.filtrar_historico(&termo),
+            Mensagem::RemoverDoHistorico(id) => match biblioteca::remover_historico(&id) {
+                Ok(true) => {
+                    self.geracao += 1;
+                    self.cabecalho = "Histórico".to_string();
+                    let videos = biblioteca::carregar_historico();
+                    self.exibir_resultados(videos, None, false, &sender);
+                    self.historico_barra.set_visible(true);
+                    let filtro = self.historico_busca.text().to_string();
+                    self.filtrar_historico(&filtro);
+                    self.mostrar_toast("Vídeo removido do histórico.");
+                }
+                Ok(false) => {}
+                Err(erro) => self.mostrar_erro("Falha ao remover do histórico", &erro),
+            },
+            Mensagem::LimparHistorico => {
+                if let Err(erro) = biblioteca::limpar_historico() {
+                    self.mostrar_erro("Falha ao limpar o histórico", &erro);
+                    return;
+                }
+                self.geracao += 1;
+                self.cabecalho = "Histórico".to_string();
+                self.historico_busca.set_text("");
+                self.exibir_resultados(Vec::new(), None, false, &sender);
+                self.historico_barra.set_visible(true);
+                self.mostrar_toast("Histórico limpo.");
             }
             Mensagem::MostrarInscricoes => self.carregar_inscricoes(&sender),
             Mensagem::MostrarVideosInscricoes => {
