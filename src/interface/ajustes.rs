@@ -40,6 +40,7 @@ pub(super) fn indice_qualidade(qualidade: &str) -> u32 {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn qualidade_do_indice(indice: u32) -> &'static str {
     match indice {
         1 => "720",
@@ -72,6 +73,7 @@ pub(super) fn indice_velocidade(velocidade: f64) -> u32 {
         .unwrap_or(padrao) as u32
 }
 
+#[allow(dead_code)]
 pub(super) fn velocidade_do_indice(indice: u32) -> f64 {
     VELOCIDADES
         .get(indice as usize)
@@ -79,7 +81,7 @@ pub(super) fn velocidade_do_indice(indice: u32) -> f64 {
         .unwrap_or(1.0)
 }
 
-const VELOCIDADES: [(f64, &str); 8] = [
+pub(super) const VELOCIDADES: [(f64, &str); 8] = [
     (0.25, "0,25x"),
     (0.5, "0,5x"),
     (0.75, "0,75x"),

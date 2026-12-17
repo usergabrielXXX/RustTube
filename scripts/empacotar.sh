@@ -156,12 +156,12 @@ Section: video
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libgtk-4-1 (>= 4.10), libadwaita-1-0 (>= 1.4), mpv, curl
+Depends: libqt6core6, libqt6gui6, libqt6qml6, libqt6quick6, qml6-module-qtquick-controls, mpv, curl
 Recommends: yt-dlp, ffmpeg
 Maintainer: ${MAINTAINER}
 Homepage: ${HOMEPAGE}
 Description: Player de YouTube leve para Linux
- Cliente leve de YouTube em Rust com GTK4/libadwaita, mpv e yt-dlp.
+ Cliente leve de YouTube em Rust com Qt6/QML, mpv e yt-dlp.
 CTRL
 
 mkdir -p dist

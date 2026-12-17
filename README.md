@@ -2,8 +2,7 @@
 
 > **Aviso:** projeto em fase inicial. Ainda há bugs e muitas coisas para fazer/melhorar.
 
-Player de YouTube leve para **Linux**, escrito em **Rust** com **GTK4 +
-libadwaita via Relm4**. Tendências, busca e metadados vêm da **YouTube Data API
+Player de YouTube leve para **Linux**, escrito em **Rust** com **Qt6 + QML** (via `qmetaobject`). Tendências, busca e metadados vêm da **YouTube Data API
 v3**; quando a API falha ou a cota acaba, a busca cai automaticamente para o
 **yt-dlp**. A reprodução usa o **mpv** por streaming (VA-API), embutido na
 janela em X11. Sem WebEngine, sem Electron; sem login Google.
@@ -59,7 +58,7 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
   rodapé com atalhos (`↑ ↓`, `Enter`, `Esc`), navegação por teclado e debounce
   de 200 ms.
 - **Interface polida:** grade responsiva (1–5 colunas) com miniaturas 16:9,
-  toasts do libadwaita para ações rápidas, e janelas nativas de “Atalhos do
+  toasts para ações rápidas, e diálogo de “Atalhos”
   teclado” e “Sobre o RustTube”.
 - **Rolagem fluida:** paginação disparada uma vez por aproximação ao fim da
   lista (sem flood de mensagens no main loop), miniaturas aplicadas em pequenos
@@ -92,7 +91,7 @@ No Debian/Ubuntu/Linux Mint:
 
 ```sh
 sudo apt update
-sudo apt install -y git curl build-essential pkg-config libgtk-4-dev libadwaita-1-dev mpv yt-dlp
+sudo apt install -y git curl build-essential pkg-config qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtqml-workerscript libgl1-mesa-dev libx11-dev mpv yt-dlp
 ```
 
 > Dica: prefira um `yt-dlp` recente (binário oficial ou `pipx`), pois a versão
@@ -334,7 +333,7 @@ src/
   erro.rs            erros do aplicativo
   fonte.rs           escolha entre API e yt-dlp, miniaturas
   formato.rs         duração, visualizações e tempo relativo
-  interface/         janela Relm4/GTK4, player e interações
+  interface/         backend Qt/QML, player e interações
     mod.rs           modelo/mensagens e ponto de entrada da UI
     atualizacoes.rs  processamento de mensagens (update)
     resultados.rs    lista/grade de vídeos e paginação
@@ -362,7 +361,7 @@ src/
     miniaturas.rs    download/cache de miniaturas
     testes.rs        testes
   ytdlp.rs           busca/download via yt-dlp
-gui/relm4/
+gui/qml/
   estilo.css         tema escuro e layout
 assets/              ícones/arte do app
 scripts/             utilitários (verificar ambiente, validar, instalar local, empacotar .deb)
@@ -371,7 +370,7 @@ scripts/             utilitários (verificar ambiente, validar, instalar local, 
 ## Documentos
 
 - [`README.md`](README.md): visão geral, instalação e uso.
-- [`gui/relm4/LEIAME.md`](gui/relm4/LEIAME.md): guia da interface e dos
+- [`gui/qml/LEIAME.md`](gui/qml/LEIAME.md): guia da interface e dos
   controles.
 - [`LICENSE`](LICENSE): licença MIT.
 

@@ -5,12 +5,10 @@
 use std::cell::Cell;
 use std::ffi::c_void;
 
-use relm4::gtk;
-use relm4::gtk::glib::object::{ObjectExt, ObjectType};
-use relm4::gtk::prelude::{NativeExt, WidgetExt};
+use cpp::cpp;
+use qmetaobject::QString;
 
 type Display = c_void;
-type GdkSurface = c_void;
 type XErrorHandler = unsafe extern "C" fn(*mut Display, *mut c_void) -> i32;
 
 #[link(name = "X11")]
@@ -62,22 +60,77 @@ unsafe extern "C" fn ignorar_erro_x11(_display: *mut Display, _evento: *mut c_vo
     0
 }
 
-#[link(name = "gtk-4")]
-extern "C" {
-    fn gdk_x11_surface_get_xid(surface: *mut GdkSurface) -> u64;
-}
-
 fn nome_backend_x11(tipo_superficie: &str) -> bool {
     tipo_superficie == "GdkX11Surface" || tipo_superficie.contains("X11")
 }
 
-fn backend_x11(surface: &gtk::gdk::Surface) -> bool {
-    // Evita chamar API X11 em superfícies Wayland (ou outro backend).
-    let tipo = surface.type_().name().to_string();
-    nome_backend_x11(&tipo)
+fn plataforma_x11(nome: &str) -> bool {
+    nome.eq_ignore_ascii_case("xcb")
 }
 
-/// Janela X11 filha usada para embutir o mpv dentro da interface.
+cpp! {{
+    #include <QGuiApplication>
+    #include <QWindow>
+    #include <QClipboard>
+    #include <QScreen>
+    #include <QString>
+}}
+
+/// Obtém o XID da janela Qt principal, quando o backend gráfico é X11/xcb.
+pub fn xid_janela_principal() -> Option<u64> {
+    let xid = unsafe {
+        cpp!([ ] -> u64 as "quint64" {
+            if (QGuiApplication::platformName() != QLatin1String("xcb"))
+                return 0;
+            QWindow *alvo = QGuiApplication::focusWindow();
+            // Qt6: no activeWindow(); focusWindow/topLevelWindows are enough.
+            if (!alvo) {
+                for (QWindow *w : QGuiApplication::topLevelWindows()) {
+                    if (w && w->isVisible()) {
+                        alvo = w;
+                        break;
+                    }
+                }
+            }
+            if (!alvo)
+                return 0;
+            while (alvo->transientParent())
+                alvo = alvo->transientParent();
+            if (!alvo->handle())
+                return 0;
+            return static_cast<quint64>(alvo->winId());
+        })
+    };
+    if xid != 0 {
+        Some(xid)
+    } else {
+        None
+    }
+}
+
+/// Coloca texto na área de transferência do Qt.
+pub fn copiar_texto(texto: &str) {
+    let texto = QString::from(texto);
+    unsafe {
+        cpp!([texto as "QString"] {
+            if (QClipboard *cb = QGuiApplication::clipboard())
+                cb->setText(texto);
+        });
+    }
+}
+
+/// Encerra a aplicação Qt.
+pub fn encerrar_aplicacao() {
+    unsafe {
+        cpp!([] {
+            if (auto *app = QCoreApplication::instance()) {
+                app->quit();
+            }
+        });
+    }
+}
+
+/// Janela X11 filha usada para embutir o mpv dentro da interface Qt.
 pub struct JanelaVideo {
     display: *mut Display,
     janela: u64,
@@ -85,45 +138,32 @@ pub struct JanelaVideo {
 }
 
 impl JanelaVideo {
-    pub fn criar(janela: &gtk::ApplicationWindow, area: &gtk::DrawingArea) -> Option<Self> {
+    pub fn criar(parent_xid: u64, x: i32, y: i32, largura: u32, altura: u32) -> Option<Self> {
+        if parent_xid == 0 {
+            return None;
+        }
         unsafe {
-            let surface = janela.surface()?;
-            if !backend_x11(&surface) {
-                return None;
-            }
-
-            let xid = gdk_x11_surface_get_xid(surface.as_ptr() as *mut GdkSurface);
-            if xid == 0 {
-                return None;
-            }
-
             let display = XOpenDisplay(std::ptr::null());
             if display.is_null() {
                 return None;
             }
-
-            let Some((x, y, largura, altura)) = geometria(area, janela) else {
-                XCloseDisplay(display);
-                return None;
-            };
-
-            // Evita que erros X11 não fatais encerrem o processo durante a
-            // criação/sincronização. O handler anterior é restaurado ao final.
             let handler_anterior = XSetErrorHandler(ignorar_erro_x11);
-
-            let janela_filha =
-                XCreateSimpleWindow(display, xid, x, y, largura.max(1), altura.max(1), 0, 0, 0);
-
+            let janela_filha = XCreateSimpleWindow(
+                display,
+                parent_xid,
+                x,
+                y,
+                largura.max(1),
+                altura.max(1),
+                0,
+                0,
+                0,
+            );
             if janela_filha == 0 {
                 XSetErrorHandler(handler_anterior);
                 XCloseDisplay(display);
                 return None;
             }
-
-            // A janela herda o visual RGBA do GTK. Num visual de 32 bits o
-            // pixel 0 tem alfa zero e deixa o desktop aparecer; por isso o
-            // fundo precisa ser preto opaco (0xFF000000). Em visuais de 24
-            // bits o preto comum (0) já é opaco.
             let fundo = if profundidade(display, janela_filha) >= 32 {
                 0xFF00_0000
             } else {
@@ -146,11 +186,7 @@ impl JanelaVideo {
         self.janela
     }
 
-    pub fn ajustar(&self, janela: &gtk::ApplicationWindow, area: &gtk::DrawingArea) {
-        let Some((x, y, largura, altura)) = geometria(area, janela) else {
-            return;
-        };
-
+    pub fn ajustar(&self, x: i32, y: i32, largura: u32, altura: u32) {
         unsafe {
             XMoveResizeWindow(
                 self.display,
@@ -202,7 +238,6 @@ impl Drop for JanelaVideo {
     }
 }
 
-/// Profundidade do visual da janela; 32 significa RGBA com alfa.
 fn profundidade(display: *mut Display, janela: u64) -> u32 {
     let mut raiz = 0u64;
     let mut x = 0i32;
@@ -211,7 +246,6 @@ fn profundidade(display: *mut Display, janela: u64) -> u32 {
     let mut altura = 0u32;
     let mut borda = 0u32;
     let mut profundidade = 0u32;
-
     unsafe {
         XGetGeometry(
             display,
@@ -225,26 +259,12 @@ fn profundidade(display: *mut Display, janela: u64) -> u32 {
             &mut profundidade,
         );
     }
-
     profundidade
-}
-
-fn geometria(
-    area: &gtk::DrawingArea,
-    janela: &gtk::ApplicationWindow,
-) -> Option<(i32, i32, u32, u32)> {
-    let ponto = area.compute_point(janela, &gtk::graphene::Point::new(0.0, 0.0))?;
-    let escala = janela.scale_factor() as f64;
-    let x = (f64::from(ponto.x()) * escala).round() as i32;
-    let y = (f64::from(ponto.y()) * escala).round() as i32;
-    let largura = (f64::from(area.width()) * escala).round().max(1.0) as u32;
-    let altura = (f64::from(area.height()) * escala).round().max(1.0) as u32;
-    Some((x, y, largura, altura))
 }
 
 #[cfg(test)]
 mod testes {
-    use super::nome_backend_x11;
+    use super::{nome_backend_x11, plataforma_x11};
 
     #[test]
     fn detecta_backend_x11_pelo_tipo_da_surface() {
@@ -252,5 +272,7 @@ mod testes {
         assert!(nome_backend_x11("GdkX11Toplevel"));
         assert!(!nome_backend_x11("GdkWaylandSurface"));
         assert!(!nome_backend_x11(""));
+        assert!(plataforma_x11("xcb"));
+        assert!(!plataforma_x11("wayland"));
     }
 }

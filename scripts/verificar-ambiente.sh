@@ -195,38 +195,34 @@ else
     "sudo apk add build-base"
 fi
 
-if pkg_existe gtk4; then
-  v=$(pkg_versao gtk4)
-  if pkg_ao_menos gtk4 4.10; then
-    marcar_ok "GTK4 (dev): ${v}"
-  else
-    marcar_fail "GTK4 ${v} encontrado, mas o projeto pede >= 4.10"
-  fi
+if pkg_existe Qt6Core; then
+  marcar_ok "Qt6Core (dev): $(pkg_versao Qt6Core)"
 else
-  marcar_fail "GTK4 desenvolvimento (gtk4 >= 4.10)"
+  marcar_fail "Qt6 desenvolvimento (Qt6Core >= 6.4)"
   dica_pacotes \
-    "sudo apt install libgtk-4-dev" \
-    "sudo dnf install gtk4-devel" \
-    "sudo pacman -S gtk4" \
-    "sudo zypper install gtk4-devel" \
-    "sudo apk add gtk4.0-dev"
+    "sudo apt install qt6-base-dev qt6-declarative-dev" \
+    "sudo dnf install qt6-qtbase-devel qt6-qtdeclarative-devel" \
+    "sudo pacman -S qt6-base qt6-declarative" \
+    "sudo zypper install qt6-base-devel qt6-declarative-devel" \
+    "sudo apk add qt6-qtbase-dev qt6-qtdeclarative-dev"
 fi
 
-if pkg_existe libadwaita-1; then
-  v=$(pkg_versao libadwaita-1)
-  if pkg_ao_menos libadwaita-1 1.4; then
-    marcar_ok "libadwaita (dev): ${v}"
-  else
-    marcar_fail "libadwaita ${v} encontrado, mas o projeto pede >= 1.4"
-  fi
+if pkg_existe Qt6Quick; then
+  marcar_ok "Qt6Quick (dev): $(pkg_versao Qt6Quick)"
 else
-  marcar_fail "libadwaita desenvolvimento (>= 1.4)"
+  marcar_fail "Qt6Quick desenvolvimento (Qt6Quick)"
   dica_pacotes \
-    "sudo apt install libadwaita-1-dev" \
-    "sudo dnf install libadwaita-devel" \
-    "sudo pacman -S libadwaita" \
-    "sudo zypper install libadwaita-devel" \
-    "sudo apk add libadwaita-dev"
+    "sudo apt install qt6-declarative-dev qml6-module-qtquick-controls" \
+    "sudo dnf install qt6-qtdeclarative-devel" \
+    "sudo pacman -S qt6-declarative" \
+    "sudo zypper install qt6-declarative-devel" \
+    "sudo apk add qt6-qtdeclarative-dev"
+fi
+
+if pkg_existe Qt6Gui; then
+  marcar_ok "Qt6Gui (dev): $(pkg_versao Qt6Gui)"
+else
+  marcar_fail "Qt6Gui desenvolvimento (Qt6Gui)"
 fi
 
 echo

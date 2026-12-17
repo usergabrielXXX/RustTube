@@ -4,28 +4,31 @@
 use crate::erro::Erro;
 use crate::player::EventoPlayer;
 use crate::video::VideoResumo;
-use crate::{biblioteca, fonte, formato, player, sponsorblock, sugestoes, youtube, ytdlp};
-use relm4::adw;
-use relm4::gtk;
-use relm4::gtk::gio::prelude::*;
-use relm4::gtk::prelude::*;
-use relm4::prelude::*;
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use crate::{
+    biblioteca, embutido, fonte, formato, player, sponsorblock, sugestoes, youtube, ytdlp,
+};
+use qmetaobject::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+mod ajustes;
+mod apoio;
+mod dialogo_ops;
+mod listas;
+mod reproducao;
+mod serializacao;
+mod sugestoes_ops;
+
+#[allow(unused_imports)]
+pub(super) use self::ajustes::*;
+#[allow(unused_imports)]
+pub(super) use self::apoio::*;
 
 /// Número de colunas da grade de vídeos (layout estável).
+#[allow(dead_code)]
 const COLUNAS_PADRAO: usize = 3;
-
-fn colunas_para_largura(largura: i32) -> usize {
-    match largura {
-        0..=699 => 1,
-        700..=1099 => 2,
-        1100..=1599 => 3,
-        _ => 4,
-    }
-}
 
 #[derive(Clone, Debug)]
 enum Consulta {
@@ -58,888 +61,695 @@ impl Sugestao {
     }
 }
 
-/// Widgets do dropdown de sugestões, criados junto com o topo.
-struct BuscaWidgets {
-    entrada: gtk::Entry,
-    popover: gtk::Popover,
-    lista: gtk::ListBox,
-    textos: Rc<RefCell<Vec<String>>>,
+#[derive(Clone, Debug)]
+struct GeometriaVideo {
+    x: f64,
+    y: f64,
+    largura: f64,
+    altura: f64,
+    escala: f64,
 }
 
-struct JanelaPrincipal {
-    /// Texto que descreve a lista atual (tendências ou busca).
-    cabecalho: String,
-    /// Evita que uma resposta antiga sobrescreva uma busca mais recente.
+#[derive(Clone, Debug)]
+struct RetomarPendente {
+    url: String,
+    titulo: String,
+    canal: Option<String>,
+    segundos: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct EstadoRespostas {
+    itens: Vec<youtube::ComentarioVideo>,
+    proxima: Option<String>,
+    rotulo: String,
+    visivel: bool,
+    sensivel: bool,
+    aberto: bool,
+}
+
+#[allow(dead_code)]
+struct Dados {
+    iniciado: bool,
+    /// Texto atual do campo de busca (inclui edições locais ainda não aceitas).
+    termo_entrada: String,
     geracao: u64,
-    topo: gtk::CenterBox,
-    /// Grade manual de cartões (fallback estável; sem GridView).
-    grade: gtk::Grid,
-    rolagem: gtk::ScrolledWindow,
-    estado: gtk::Label,
-    filtros: gtk::Box,
-    /// Visível apenas no histórico: busca local e botão de limpar tudo.
-    historico_barra: gtk::Box,
-    historico_busca: gtk::Entry,
-    categorias_dropdown: gtk::DropDown,
-    cabecalho_canal: gtk::Box,
-    canal_avatar: gtk::Label,
-    canal_avatar_imagem: gtk::Picture,
-    canal_titulo: gtk::Label,
-    canal_detalhe: gtk::Label,
-    canal_descricao: gtk::Label,
-    botao_inscrever_canal: gtk::Button,
-    coluna_direita: gtk::Box,
-    titulo_lateral: gtk::Label,
-    lista_lateral: gtk::Box,
-    /// Layout de "assistindo": player à esquerda e lista à direita.
-    modo_player: bool,
-    barra: BarraPlayer,
-    /// ID do vídeo atual, usado pelo SponsorBlock.
-    video_atual: Option<String>,
-    /// ID do item de histórico correspondente ao vídeo atual.
-    video_hist_id: Option<String>,
-    /// Dados completos do vídeo atual (usados ao enfileirar a partir do player).
-    video_atual_resumo: Option<VideoResumo>,
-    /// Última posição conhecida do vídeo atual: (segundos, duração).
-    posicao_atual: Option<(u64, Option<u64>)>,
-    /// Instante do último salvamento da posição no histórico.
-    ultima_gravacao_posicao: std::time::Instant,
-    /// Tentativas automáticas de reprodução já feitas para o vídeo atual.
-    tentativas_reproducao: u8,
-    /// URL completa do vídeo atual (usada para baixar legendas).
-    url_atual: Option<String>,
-    /// Legendas/CC ativadas pelo usuário no player.
-    legendas_ativo: bool,
-    /// Idioma/faixa de legenda escolhido (`None` = automático).
-    legenda_idioma: Option<String>,
-    /// Descarta resultados antigos de download de legendas.
-    geracao_legendas: u64,
-    /// Descarta listagens antigas de faixas de legenda.
-    geracao_lista_legendas: u64,
-    /// Canal do vídeo atual.
-    canal_atual: Option<String>,
-    /// Playlist de uploads do canal atual (para paginação/abas).
-    canal_atual_uploads: Option<String>,
-    /// Quando verdadeiro, a grade mostra playlists do canal (não vídeos).
-    modo_playlists_canal: bool,
-    /// Quando verdadeiro, a grade mostra a lista de canais inscritos.
-    ///
-    /// A tela de inscrições anexa linhas diretamente à grade, fora de
-    /// `cartoes`; o reflow de colunas não deve apagá-las.
-    modo_inscricoes: bool,
-    /// Observador do mpv (encerrado ao descartar o modelo).
-    observador_player: Option<player::ObservadorPlayer>,
-    /// Quando verdadeiro, a grade mostra a fila manual ("Assistir depois").
+    consulta: Consulta,
+    proxima_pagina: Option<String>,
+    carregando_mais: bool,
+    carregando_mais_geracao: u64,
+    videos: Vec<VideoResumo>,
+    canais_resultados: Vec<youtube::CanalResumo>,
+    playlists_resultados: Vec<youtube::PlaylistResumo>,
+    inscricoes_lista: Vec<biblioteca::Inscricao>,
+    secoes_lista: Vec<(String, String, String)>,
     modo_fila: bool,
-    /// Segmentos SponsorBlock do vídeo atual.
+    modo_inscricoes: bool,
+    modo_secoes: bool,
+    modo_playlists_canal: bool,
+    modo_historico: bool,
+    resultado_tipo: String,
+    historico_filtro: String,
+
+    canal_atual: Option<String>,
+    canal_atual_uploads: Option<String>,
+    canal_info: Option<youtube::CanalResumo>,
+    canal_visivel: bool,
+
+    video_atual: Option<String>,
+    video_hist_id: Option<String>,
+    video_atual_resumo: Option<VideoResumo>,
+    posicao_atual: Option<(u64, Option<u64>)>,
+    ultima_gravacao_posicao: Instant,
+    tentativas_reproducao: u8,
+    url_atual: Option<String>,
+    legendas_ativo: bool,
+    legenda_idioma: Option<String>,
+    geracao_legendas: u64,
+    geracao_lista_legendas: u64,
     segmentos: Vec<sponsorblock::Segmento>,
-    /// Posição do último salto automático, para evitar laço de seek.
     ultimo_salto: Option<f64>,
-    /// Janela principal (necessária para calcular geometria do embed).
-    janela: gtk::ApplicationWindow,
-    /// Área onde o mpv é embutido (X11).
-    area_video: gtk::DrawingArea,
-    /// Revelador do vídeo embutido.
-    revelador_video: gtk::Revealer,
-    /// Janela X11 filha usada pelo mpv.
-    video_embutido: Option<crate::embutido::JanelaVideo>,
-    /// Verdadeiro quando o vídeo foi recolhido para dar lugar aos comentários.
-    video_recolhido: Cell<bool>,
-    /// Último estado conhecido do mpv: ocioso (sem vídeo) ou não.
-    video_ocioso: Cell<bool>,
-    /// Painel "assistindo" (detalhes + comentários) mostrado no modo player.
-    painel_assistindo: gtk::ScrolledWindow,
-    detalhe_titulo: gtk::Label,
-    detalhe_meta: gtk::Label,
-    detalhe_curtidas: gtk::Label,
-    detalhe_descricao: gtk::Label,
-    capitulos_box: gtk::Box,
-    capitulos: Vec<(f64, String)>,
-    capitulo_ativo_indice: Option<usize>,
-    comentarios_status: gtk::Label,
-    comentarios_box: gtk::Box,
-    botao_mais_comentarios: gtk::Button,
+    observador_player: Option<player::ObservadorPlayer>,
+    video_embutido: Option<embutido::JanelaVideo>,
+    geometria_video: Option<GeometriaVideo>,
+    video_ocioso: bool,
+
+    painel_titulo: String,
+    painel_meta: String,
+    painel_curtidas: String,
     descricao_completa: String,
     descricao_expandida: bool,
-    botao_toggle_descricao: gtk::Button,
+    capitulos: Vec<(f64, String)>,
+    capitulo_ativo: Option<usize>,
+
+    comentarios: Vec<youtube::ComentarioVideo>,
+    comentarios_status: String,
+    comentarios_status_visivel: bool,
     comentarios_proxima_pagina: Option<String>,
-    /// Ordem dos comentários: `relevance` ou `time`.
     comentarios_ordem: String,
-    /// Caixas onde as respostas de cada comentário são exibidas.
-    caixas_respostas: std::collections::HashMap<String, (gtk::Box, gtk::Button)>,
-    /// Próxima página de respostas por comentário.
-    proximas_paginas_respostas: std::collections::HashMap<String, String>,
-    /// Volume atual conhecido (0-130).
+    comentarios_mais_visivel: bool,
+    comentarios_mais_sensivel: bool,
+    respostas_comentarios: HashMap<String, EstadoRespostas>,
+
+    pausado: bool,
+    posicao: f64,
+    duracao: Option<f64>,
+    tempo_texto: String,
+    carregando_video: bool,
+    ajustando_barra: bool,
     volume_atual: f64,
-    /// Volume para restaurar ao sair do mudo.
     volume_antes_mudo: f64,
-    /// Habilita o pulo automático de trechos SponsorBlock.
     sponsorblock_ativo: bool,
-    /// Consulta atual (para paginação).
-    consulta: Consulta,
-    /// Token da próxima página da API, quando houver.
-    proxima_pagina: Option<String>,
-    /// Vídeos já carregados na lista atual.
-    videos: Vec<VideoResumo>,
-    /// Grades de miniatura dos cartões, na mesma ordem de `videos`, para
-    /// receber as fotos no lugar sem remontar a grade.
-    miniaturas: Vec<gtk::Grid>,
-    /// Cartões da grade, reaproveitados no reflow responsivo.
-    cartoes: Vec<gtk::Box>,
-    /// Número atual de colunas da grade.
-    colunas: usize,
-    /// Última altura 16:9 aplicada às molduras das miniaturas (evita O(n) por lote).
-    altura_miniatura: i32,
-    /// Índices que já receberam foto; evita `is_file()` repetido a cada lote.
-    fotos_aplicadas: Rc<RefCell<Vec<bool>>>,
-    /// Geração da aplicação progressiva de miniaturas; increménto cancela a anterior.
-    geracao_miniaturas: Rc<Cell<u64>>,
-    /// Geração da paginação em voo (libera o guard mesmo se a consulta mudar).
-    carregando_mais_geracao: u64,
-    /// Barra lateral de navegação.
-    barra_lateral: gtk::Box,
-    /// Rótulos da barra lateral (ocultados no modo recolhido).
-    rotulos_laterais: Vec<gtk::Label>,
-    nav_inicio: gtk::Button,
-    nav_inscricoes: gtk::Button,
-    nav_fila: gtk::Button,
-    nav_historico: gtk::Button,
-    /// Estado recolhido da barra lateral.
-    barra_lateral_recolhida: bool,
-    /// Botão "Carregar mais".
-    botao_mais: gtk::Button,
-    /// Evita disparar várias cargas por rolagem.
-    carregando_mais: bool,
-    ordem_busca: String,
-    duracao_busca: String,
-    ao_vivo_busca: bool,
-    /// `any` ou `high` (vídeos em HD).
-    definicao_busca: String,
-    /// Restringe a vídeos com legenda.
-    legenda_busca: bool,
-    /// Restringe a vídeos incorporáveis.
-    incorporavel_busca: bool,
-    /// `video`, `channel` ou `playlist`.
-    tipo_busca: String,
-    /// `any`, `hour`, `day`, `week` ou `month`.
-    periodo_busca: String,
-    categoria: Option<String>,
-    categorias_ids: Vec<String>,
-    /// Fila automática com os vídeos seguintes da lista atual.
+
     fila: Vec<VideoResumo>,
-    /// Fila manual persistida ("Assistir depois").
     fila_manual: Vec<VideoResumo>,
     regiao: String,
     idioma: String,
-    posicao_rolagem: f64,
-    /// Avança sozinho para o próximo vídeo da fila ao terminar.
     autoplay_ativo: bool,
-    /// Qualidade preferida do vídeo (`auto`, `720`, `480`, `360`, `1080`, `best`).
     qualidade: String,
-    /// Velocidade de reprodução (0,25x a 3x).
     velocidade: f64,
-    /// Repetir o vídeo atual ao terminar.
     repetir: bool,
-    /// Intervalo dos botões/atalhos de pulo (segundos).
     pulo_segundos: u32,
-    /// Protege contra duplo disparo do pulo (clique + evento duplicado).
-    ultimo_pulo_em: std::time::Instant,
-    /// Campo de busca, usado para preencher a sugestão aceita.
-    entrada_busca: gtk::Entry,
-    /// Dropdown de sugestões ancorado à caixa de busca.
-    sugestoes_popover: gtk::Popover,
-    sugestoes_lista: gtk::ListBox,
-    /// Textos das linhas visíveis, compartilhados com o handler de teclado.
-    sugestoes_textos: Rc<RefCell<Vec<String>>>,
-    /// Itens atualmente exibidos no dropdown.
+    ultimo_pulo_em: Instant,
+
     sugestoes: Vec<Sugestao>,
-    /// Descarta respostas antigas do autocomplete.
     geracao_sugestoes: u64,
-    /// Texto sendo aplicado por uma sugestão aceita (suprime o `changed`).
-    texto_suprimido: Option<String>,
-    /// Requisição de autocomplete agendada no loop principal.
-    debounce_sugestoes: Rc<Cell<Option<gtk::glib::SourceId>>>,
-    /// Camada de toasts do libadwaita para avisos curtos.
-    toasts: adw::ToastOverlay,
+    debounce_sugestoes: u64,
+
+    categorias: Vec<youtube::CategoriaVideo>,
+    categorias_ids: Vec<String>,
+    ordem_busca: String,
+    duracao_busca: String,
+    ao_vivo_busca: bool,
+    definicao_busca: String,
+    legenda_busca: bool,
+    incorporavel_busca: bool,
+    tipo_busca: String,
+    periodo_busca: String,
+    categoria: Option<String>,
+
+    // Diálogos
+    retomar_pendente: Option<RetomarPendente>,
+    config_regioes: Vec<youtube::ItemI18n>,
+    config_idiomas: Vec<youtube::ItemI18n>,
+    config_carregando: bool,
+    config_status: String,
+    inscricoes_dialogo: Vec<biblioteca::Inscricao>,
+    inscricoes_status: String,
+    inscricoes_status_erro: bool,
+    inscricoes_input_seq: i32,
+    diagnostico_texto: String,
+    diagnostico_carregando: bool,
+    diagnostico_copiado: bool,
+    legendas_faixas: Vec<ytdlp::LegendaIdioma>,
 }
 
-struct Widgets {
-    topo: gtk::CenterBox,
-    grade: gtk::Grid,
-    rolagem: gtk::ScrolledWindow,
-    estado: gtk::Label,
-    filtros: gtk::Box,
-    /// Visível apenas no histórico: busca local e botão de limpar tudo.
-    historico_barra: gtk::Box,
-    historico_busca: gtk::Entry,
-    categorias_dropdown: gtk::DropDown,
-    cabecalho_canal: gtk::Box,
-    canal_avatar: gtk::Label,
-    canal_avatar_imagem: gtk::Picture,
-    canal_titulo: gtk::Label,
-    canal_detalhe: gtk::Label,
-    canal_descricao: gtk::Label,
-    botao_inscrever_canal: gtk::Button,
-    area_video: gtk::DrawingArea,
-    revelador_video: gtk::Revealer,
-    painel_assistindo: gtk::ScrolledWindow,
-    detalhe_titulo: gtk::Label,
-    detalhe_meta: gtk::Label,
-    detalhe_curtidas: gtk::Label,
-    detalhe_descricao: gtk::Label,
-    capitulos_box: gtk::Box,
-    comentarios_status: gtk::Label,
-    comentarios_box: gtk::Box,
-    botao_mais_comentarios: gtk::Button,
-    botao_toggle_descricao: gtk::Button,
-    botao_mais: gtk::Button,
-    coluna_direita: gtk::Box,
-    titulo_lateral: gtk::Label,
-    lista_lateral: gtk::Box,
-    barra_lateral: gtk::Box,
-    rotulos_laterais: Vec<gtk::Label>,
-    nav_inicio: gtk::Button,
-    nav_inscricoes: gtk::Button,
-    nav_fila: gtk::Button,
-    nav_historico: gtk::Button,
-    entrada_busca: gtk::Entry,
-    sugestoes_popover: gtk::Popover,
-    sugestoes_lista: gtk::ListBox,
-    sugestoes_textos: Rc<RefCell<Vec<String>>>,
-    toasts: adw::ToastOverlay,
+impl Default for Dados {
+    fn default() -> Self {
+        Self {
+            iniciado: false,
+            termo_entrada: String::new(),
+            geracao: 0,
+            consulta: Consulta::Tendencias,
+            proxima_pagina: None,
+            carregando_mais: false,
+            carregando_mais_geracao: 0,
+            videos: Vec::new(),
+            canais_resultados: Vec::new(),
+            playlists_resultados: Vec::new(),
+            inscricoes_lista: Vec::new(),
+            secoes_lista: Vec::new(),
+            modo_fila: false,
+            modo_inscricoes: false,
+            modo_secoes: false,
+            modo_playlists_canal: false,
+            modo_historico: false,
+            resultado_tipo: "videos".to_string(),
+            historico_filtro: String::new(),
+            canal_atual: None,
+            canal_atual_uploads: None,
+            canal_info: None,
+            canal_visivel: false,
+            video_atual: None,
+            video_hist_id: None,
+            video_atual_resumo: None,
+            posicao_atual: None,
+            ultima_gravacao_posicao: Instant::now(),
+            tentativas_reproducao: 0,
+            url_atual: None,
+            legendas_ativo: false,
+            legenda_idioma: None,
+            geracao_legendas: 0,
+            geracao_lista_legendas: 0,
+            segmentos: Vec::new(),
+            ultimo_salto: None,
+            observador_player: None,
+            video_embutido: None,
+            geometria_video: None,
+            video_ocioso: true,
+            painel_titulo: "Selecione um vídeo".to_string(),
+            painel_meta: String::new(),
+            painel_curtidas: String::new(),
+            descricao_completa: String::new(),
+            descricao_expandida: false,
+            capitulos: Vec::new(),
+            capitulo_ativo: None,
+            comentarios: Vec::new(),
+            comentarios_status: String::new(),
+            comentarios_status_visivel: false,
+            comentarios_proxima_pagina: None,
+            comentarios_ordem: "relevance".to_string(),
+            comentarios_mais_visivel: false,
+            comentarios_mais_sensivel: true,
+            respostas_comentarios: HashMap::new(),
+            pausado: false,
+            posicao: 0.0,
+            duracao: None,
+            tempo_texto: "0:00 / --:--".to_string(),
+            carregando_video: false,
+            ajustando_barra: false,
+            volume_atual: 100.0,
+            volume_antes_mudo: 100.0,
+            sponsorblock_ativo: true,
+            fila: Vec::new(),
+            fila_manual: Vec::new(),
+            regiao: "BR".to_string(),
+            idioma: "pt_BR".to_string(),
+            autoplay_ativo: true,
+            qualidade: "auto".to_string(),
+            velocidade: 1.0,
+            repetir: false,
+            pulo_segundos: 5,
+            ultimo_pulo_em: Instant::now() - Duration::from_secs(1),
+            sugestoes: Vec::new(),
+            geracao_sugestoes: 0,
+            debounce_sugestoes: 0,
+            categorias: Vec::new(),
+            categorias_ids: Vec::new(),
+            ordem_busca: "relevance".to_string(),
+            duracao_busca: "any".to_string(),
+            ao_vivo_busca: false,
+            definicao_busca: "any".to_string(),
+            legenda_busca: false,
+            incorporavel_busca: false,
+            tipo_busca: "video".to_string(),
+            periodo_busca: "any".to_string(),
+            categoria: None,
+            retomar_pendente: None,
+            config_regioes: Vec::new(),
+            config_idiomas: Vec::new(),
+            config_carregando: false,
+            config_status: String::new(),
+            inscricoes_dialogo: Vec::new(),
+            inscricoes_status: String::new(),
+            inscricoes_status_erro: false,
+            inscricoes_input_seq: 0,
+            diagnostico_texto: String::new(),
+            diagnostico_carregando: false,
+            diagnostico_copiado: false,
+            legendas_faixas: Vec::new(),
+        }
+    }
 }
 
-/// Barra de reprodução na base da janela.
-struct BarraPlayer {
-    revelador: gtk::Revealer,
-    icone_pausa: gtk::Image,
-    escala: gtk::Scale,
-    tempo: gtk::Label,
-    volume: gtk::Scale,
-    icone_volume: gtk::Image,
-    autoplay: gtk::ToggleButton,
-    /// Liga/desliga as legendas no menu do player.
-    check_legendas: gtk::CheckButton,
-    /// Mostra/oculta o vídeo quando o usuário está lendo os comentários.
-    botao_video: gtk::Button,
-    icone_video: gtk::Image,
-    icone_tela_cheia: gtk::Image,
-    /// Verdadeiro enquanto o usuário arrasta a barra de posição; nesse
-    /// intervalo os eventos do mpv não reposicionam o controle.
-    ajustando: Rc<Cell<bool>>,
+#[derive(QObject, Default)]
+struct Backend {
+    base: qt_base_class!(trait QObject),
+
+    cabecalho: qt_property!(QString; NOTIFY cabecalho_changed),
+    cabecalho_changed: qt_signal!(),
+    estado: qt_property!(QString; NOTIFY estado_changed),
+    estado_changed: qt_signal!(),
+    estado_erro: qt_property!(bool; NOTIFY estado_erro_changed),
+    estado_erro_changed: qt_signal!(),
+    modo_conteudo: qt_property!(QString; NOTIFY modo_conteudo_changed),
+    modo_conteudo_changed: qt_signal!(),
+    tem_mais: qt_property!(bool; NOTIFY tem_mais_changed),
+    tem_mais_changed: qt_signal!(),
+    nav_ativo: qt_property!(QString; NOTIFY nav_ativo_changed),
+    nav_ativo_changed: qt_signal!(),
+    barra_recolhida: qt_property!(bool; NOTIFY barra_recolhida_changed),
+    barra_recolhida_changed: qt_signal!(),
+    modo_player: qt_property!(bool; NOTIFY modo_player_changed),
+    modo_player_changed: qt_signal!(),
+    video_recolhido: qt_property!(bool; NOTIFY video_recolhido_changed),
+    video_recolhido_changed: qt_signal!(),
+    video_visivel: qt_property!(bool; NOTIFY video_visivel_changed),
+    video_visivel_changed: qt_signal!(),
+    barra_visivel: qt_property!(bool; NOTIFY barra_visivel_changed),
+    barra_visivel_changed: qt_signal!(),
+    texto_busca: qt_property!(QString; NOTIFY texto_busca_changed),
+    texto_busca_changed: qt_signal!(),
+    sugestoes_visiveis: qt_property!(bool; NOTIFY sugestoes_visiveis_changed),
+    sugestoes_visiveis_changed: qt_signal!(),
+    toast_texto: qt_property!(QString; NOTIFY toast_texto_changed),
+    toast_texto_changed: qt_signal!(),
+    toast_seq: qt_property!(i32; NOTIFY toast_seq_changed),
+    toast_seq_changed: qt_signal!(),
+    dialogo_aberto: qt_property!(QString; NOTIFY dialogo_aberto_changed),
+    dialogo_aberto_changed: qt_signal!(),
+    tela_cheia: qt_property!(bool; NOTIFY tela_cheia_changed),
+    tela_cheia_changed: qt_signal!(),
+    miniaturas_versao: qt_property!(i32; NOTIFY miniaturas_versao_changed),
+    miniaturas_versao_changed: qt_signal!(),
+    historico_visivel: qt_property!(bool; NOTIFY historico_visivel_changed),
+    historico_visivel_changed: qt_signal!(),
+    foco_busca_seq: qt_property!(i32; NOTIFY foco_busca_seq_changed),
+    foco_busca_seq_changed: qt_signal!(),
+    historico_limpar_seq: qt_property!(i32; NOTIFY historico_limpar_seq_changed),
+    historico_limpar_seq_changed: qt_signal!(),
+
+    itens_json: qt_property!(QString; NOTIFY itens_json_changed),
+    itens_json_changed: qt_signal!(),
+    filtros_json: qt_property!(QString; NOTIFY filtros_json_changed),
+    filtros_json_changed: qt_signal!(),
+    canal_json: qt_property!(QString; NOTIFY canal_json_changed),
+    canal_json_changed: qt_signal!(),
+    player_json: qt_property!(QString; NOTIFY player_json_changed),
+    player_json_changed: qt_signal!(),
+    detalhes_json: qt_property!(QString; NOTIFY detalhes_json_changed),
+    detalhes_json_changed: qt_signal!(),
+    comentarios_json: qt_property!(QString; NOTIFY comentarios_json_changed),
+    comentarios_json_changed: qt_signal!(),
+    lateral_json: qt_property!(QString; NOTIFY lateral_json_changed),
+    lateral_json_changed: qt_signal!(),
+    sugestoes_json: qt_property!(QString; NOTIFY sugestoes_json_changed),
+    sugestoes_json_changed: qt_signal!(),
+    dialogo_json: qt_property!(QString; NOTIFY dialogo_json_changed),
+    dialogo_json_changed: qt_signal!(),
+
+    iniciar: qt_method!(fn(&mut self)),
+    buscar: qt_method!(fn(&mut self, termo: QString)),
+    texto_busca_editado: qt_method!(fn(&mut self, texto: QString)),
+    mostrar_sugestoes: qt_method!(fn(&mut self)),
+    fechar_sugestoes: qt_method!(fn(&mut self)),
+    aceitar_sugestao: qt_method!(fn(&mut self, texto: QString)),
+    remover_busca_recente: qt_method!(fn(&mut self, texto: QString)),
+    carregar_tendencias: qt_method!(fn(&mut self)),
+    carregar_mais: qt_method!(fn(&mut self)),
+    alternar_barra_lateral: qt_method!(fn(&mut self)),
+    abrir_video: qt_method!(fn(&mut self, url: QString, titulo: QString, canal: QString)),
+    abrir_canal: qt_method!(fn(&mut self, canal_id: QString)),
+    abrir_playlist: qt_method!(fn(&mut self, lista: QString)),
+    abrir_canal_atual: qt_method!(fn(&mut self)),
+    mostrar_uploads_canal: qt_method!(fn(&mut self)),
+    mostrar_populares_canal: qt_method!(fn(&mut self)),
+    mostrar_playlists_canal: qt_method!(fn(&mut self)),
+    mostrar_secoes_canal: qt_method!(fn(&mut self)),
+    inscrever_canal_atual: qt_method!(fn(&mut self)),
+    recomecar_video: qt_method!(fn(&mut self)),
+    alternar_pausa: qt_method!(fn(&mut self)),
+    alternar_mudo: qt_method!(fn(&mut self)),
+    definir_autoplay: qt_method!(fn(&mut self, ativo: bool)),
+    definir_legendas: qt_method!(fn(&mut self, ativo: bool)),
+    abrir_dialogo_legendas: qt_method!(fn(&mut self)),
+    definir_idioma_legenda: qt_method!(fn(&mut self, codigo: QString)),
+    rolar_comentarios: qt_method!(fn(&mut self, valor: f64)),
+    alternar_video: qt_method!(fn(&mut self)),
+    iniciar_ajuste_barra: qt_method!(fn(&mut self)),
+    finalizar_ajuste_barra: qt_method!(fn(&mut self, segundos: f64)),
+    ajustar_volume: qt_method!(fn(&mut self, delta: f64)),
+    definir_volume: qt_method!(fn(&mut self, valor: f64)),
+    mover: qt_method!(fn(&mut self, segundos: f64)),
+    buscar_relativo: qt_method!(fn(&mut self, segundos: f64)),
+    pular_atras: qt_method!(fn(&mut self)),
+    pular_frente: qt_method!(fn(&mut self)),
+    ir_para: qt_method!(fn(&mut self, segundos: f64)),
+    ir_para_capitulo: qt_method!(fn(&mut self, segundos: f64)),
+    definir_pulo_segundos: qt_method!(fn(&mut self, segundos: i32)),
+    parar: qt_method!(fn(&mut self)),
+    definir_qualidade: qt_method!(fn(&mut self, qualidade: QString)),
+    definir_velocidade: qt_method!(fn(&mut self, velocidade: f64)),
+    alternar_repeticao: qt_method!(fn(&mut self, ativa: bool)),
+    alternar_sponsorblock: qt_method!(fn(&mut self)),
+    alternar_tela_cheia: qt_method!(fn(&mut self)),
+    sincronizar_tela_cheia: qt_method!(fn(&mut self, cheia: bool)),
+    definir_geometria_video:
+        qt_method!(fn(&mut self, x: f64, y: f64, largura: f64, altura: f64, escala: f64)),
+    mostrar_fila: qt_method!(fn(&mut self)),
+    adicionar_fila: qt_method!(fn(&mut self, id: QString)),
+    enfileirar_atual: qt_method!(fn(&mut self)),
+    remover_fila: qt_method!(fn(&mut self, id: QString)),
+    mover_fila: qt_method!(fn(&mut self, id: QString, para_cima: bool)),
+    limpar_fila: qt_method!(fn(&mut self)),
+    mostrar_historico: qt_method!(fn(&mut self)),
+    filtrar_historico: qt_method!(fn(&mut self, texto: QString)),
+    remover_do_historico: qt_method!(fn(&mut self, id: QString)),
+    abrir_limpar_historico: qt_method!(fn(&mut self)),
+    confirmar_limpar_historico: qt_method!(fn(&mut self)),
+    mostrar_inscricoes: qt_method!(fn(&mut self)),
+    mostrar_videos_inscricoes: qt_method!(fn(&mut self)),
+    mostrar_feed_inscricao:
+        qt_method!(fn(&mut self, nome: QString, feed: QString, canal_id: QString)),
+    remover_inscricao_pagina: qt_method!(fn(&mut self, id: QString)),
+    abrir_gerenciar_inscricoes: qt_method!(fn(&mut self)),
+    definir_filtro_ordem: qt_method!(fn(&mut self, valor: QString)),
+    definir_filtro_duracao: qt_method!(fn(&mut self, valor: QString)),
+    definir_filtro_ao_vivo: qt_method!(fn(&mut self, ativo: bool)),
+    definir_filtro_definicao: qt_method!(fn(&mut self, valor: QString)),
+    definir_filtro_legenda: qt_method!(fn(&mut self, ativo: bool)),
+    definir_filtro_incorporavel: qt_method!(fn(&mut self, ativo: bool)),
+    definir_filtro_tipo: qt_method!(fn(&mut self, valor: QString)),
+    definir_filtro_periodo: qt_method!(fn(&mut self, valor: QString)),
+    definir_categoria_indice: qt_method!(fn(&mut self, indice: i32)),
+    tocar_fila: qt_method!(fn(&mut self)),
+    alternar_descricao: qt_method!(fn(&mut self)),
+    carregar_mais_comentarios: qt_method!(fn(&mut self)),
+    definir_ordem_comentarios: qt_method!(fn(&mut self, ordem: QString)),
+    carregar_respostas_comentario: qt_method!(fn(&mut self, id: QString)),
+    abrir_configuracoes: qt_method!(fn(&mut self)),
+    salvar_regiao_idioma: qt_method!(fn(&mut self, regiao: QString, idioma: QString)),
+    abrir_pasta_config: qt_method!(fn(&mut self)),
+    abrir_uso_api: qt_method!(fn(&mut self)),
+    abrir_diagnostico: qt_method!(fn(&mut self)),
+    copiar_diagnostico: qt_method!(fn(&mut self)),
+    abrir_como_atualizar: qt_method!(fn(&mut self)),
+    abrir_sobre: qt_method!(fn(&mut self)),
+    abrir_atalhos: qt_method!(fn(&mut self)),
+    fechar_dialogo: qt_method!(fn(&mut self)),
+    adicionar_inscricao_dialogo: qt_method!(fn(&mut self, url: QString)),
+    remover_inscricao_dialogo: qt_method!(fn(&mut self, id: QString)),
+    retomar_continuar: qt_method!(fn(&mut self)),
+    retomar_inicio: qt_method!(fn(&mut self)),
+    abrir_log_mpv: qt_method!(fn(&mut self)),
+    sair: qt_method!(fn(&mut self)),
+    caminho_miniatura: qt_method!(fn(&self, id: QString) -> QString),
+
+    d: Dados,
 }
 
-#[derive(Debug)]
-enum Mensagem {
-    Buscar(String),
-    /// Texto do campo de busca mudou (dispara o autocomplete).
-    TextoBusca(String),
-    /// Campo de busca ganhou foco: reabre o dropdown sem nova requisição.
-    MostrarSugestoes,
-    /// Fecha o dropdown (clique fora, perda de foco ou Esc).
-    FecharSugestoes,
-    /// Resposta do autocomplete remoto.
-    SugestoesRecebidas {
-        geracao: u64,
-        termo: String,
-        sugestoes: Result<Vec<String>, Erro>,
-    },
-    /// Uma sugestão foi escolhida (clique ou teclado).
-    AceitarSugestao(String),
-    /// Remove uma busca do histórico local.
-    RemoverBuscaRecente(String),
-    /// Carrega as tendências do Brasil.
-    CarregarTendencias,
-    Resultados {
-        geracao: u64,
-        videos: Result<(Vec<VideoResumo>, Option<String>), Erro>,
-        anexar: bool,
-    },
-    MiniaturasProntas {
-        geracao: u64,
-    },
-    CarregarMais,
-    /// Recalcula colunas quando a largura da grade muda.
-    ReflowGrade,
-    /// Alterna a barra lateral entre expandida e recolhida.
-    AlternarBarraLateral,
-    AbrirVideo {
-        url: String,
-        titulo: String,
-        canal: Option<String>,
-    },
-    /// Abre o vídeo no player, opcionalmente a partir de uma posição em segundos.
-    IniciarVideo {
-        url: String,
-        titulo: String,
-        canal: Option<String>,
-        inicio: Option<f64>,
-        /// Tentativa atual de reprodução (0 = primeira; usado no retry automático).
-        tentativa: u8,
-    },
-    /// Volta o vídeo atual ao início e descarta a posição salva.
-    RecomecarVideo,
-    Reproducao {
-        titulo: String,
-        resultado: Result<(), Erro>,
-    },
-    AlternarPausa,
-    AlternarMudo,
-    AlternarAutoplay(bool),
-    /// Liga/desliga as legendas no vídeo atual.
-    AlternarLegendas(bool),
-    /// Abre o diálogo com as faixas de legenda disponíveis.
-    AbrirDialogoLegendas,
-    /// Resposta assíncrona da listagem de faixas de legenda.
-    LegendasDisponiveis {
-        geracao: u64,
-        legendas: Result<Vec<ytdlp::LegendaIdioma>, Erro>,
-    },
-    /// Define o idioma da legenda (`None` = automático).
-    DefinirIdiomaLegenda(Option<String>),
-    /// Legendas baixadas pelo yt-dlp, prontas para aplicar no mpv.
-    LegendasCarregadas {
-        geracao: u64,
-        resultado: Result<ytdlp::ResultadoLegendas, Erro>,
-    },
-    /// Resultado da aplicação das legendas no mpv.
-    LegendasAplicadas {
-        geracao: u64,
-        rotulo: String,
-        resultado: Result<(), Erro>,
-    },
-    /// Rolagem do painel de comentários (valor do ajuste vertical).
-    RolagemComentarios(f64),
-    /// Mostra ou oculta o vídeo para dar lugar aos comentários.
-    AlternarVideo,
-    /// Reexibe a janela X11 do vídeo após a animação de abertura.
-    MostrarVideo,
-    AlternarTelaCheia,
-    AtualizarTelaCheia,
-    AjustarVideo,
-    AjustarVolume(f64),
-    Mover(f64),
-    IrPara(f64),
-    Volume(f64),
-    Parar,
-    Controle(Result<(), Erro>),
-    Parada(Result<(), Erro>),
-    Evento(EventoPlayer),
-    SponsorBlock {
-        video_id: String,
-        segmentos: Vec<sponsorblock::Segmento>,
-    },
-    AlternarSponsorBlock,
-    /// Abre a seção da fila manual ("Assistir depois").
-    MostrarFila,
-    /// Enfileira um vídeo em "Assistir depois".
-    AdicionarFila(Box<VideoResumo>),
-    /// Enfileira o vídeo atual a partir do menu do player.
-    EnfileirarAtual,
-    RemoverFila(String),
-    MoverFila {
-        id: String,
-        para_cima: bool,
-    },
-    LimparFila,
-    MostrarHistorico,
-    /// Filtra os cartões do histórico por título/canal, sem reconstruir a grade.
-    FiltrarHistorico(String),
-    /// Remove um vídeo do histórico e recarrega a lista.
-    RemoverDoHistorico(String),
-    /// Apaga todo o histórico.
-    LimparHistorico,
-    MostrarInscricoes,
-    /// Feed agregado dos vídeos recentes de todos os canais inscritos.
-    MostrarVideosInscricoes,
-    MostrarFeedInscricao {
-        nome: String,
-        feed: String,
-        canal_id: String,
-    },
-    GerenciarInscricoes,
-    /// Inscrições foram adicionadas ou removidas no diálogo de gerenciamento.
-    InscricoesAlteradas,
-    DefinirFiltroOrdem(String),
-    DefinirFiltroDuracao(String),
-    DefinirFiltroAoVivo(bool),
-    DefinirFiltroDefinicao(String),
-    DefinirFiltroLegenda(bool),
-    DefinirFiltroIncorporavel(bool),
-    DefinirFiltroTipo(String),
-    DefinirFiltroPeriodo(String),
-    DefinirCategoriaIndice(u32),
-    /// Aviso não bloqueante vindo de uma thread (por exemplo, cota da API).
-    Aviso(String),
-    CategoriasCarregadas(Vec<youtube::CategoriaVideo>),
-    TocarFila,
-    AbrirCanal(String),
-    AbrirPlaylist(String),
-    AbrirConfiguracoes,
-    DefinirRegiaoIdioma {
-        regiao: String,
-        idioma: String,
-    },
-    MostrarUploadsCanal,
-    MostrarPopularesCanal,
-    MostrarPlaylistsCanal,
-    MostrarSecoesCanal,
-    SecoesCanalCarregadas {
-        geracao: u64,
-        secoes: Result<Vec<youtube::SecaoCanal>, String>,
-    },
-    InscreverCanalAtual,
-    ResultadosCanais {
-        geracao: u64,
-        canais: Vec<youtube::CanalResumo>,
-        proxima_pagina: Option<String>,
-        anexar: bool,
-    },
-    ResultadosPlaylistsBusca {
-        geracao: u64,
-        playlists: Vec<youtube::PlaylistResumo>,
-        proxima_pagina: Option<String>,
-        anexar: bool,
-    },
-    PlaylistsCanalCarregadas {
-        geracao: u64,
-        canal_id: String,
-        playlists: Result<(Vec<youtube::PlaylistResumo>, Option<String>), String>,
-        anexar: bool,
-    },
-    CabecalhoCanal(youtube::CanalResumo),
-    AvatarCanalCarregado {
-        canal_id: String,
-        caminho: std::path::PathBuf,
-    },
-    CanalUploadsProntos {
-        geracao: u64,
-        canal_id: String,
-        uploads_playlist: String,
-        videos: Vec<VideoResumo>,
-        proxima_pagina: Option<String>,
-    },
-    TituloCabecalho {
-        geracao: u64,
-        texto: String,
-    },
-    DefinirQualidade(String),
-    DefinirVelocidade(f64),
-    AlternarRepeticao(bool),
-    BuscarRelativo(f64),
-    PularAtras,
-    PularFrente,
-    DefinirPuloSegundos(u32),
-    DetalhesVideoCarregados {
-        id: String,
-        video: Box<Option<VideoResumo>>,
-    },
-    ComentariosCarregados {
-        id: String,
-        comentarios: Result<youtube::PaginaComentarios, String>,
-        anexar: bool,
-    },
-    CarregarMaisComentarios,
-    DefinirOrdemComentarios(String),
-    CarregarRespostasComentario(String),
-    RespostasComentarioCarregadas {
-        id_comentario: String,
-        respostas: Result<youtube::PaginaComentarios, String>,
-        anexar: bool,
-    },
-    AlternarDescricao,
-    AbrirCanalAtual,
-    VoltarLista,
-    BuscarAtualizacao,
-    MostrarUsoApi,
-    MostrarDiagnostico,
-}
-
-impl SimpleComponent for JanelaPrincipal {
-    type Init = ();
-    type Input = Mensagem;
-    type Output = ();
-    type Root = gtk::ApplicationWindow;
-    type Widgets = ();
-    fn init_root() -> Self::Root {
-        gtk::ApplicationWindow::builder()
-            .title("RustTube")
-            .default_width(1280)
-            .default_height(700)
-            .build()
+impl Backend {
+    fn atualizar_estado(&mut self, texto: &str, erro: bool) {
+        let texto = QString::from(texto);
+        if self.estado != texto {
+            self.estado = texto;
+            self.estado_changed();
+        }
+        if self.estado_erro != erro {
+            self.estado_erro = erro;
+            self.estado_erro_changed();
+        }
     }
 
-    fn init(
-        _init: Self::Init,
-        root: Self::Root,
-        sender: ComponentSender<Self>,
-    ) -> ComponentParts<Self> {
-        instalar_estilo();
-        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    fn mostrar_erro(&mut self, prefixo: &str, erro: &Erro) {
+        let mut texto = format!("{prefixo}: {erro}");
+        if let Some(dica) = ytdlp::dica_para_erro(erro) {
+            texto.push(' ');
+            texto.push_str(dica);
+        }
+        self.atualizar_estado(&texto, true);
+        eprintln!("{prefixo}: {erro}");
+    }
 
-        root.add_css_class("janela");
-        // Abre maximizado (como o YouTube), mas o gerenciador de janelas
-        // continua cuidando de fechar, minimizar e restaurar.
-        root.maximize();
-        let (widgets, barra) = montar(&root, &sender);
+    fn mostrar_toast(&mut self, texto: &str) {
+        self.toast_texto = QString::from(texto);
+        self.toast_texto_changed();
+        self.toast_seq = self.toast_seq.wrapping_add(1);
+        self.toast_seq_changed();
+    }
+
+    fn salvar_preferencias(&self) {
+        let _ = biblioteca::salvar_preferencias(&biblioteca::Preferencias {
+            volume: Some(self.d.volume_atual),
+            sponsorblock: Some(self.d.sponsorblock_ativo),
+            regiao: Some(self.d.regiao.clone()),
+            idioma: Some(self.d.idioma.clone()),
+            autoplay: Some(self.d.autoplay_ativo),
+            qualidade: Some(self.d.qualidade.clone()),
+            velocidade: Some(self.d.velocidade),
+            repetir: Some(self.d.repetir),
+            barra_lateral_recolhida: Some(self.barra_recolhida),
+            pulo_segundos: Some(self.d.pulo_segundos),
+            ordem_busca: Some(self.d.ordem_busca.clone()),
+            duracao_busca: Some(self.d.duracao_busca.clone()),
+            ao_vivo_busca: Some(self.d.ao_vivo_busca),
+            definicao_busca: Some(self.d.definicao_busca.clone()),
+            legenda_busca: Some(self.d.legenda_busca),
+            incorporavel_busca: Some(self.d.incorporavel_busca),
+            periodo_busca: Some(self.d.periodo_busca.clone()),
+            legendas: Some(self.d.legendas_ativo),
+            legenda_idioma: self.d.legenda_idioma.clone(),
+        });
+    }
+
+    /// Cria um callback seguro para voltar à thread do Qt a partir de outra thread.
+    fn retorno<T, F>(&self, f: F) -> impl Fn(T) + Send + Sync + Clone + 'static
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Backend, T) + 'static,
+    {
+        #[allow(clippy::borrow_deref_ref)]
+        let qptr = QPointer::from(&*self);
+        let mut f = Some(f);
+        queued_callback(move |valor: T| {
+            if let Some(pinned) = qptr.as_pinned() {
+                let mut backend = pinned.borrow_mut();
+                if let Some(func) = f.take() {
+                    func(&mut backend, valor);
+                }
+            }
+        })
+    }
+
+    fn agendar<F>(&self, milissegundos: u64, f: F)
+    where
+        F: FnOnce(&mut Backend) + 'static,
+    {
+        #[allow(clippy::borrow_deref_ref)]
+        let qptr = QPointer::from(&*self);
+        let mut f = Some(f);
+        let retorno = queued_callback(move |()| {
+            if let Some(pinned) = qptr.as_pinned() {
+                let mut backend = pinned.borrow_mut();
+                if let Some(func) = f.take() {
+                    func(&mut backend);
+                }
+            }
+        });
+        single_shot(Duration::from_millis(milissegundos), move || {
+            retorno(());
+        });
+    }
+
+    fn executar_controle<F>(&mut self, acao: F)
+    where
+        F: FnOnce() -> Result<(), Erro> + Send + 'static,
+    {
+        let retorno = self.retorno(|b, resultado: Result<(), Erro>| {
+            if let Err(erro) = resultado {
+                b.mostrar_erro("Falha no player", &erro);
+            }
+        });
+        thread::spawn(move || {
+            let resultado = acao();
+            retorno(resultado);
+        });
+    }
+
+    fn iniciar_impl(&mut self) {
+        if self.d.iniciado {
+            return;
+        }
+        self.d.iniciado = true;
 
         let prefs = biblioteca::carregar_preferencias();
         let volume_inicial = prefs.volume.unwrap_or(100.0).clamp(0.0, 130.0);
-        let sponsor_ativo = prefs.sponsorblock.unwrap_or(true);
-        let autoplay_ativo = prefs.autoplay.unwrap_or(true);
-        let regiao = prefs.regiao.clone().unwrap_or_else(|| "BR".to_string());
-        let idioma = prefs.idioma.clone().unwrap_or_else(|| "pt_BR".to_string());
-        let qualidade = normalizar_qualidade(
-            &prefs
-                .qualidade
-                .clone()
-                .unwrap_or_else(|| "auto".to_string()),
-        )
-        .to_string();
-        let velocidade = prefs.velocidade.unwrap_or(1.0).clamp(0.25, 3.0);
-        let repetir = prefs.repetir.unwrap_or(false);
-        let pulo_segundos = match prefs.pulo_segundos.unwrap_or(5) {
+        self.d.sponsorblock_ativo = prefs.sponsorblock.unwrap_or(true);
+        self.d.autoplay_ativo = prefs.autoplay.unwrap_or(true);
+        self.d.regiao = prefs.regiao.clone().unwrap_or_else(|| "BR".to_string());
+        self.d.idioma = prefs.idioma.clone().unwrap_or_else(|| "pt_BR".to_string());
+        self.d.qualidade =
+            normalizar_qualidade(prefs.qualidade.as_deref().unwrap_or("auto")).to_string();
+        self.d.velocidade = prefs.velocidade.unwrap_or(1.0).clamp(0.25, 3.0);
+        self.d.repetir = prefs.repetir.unwrap_or(false);
+        self.d.pulo_segundos = match prefs.pulo_segundos.unwrap_or(5) {
             10 => 10,
             15 => 15,
             30 => 30,
             _ => 5,
         };
-        let legendas_ativo = prefs.legendas.unwrap_or(false);
-        let legenda_idioma = prefs.legenda_idioma.clone();
-        barra.volume.set_value(volume_inicial);
-        barra.autoplay.set_active(autoplay_ativo);
-        barra.check_legendas.set_active(legendas_ativo);
-
-        let mut model = JanelaPrincipal {
-            cabecalho: "Em alta no Brasil".to_string(),
-            geracao: 0,
-            topo: widgets.topo,
-            grade: widgets.grade,
-            rolagem: widgets.rolagem,
-            estado: widgets.estado,
-            filtros: widgets.filtros,
-            historico_barra: widgets.historico_barra,
-            historico_busca: widgets.historico_busca,
-            categorias_dropdown: widgets.categorias_dropdown.clone(),
-            cabecalho_canal: widgets.cabecalho_canal,
-            canal_avatar: widgets.canal_avatar,
-            canal_avatar_imagem: widgets.canal_avatar_imagem,
-            canal_titulo: widgets.canal_titulo,
-            canal_detalhe: widgets.canal_detalhe,
-            canal_descricao: widgets.canal_descricao,
-            botao_inscrever_canal: widgets.botao_inscrever_canal,
-            coluna_direita: widgets.coluna_direita,
-            titulo_lateral: widgets.titulo_lateral,
-            lista_lateral: widgets.lista_lateral,
-            modo_player: false,
-            barra,
-            video_atual: None,
-            video_hist_id: None,
-            video_atual_resumo: None,
-            posicao_atual: None,
-            ultima_gravacao_posicao: std::time::Instant::now(),
-            tentativas_reproducao: 0,
-            url_atual: None,
-            legendas_ativo,
-            legenda_idioma,
-            geracao_legendas: 0,
-            geracao_lista_legendas: 0,
-            canal_atual: None,
-            canal_atual_uploads: None,
-            modo_playlists_canal: false,
-            modo_inscricoes: false,
-            observador_player: None,
-            modo_fila: false,
-            segmentos: Vec::new(),
-            ultimo_salto: None,
-            janela: root.clone(),
-            area_video: widgets.area_video,
-            revelador_video: widgets.revelador_video,
-            video_embutido: None,
-            video_recolhido: Cell::new(false),
-            video_ocioso: Cell::new(true),
-            painel_assistindo: widgets.painel_assistindo,
-            detalhe_titulo: widgets.detalhe_titulo,
-            detalhe_meta: widgets.detalhe_meta,
-            detalhe_curtidas: widgets.detalhe_curtidas,
-            detalhe_descricao: widgets.detalhe_descricao,
-            capitulos_box: widgets.capitulos_box,
-            capitulos: Vec::new(),
-            capitulo_ativo_indice: None,
-            comentarios_status: widgets.comentarios_status,
-            comentarios_box: widgets.comentarios_box,
-            botao_mais_comentarios: widgets.botao_mais_comentarios,
-            descricao_completa: String::new(),
-            descricao_expandida: false,
-            botao_toggle_descricao: widgets.botao_toggle_descricao,
-            comentarios_proxima_pagina: None,
-            comentarios_ordem: "relevance".to_string(),
-            caixas_respostas: std::collections::HashMap::new(),
-            proximas_paginas_respostas: std::collections::HashMap::new(),
-            volume_atual: volume_inicial,
-            volume_antes_mudo: if volume_inicial > 0.0 {
-                volume_inicial
-            } else {
-                100.0
-            },
-            sponsorblock_ativo: sponsor_ativo,
-            consulta: Consulta::Tendencias,
-            proxima_pagina: None,
-            videos: Vec::new(),
-            miniaturas: Vec::new(),
-            cartoes: Vec::new(),
-            colunas: COLUNAS_PADRAO,
-            altura_miniatura: 0,
-            fotos_aplicadas: Rc::new(RefCell::new(Vec::new())),
-            geracao_miniaturas: Rc::new(Cell::new(0)),
-            carregando_mais_geracao: 0,
-            barra_lateral: widgets.barra_lateral.clone(),
-            rotulos_laterais: widgets.rotulos_laterais.clone(),
-            nav_inicio: widgets.nav_inicio.clone(),
-            nav_inscricoes: widgets.nav_inscricoes.clone(),
-            nav_fila: widgets.nav_fila.clone(),
-            nav_historico: widgets.nav_historico.clone(),
-            barra_lateral_recolhida: prefs.barra_lateral_recolhida.unwrap_or(false),
-            botao_mais: widgets.botao_mais,
-            carregando_mais: false,
-            ordem_busca: prefs
-                .ordem_busca
-                .clone()
-                .unwrap_or_else(|| "relevance".to_string()),
-            duracao_busca: prefs
-                .duracao_busca
-                .clone()
-                .unwrap_or_else(|| "any".to_string()),
-            ao_vivo_busca: prefs.ao_vivo_busca.unwrap_or(false),
-            definicao_busca: prefs
-                .definicao_busca
-                .clone()
-                .unwrap_or_else(|| "any".to_string()),
-            legenda_busca: prefs.legenda_busca.unwrap_or(false),
-            incorporavel_busca: prefs.incorporavel_busca.unwrap_or(false),
-            tipo_busca: "video".to_string(),
-            periodo_busca: prefs
-                .periodo_busca
-                .clone()
-                .unwrap_or_else(|| "any".to_string()),
-            categoria: None,
-            categorias_ids: Vec::new(),
-            fila: Vec::new(),
-            fila_manual: biblioteca::carregar_fila(),
-            regiao,
-            idioma,
-            posicao_rolagem: 0.0,
-            autoplay_ativo,
-            qualidade,
-            velocidade,
-            repetir,
-            pulo_segundos,
-            ultimo_pulo_em: std::time::Instant::now() - std::time::Duration::from_secs(1),
-            entrada_busca: widgets.entrada_busca,
-            sugestoes_popover: widgets.sugestoes_popover,
-            sugestoes_lista: widgets.sugestoes_lista,
-            sugestoes_textos: widgets.sugestoes_textos,
-            sugestoes: Vec::new(),
-            geracao_sugestoes: 0,
-            texto_suprimido: None,
-            debounce_sugestoes: Rc::new(Cell::new(None)),
-            toasts: widgets.toasts,
+        self.d.legendas_ativo = prefs.legendas.unwrap_or(false);
+        self.d.legenda_idioma = prefs.legenda_idioma.clone();
+        self.d.volume_atual = volume_inicial;
+        self.d.volume_antes_mudo = if volume_inicial > 0.0 {
+            volume_inicial
+        } else {
+            100.0
         };
+        self.barra_recolhida = prefs.barra_lateral_recolhida.unwrap_or(false);
+        self.barra_recolhida_changed();
+        self.d.ordem_busca = prefs
+            .ordem_busca
+            .clone()
+            .unwrap_or_else(|| "relevance".to_string());
+        self.d.duracao_busca = prefs
+            .duracao_busca
+            .clone()
+            .unwrap_or_else(|| "any".to_string());
+        self.d.ao_vivo_busca = prefs.ao_vivo_busca.unwrap_or(false);
+        self.d.definicao_busca = prefs
+            .definicao_busca
+            .clone()
+            .unwrap_or_else(|| "any".to_string());
+        self.d.legenda_busca = prefs.legenda_busca.unwrap_or(false);
+        self.d.incorporavel_busca = prefs.incorporavel_busca.unwrap_or(false);
+        self.d.periodo_busca = prefs
+            .periodo_busca
+            .clone()
+            .unwrap_or_else(|| "any".to_string());
+        self.d.fila_manual = biblioteca::carregar_fila();
 
-        // Fecha as sugestões quando a janela perde o foco (autohide desligado).
-        let sender_ativo = sender.clone();
-        model
-            .janela
-            .connect_notify_local(Some("is-active"), move |janela, _| {
-                if !janela.is_active() {
-                    let _ = sender_ativo.input_sender().send(Mensagem::FecharSugestoes);
-                }
-            });
-
-        // Mantém ícone e layout sincronizados com a tela cheia (inclusive F11).
-        let sender_fs = sender.clone();
-        model
-            .janela
-            .connect_notify_local(Some("fullscreened"), move |_, _| {
-                let _ = sender_fs.input_sender().send(Mensagem::AtualizarTelaCheia);
-            });
-
-        // A alocação dos widgets não emite `notify::width`/`height` (essas não
-        // são propriedades do GtkWidget). O sinal de layout da GdkSurface avisa
-        // quando a janela muda de tamanho; o idle espera o GTK realocar os filhos
-        // antes de medir a área do vídeo e a grade.
-        let sender_layout = sender.clone();
-        root.connect_realize(move |janela| {
-            let Some(surface) = janela.surface() else {
-                return;
-            };
-            let sender_layout = sender_layout.clone();
-            surface.connect_layout(move |_, _, _| {
-                let sender = sender_layout.clone();
-                gtk::glib::timeout_add_local_once(Duration::from_millis(30), move || {
-                    let _ = sender.input_sender().send(Mensagem::AjustarVideo);
-                    let _ = sender.input_sender().send(Mensagem::ReflowGrade);
-                });
-            });
-        });
-
-        let sender_eventos = sender.clone();
-        model.observador_player = Some(player::iniciar_observador(move |evento| {
-            // Ignora eventos se o componente já foi encerrado (evita panic).
-            let _ = sender_eventos.input_sender().send(Mensagem::Evento(evento));
-        }));
-
-        let _ = sender.input_sender().send(Mensagem::CarregarTendencias);
-
-        model.aplicar_estado_barra_lateral();
-
-        // Atalhos de teclado estilo YouTube (ativos quando não está digitando).
-        let controller = gtk::EventControllerKey::new();
-        let sender_keys = sender.clone();
-        let janela_keys = root.clone();
-        controller.connect_key_pressed(move |_, key, _keycode, state| {
-            if let Some(foco) = gtk::prelude::GtkWindowExt::focus(&janela_keys) {
-                if foco.is::<gtk::Text>()
-                    || foco.is::<gtk::Editable>()
-                    || foco.is::<gtk::SpinButton>()
-                {
-                    return gtk::glib::Propagation::Proceed;
-                }
-                // Evita conflito com ativação padrão de botões/menus por teclado.
-                if foco.is::<gtk::Button>()
-                    || foco.is::<gtk::ToggleButton>()
-                    || foco.is::<gtk::MenuButton>()
-                {
-                    // Permite atalhos de mídia mesmo com foco em botão.
-                    // (Space/Enter continuam podendo ativar o botão via GTK.)
-                }
-            }
-            if state.contains(gtk::gdk::ModifierType::CONTROL_MASK)
-                || state.contains(gtk::gdk::ModifierType::ALT_MASK)
-            {
-                return gtk::glib::Propagation::Proceed;
-            }
-            use gtk::gdk::Key;
-            match key {
-                Key::k | Key::K | Key::space => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::AlternarPausa);
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::j | Key::J => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::BuscarRelativo(-10.0));
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::l | Key::L => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::BuscarRelativo(10.0));
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::Left => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::PularAtras);
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::Right => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::PularFrente);
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::Up => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::AjustarVolume(5.0));
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::Down => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::AjustarVolume(-5.0));
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::m | Key::M => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::AlternarMudo);
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::f | Key::F => {
-                    enviar(&sender_keys, Mensagem::AlternarTelaCheia);
-                    return gtk::glib::Propagation::Stop;
-                }
-                Key::_0 | Key::KP_0 | Key::Home => {
-                    if crate::player::mpv_ativo() {
-                        enviar(&sender_keys, Mensagem::IrPara(0.0));
-                        return gtk::glib::Propagation::Stop;
-                    }
-                }
-                Key::End => {
-                    // sem duração conhecida aqui; ignora
-                }
-                _ => {}
-            }
-            gtk::glib::Propagation::Proceed
-        });
-        root.add_controller(controller);
-
-        // Carrega categorias da API em segundo plano (para filtro de tendências).
-        let sender_cat = sender.clone();
-        let idioma_categorias = model.idioma.clone();
-        std::thread::spawn(move || {
-            if let Ok(categorias) =
-                youtube::categorias_video(youtube::REGIAO_PADRAO, &idioma_categorias)
-            {
-                let _ = sender_cat
-                    .input_sender()
-                    .send(Mensagem::CategoriasCarregadas(categorias));
+        #[allow(clippy::borrow_deref_ref)]
+        let qptr = QPointer::from(&*self);
+        let retorno = queued_callback(move |evento: EventoPlayer| {
+            if let Some(pinned) = qptr.as_pinned() {
+                let mut backend = pinned.borrow_mut();
+                backend.receber_evento_player(evento);
             }
         });
+        self.d.observador_player = Some(player::iniciar_observador(retorno));
 
-        ComponentParts { model, widgets: () }
+        self.emitir_filtros();
+        self.emitir_player();
+        self.emitir_canal();
+        self.emitir_detalhes();
+        self.emitir_comentarios();
+        self.emitir_lateral();
+        self.emitir_sugestoes();
+        self.emitir_dialogo();
+
+        self.carregar_tendencias_impl();
+
+        // Carrega categorias da API em segundo plano.
+        let idioma = self.d.idioma.clone();
+        let retorno_cat = self.retorno(|b, categorias: Vec<youtube::CategoriaVideo>| {
+            b.d.categorias_ids = categorias.iter().map(|c| c.id.clone()).collect();
+            b.d.categorias = categorias;
+            b.d.categoria = None;
+            b.emitir_filtros();
+        });
+        thread::spawn(move || {
+            if let Ok(categorias) = youtube::categorias_video(youtube::REGIAO_PADRAO, &idioma) {
+                retorno_cat(categorias);
+            }
+        });
     }
 
-    fn update(&mut self, mensagem: Self::Input, sender: ComponentSender<Self>) {
-        self.processar(mensagem, sender);
+    fn caminho_miniatura_impl(&self, id: &str) -> String {
+        let caminho = youtube::caminho_miniatura(id);
+        if caminho.is_file() {
+            caminho.to_string_lossy().to_string()
+        } else {
+            String::new()
+        }
     }
 }
 
-/// Envia uma mensagem para o componente sem entrar em pânico caso ele já
-/// tenha sido encerrado (por exemplo, eventos atrasados do player).
-fn enviar(sender: &ComponentSender<JanelaPrincipal>, mensagem: Mensagem) {
-    let _ = sender.input_sender().send(mensagem);
+fn _manter_ajustes_em_uso() {
+    let _ = normalizar_qualidade("auto");
+    let _ = rotulo_qualidade("auto");
+    let _ = indice_qualidade("auto");
+    let _ = qualidade_do_indice(0);
+    let _ = rotulo_velocidade(1.0);
+    let _ = indice_velocidade(1.0);
+    let _ = velocidade_do_indice(0);
 }
+
+fn _manter_apoio_em_uso() {
+    let _ = (
+        colunas_para_largura(0),
+        realcar_html("", ""),
+        extrair_parametro_url("", ""),
+        inicial(""),
+        classe_avatar(0),
+        partes_meta(&VideoResumo {
+            id: String::new(),
+            titulo: String::new(),
+            canal: None,
+            canal_id: None,
+            duracao_segundos: None,
+            visualizacoes: None,
+            publicado_em: None,
+            ao_vivo: false,
+            url: String::new(),
+            miniatura: None,
+            descricao: None,
+            curtidas: None,
+            contagem_comentarios: None,
+            legendas: false,
+            hd: false,
+            incorporavel: None,
+            espectadores_ao_vivo: None,
+            restricao_regional: None,
+            idioma: None,
+            licenca: None,
+            categoria_id: None,
+            conteudo_sintetico: None,
+        }),
+        buscas_compativeis(""),
+        sugestoes::LIMITE_EXIBICAO,
+        formato::duracao(None),
+    );
+}
+
+qrc!(registrar_recursos,
+    "gui/qml" as "qml" {
+        "Main.qml",
+    },
+    "assets" as "qml/assets" {
+        "rustacean-play.png",
+    }
+);
 
 /// Abre a janela principal do RustTube.
 pub fn executar() -> Result<(), Erro> {
-    let programa = std::env::args()
-        .next()
-        .unwrap_or_else(|| "rusttube".to_string());
-    let app = RelmApp::new("br.rusttube.RustTube").with_args(vec![programa]);
-    app.run::<JanelaPrincipal>(());
+    registrar_recursos();
+    let backend = RefCell::new(Backend::default());
+    let mut engine = QmlEngine::new();
+    unsafe {
+        engine.set_object_property("backend".into(), QObjectPinned::new(&backend));
+    }
+    engine.load_url(QUrl::from(QString::from("qrc:/qml/Main.qml")));
+    engine.exec();
     Ok(())
 }
-
-mod ajustes;
-mod atualizacoes;
-mod barra;
-mod cartoes;
-mod construcao;
-mod dialogos;
-mod player_ui;
-mod resultados;
-mod sugestoes_ui;
-mod topo;
-
-use self::ajustes::*;
-use self::barra::*;
-use self::cartoes::*;
-use self::construcao::*;
-use self::dialogos::*;
-use self::sugestoes_ui::*;
-use self::topo::*;
