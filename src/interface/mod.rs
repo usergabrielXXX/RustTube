@@ -203,6 +203,16 @@ struct Dados {
     diagnostico_carregando: bool,
     diagnostico_copiado: bool,
     legendas_faixas: Vec<ytdlp::LegendaIdioma>,
+
+    download_url: String,
+    download_titulo: String,
+    download_destino: String,
+    download_modo: String,
+    download_qualidade: String,
+    download_status: String,
+    download_progresso: f64,
+    download_em_andamento: bool,
+    download_geracao: u64,
 }
 
 impl Default for Dados {
@@ -310,6 +320,16 @@ impl Default for Dados {
             diagnostico_carregando: false,
             diagnostico_copiado: false,
             legendas_faixas: Vec::new(),
+
+            download_url: String::new(),
+            download_titulo: String::new(),
+            download_destino: String::new(),
+            download_modo: "video".to_string(),
+            download_qualidade: "720".to_string(),
+            download_status: String::new(),
+            download_progresso: 0.0,
+            download_em_andamento: false,
+            download_geracao: 0,
         }
     }
 }
@@ -471,6 +491,11 @@ struct Backend {
     abrir_sobre: qt_method!(fn(&mut self)),
     abrir_atalhos: qt_method!(fn(&mut self)),
     fechar_dialogo: qt_method!(fn(&mut self)),
+    abrir_download_atual: qt_method!(fn(&mut self)),
+    definir_download_modo: qt_method!(fn(&mut self, modo: QString)),
+    definir_download_qualidade: qt_method!(fn(&mut self, qualidade: QString)),
+    definir_download_destino: qt_method!(fn(&mut self, destino: QString)),
+    iniciar_download: qt_method!(fn(&mut self)),
     adicionar_inscricao_dialogo: qt_method!(fn(&mut self, url: QString)),
     remover_inscricao_dialogo: qt_method!(fn(&mut self, id: QString)),
     retomar_continuar: qt_method!(fn(&mut self)),

@@ -903,6 +903,16 @@ impl Backend {
                 "carregando": self.d.diagnostico_carregando,
                 "status": if self.d.diagnostico_copiado { "Relatório copiado." } else { "" },
             }),
+            "download" => json!({
+                "url": self.d.download_url,
+                "titulo": self.d.download_titulo,
+                "destino": self.d.download_destino,
+                "modo": self.d.download_modo,
+                "qualidade": self.d.download_qualidade,
+                "status": self.d.download_status,
+                "progresso": self.d.download_progresso,
+                "em_andamento": self.d.download_em_andamento,
+            }),
             "sobre" => json!({
                 "nome": "RustTube",
                 "versao": env!("CARGO_PKG_VERSION"),

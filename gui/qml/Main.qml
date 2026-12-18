@@ -733,6 +733,7 @@ ApplicationWindow {
                             MenuItem { text: "Abrir canal"; onTriggered: backend.abrir_canal_atual() }
                             MenuItem { text: "Adicionar a Assistir depois"; onTriggered: backend.enfileirar_atual() }
                             MenuItem { text: "Tocar próximo da fila"; onTriggered: backend.tocar_fila() }
+                            MenuItem { text: "Baixar vídeo…"; onTriggered: backend.abrir_download_atual() }
                             MenuItem { text: "Começar do início"; onTriggered: backend.recomecar_video() }
                             MenuItem { text: "Abrir log do mpv"; onTriggered: backend.abrir_log_mpv() }
                             MenuItem { text: "Parar reprodução"; onTriggered: backend.parar() }
@@ -810,6 +811,7 @@ ApplicationWindow {
                                         Button { text: "Abrir canal"; onClicked: backend.abrir_canal_atual() }
                                         Button { text: "Assistir depois"; onClicked: backend.enfileirar_atual() }
                                         Button { text: "Tocar próximo"; onClicked: backend.tocar_fila() }
+                                        Button { text: "Baixar"; onClicked: backend.abrir_download_atual() }
                                     }
                                     Label { text: detalhes.descricao || ""; color: corTexto(); wrapMode: Text.Wrap; Layout.fillWidth: true }
                                     Button { text: detalhes.descricao_botao || "Mostrar mais"; visible: !!detalhes.descricao_longa; onClicked: backend.alternar_descricao() }
@@ -1390,6 +1392,91 @@ ApplicationWindow {
                             text: (modelData.selecionado ? "✓ " : "") + (modelData.rotulo || "") + " — " + (modelData.detalhe || "")
                             onClicked: backend.definir_idioma_legenda(modelData.codigo || "")
                         }
+                    }
+
+                    Label { visible: dialogoAberto === "download"; text: "Baixar vídeo"; color: corTexto(); font.pixelSize: 20; font.bold: true }
+                    Label { visible: dialogoAberto === "download"; text: dialogo.titulo || ""; color: corTexto(); wrapMode: Text.Wrap; Layout.fillWidth: true }
+                    Label { visible: dialogoAberto === "download"; text: dialogo.url || ""; color: corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: 12 }
+                    RowLayout {
+                        visible: dialogoAberto === "download"
+                        spacing: 8
+                        Label { text: "Tipo"; color: corTexto(); Layout.preferredWidth: 90 }
+                        ComboBox {
+                            id: comboDownloadModo
+                            Layout.fillWidth: true
+                            model: ["Vídeo (mp4)", "Áudio (mp3)"]
+                            currentIndex: (dialogo.modo === "audio") ? 1 : 0
+                            onActivated: backend.definir_download_modo(currentIndex === 1 ? "audio" : "video")
+                        }
+                    }
+                    RowLayout {
+                        visible: dialogoAberto === "download"
+                        spacing: 8
+                        Label { text: "Qualidade"; color: corTexto(); Layout.preferredWidth: 90 }
+                        ComboBox {
+                            id: comboDownloadQualidade
+                            Layout.fillWidth: true
+                            enabled: (dialogo.modo !== "audio")
+                            model: ["Melhor", "1080p", "720p", "480p", "360p"]
+                            currentIndex: {
+                                var v = dialogo.qualidade || "720";
+                                if (v === "best") return 0;
+                                if (v === "1080") return 1;
+                                if (v === "720") return 2;
+                                if (v === "480") return 3;
+                                if (v === "360") return 4;
+                                return 2;
+                            }
+                            onActivated: {
+                                var vals = ["best","1080","720","480","360"];
+                                backend.definir_download_qualidade(vals[currentIndex] || "720");
+                            }
+                        }
+                    }
+                    RowLayout {
+                        visible: dialogoAberto === "download"
+                        spacing: 8
+                        Layout.fillWidth: true
+                        Label { text: "Pasta"; color: corTexto(); Layout.preferredWidth: 90 }
+                        TextField {
+                            id: campoDownloadDestino
+                            Layout.fillWidth: true
+                            text: dialogo.destino || ""
+                            color: corTexto()
+                            placeholderTextColor: corMeta()
+                            selectionColor: corAcento()
+                            selectedTextColor: "#ffffff"
+                            background: Rectangle { implicitHeight: 36; radius: 8; color: tema.input; border.width: campoDownloadDestino.activeFocus ? 2 : 1; border.color: campoDownloadDestino.activeFocus ? corAcento() : corBorda() }
+                            onEditingFinished: backend.definir_download_destino(text)
+                        }
+                    }
+                    Label {
+                        visible: dialogoAberto === "download"
+                        text: dialogo.status || ""
+                        color: corMeta()
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    ProgressBar {
+                        visible: dialogoAberto === "download"
+                        Layout.fillWidth: true
+                        from: 0
+                        to: 100
+                        value: dialogo.progresso || 0
+                        indeterminate: !!dialogo.em_andamento && ((dialogo.progresso || 0) <= 0)
+                    }
+                    RowLayout {
+                        visible: dialogoAberto === "download"
+                        spacing: 8
+                        Button {
+                            text: dialogo.em_andamento ? "Baixando..." : "Iniciar download"
+                            enabled: !(dialogo.em_andamento)
+                            onClicked: {
+                                backend.definir_download_destino(campoDownloadDestino.text);
+                                backend.iniciar_download();
+                            }
+                        }
+                        Label { text: dialogo.em_andamento ? "O download continua em segundo plano." : ""; color: corMeta(); Layout.fillWidth: true; wrapMode: Text.Wrap }
                     }
 
                     RowLayout {

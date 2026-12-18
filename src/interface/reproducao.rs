@@ -478,6 +478,21 @@ impl Backend {
     pub(super) fn fechar_dialogo(&mut self) {
         self.fechar_dialogo_impl();
     }
+    pub(super) fn abrir_download_atual(&mut self) {
+        self.abrir_download_atual_impl();
+    }
+    pub(super) fn definir_download_modo(&mut self, modo: QString) {
+        self.definir_download_modo_impl(&modo.to_string());
+    }
+    pub(super) fn definir_download_qualidade(&mut self, qualidade: QString) {
+        self.definir_download_qualidade_impl(&qualidade.to_string());
+    }
+    pub(super) fn definir_download_destino(&mut self, destino: QString) {
+        self.definir_download_destino_impl(&destino.to_string());
+    }
+    pub(super) fn iniciar_download(&mut self) {
+        self.iniciar_download_impl();
+    }
     pub(super) fn adicionar_inscricao_dialogo(&mut self, url: QString) {
         self.adicionar_inscricao_dialogo_impl(&url.to_string());
     }
@@ -790,7 +805,15 @@ impl Backend {
                             });
                         });
                     }
-                    Err(erro) => self.mostrar_erro("Falha ao carregar legendas", &erro),
+                    Err(erro) => {
+                        let mut texto = format!("Falha ao carregar legendas: {erro}");
+                        if let Some(dica) = ytdlp::dica_para_erro(&erro) {
+                            texto.push(' ');
+                            texto.push_str(dica);
+                        }
+                        eprintln!("{texto}");
+                        self.mostrar_toast(&texto);
+                    }
                 }
             }
             MsgVideo::LegendasAplicadas {
@@ -803,7 +826,15 @@ impl Backend {
                 }
                 match resultado {
                     Ok(()) => self.mostrar_toast(&format!("Legendas: {rotulo}.")),
-                    Err(erro) => self.mostrar_erro("Falha ao aplicar legendas", &erro),
+                    Err(erro) => {
+                        let mut texto = format!("Falha ao aplicar legendas: {erro}");
+                        if let Some(dica) = ytdlp::dica_para_erro(&erro) {
+                            texto.push(' ');
+                            texto.push_str(dica);
+                        }
+                        eprintln!("{texto}");
+                        self.mostrar_toast(&texto);
+                    }
                 }
             }
         }
@@ -850,6 +881,7 @@ impl Backend {
                     self.definir_barra_visivel_estado(false);
                     self.limpar_estado_legendas();
                     self.sair_modo_player();
+                    self.atualizar_estado("Vídeo concluído.", false);
                     self.mostrar_toast("Vídeo concluído.");
                 }
             }
