@@ -11,7 +11,23 @@ ApplicationWindow {
     minimumWidth: 980
     minimumHeight: 640
     title: "RustTube"
-    color: "#101010"
+    color: tema.bg
+    palette.window: tema.bg
+    palette.windowText: tema.text
+    palette.base: tema.input
+    palette.alternateBase: tema.card
+    palette.text: tema.text
+    palette.button: tema.card
+    palette.buttonText: tema.text
+    palette.brightText: "#ffffff"
+    palette.highlight: tema.accent
+    palette.highlightedText: "#ffffff"
+    palette.toolTipBase: tema.popup
+    palette.toolTipText: tema.text
+    palette.placeholderText: tema.meta
+    palette.mid: tema.border
+    palette.dark: tema.surface2
+    palette.shadow: "#000000"
     visibility: backend.tela_cheia ? Window.FullScreen : Window.Maximized
 
     property var itens: { try { return JSON.parse(backend.itens_json || "[]") } catch(e) { return [] } }
@@ -28,46 +44,250 @@ ApplicationWindow {
     property bool videoRecolhido: backend.video_recolhido
     property bool videoVisivel: backend.video_visivel
     property string dialogoAberto: String(backend.dialogo_aberto || "")
+    property var scrollPosPorModo: ({})
+    property string chaveScrollAtual: ""
+    property real scrollAlvo: -1
+    property string scrollAlvoChave: ""
+    property real scrollAnterior: -1
+    property int tentativasComentario: 0
+    property string _ultimaChaveScroll: ""
+    function chaveScroll() { return String(backend.nav_ativo || "inicio") + "|" + String(backend.modo_conteudo || "videos") + "|" + String(backend.cabecalho || "") }
+    function salvarScroll() {
+        if (buscaCampo.focus) buscaCampo.focus = false
+        if (backend.sugestoes_visiveis) backend.fechar_sugestoes()
+        if (!mainScroll || !mainScroll.contentItem) return;
+        var k = chaveScroll();
+        if (scrollAlvoChave === k && scrollAlvo >= 0) return;
+        scrollPosPorModo[k] = mainScroll.contentItem.contentY;
+    }
+    function aplicarScrollAlvo() {
+        if (scrollAlvo < 0 || !mainScroll || !mainScroll.contentItem) return false;
+        if (chaveScroll() !== scrollAlvoChave) { scrollAlvo = -1; scrollAlvoChave = ""; return false; }
+        var f = mainScroll.contentItem;
+        if (f.contentHeight > f.height) {
+            var maxY = Math.max(0, f.contentHeight - f.height);
+            f.contentY = Math.min(scrollAlvo, maxY);
+            scrollAlvo = -1;
+            scrollAlvoChave = "";
+            return true;
+        }
+        return false;
+    }
+    function restaurarScroll() {
+        var k = chaveScroll();
+        var y = scrollPosPorModo[k];
+        if (y !== undefined && y > 0) {
+            scrollAlvo = y;
+            scrollAlvoChave = k;
+            aplicarScrollAlvo();
+        } else {
+            scrollAlvo = -1;
+            scrollAlvoChave = "";
+        }
+    }
+    function fecharPopups() {
+        var fechou = false;
+        if (playerMenu.visible) { playerMenu.close(); fechou = true; }
+        if (menuMais.visible) { menuMais.close(); fechou = true; }
+        if (filtrosPopup.visible) { filtrosPopup.close(); fechou = true; }
+        if (backend.sugestoes_visiveis) { backend.fechar_sugestoes(); fechou = true; }
+        return fechou;
+    }
+    function limparFiltroHistorico() {
+        if (filtroHistorico.text.length > 0) { filtroHistorico.text = ""; backend.filtrar_historico(""); }
+    }
+    function preservarScrollComentarios() {
+        if (mainScroll && mainScroll.contentItem) {
+            scrollAnterior = mainScroll.contentItem.contentY;
+            tentativasComentario = 0;
+        }
+    }
+    function aplicarScrollComentarios() {
+        if (scrollAnterior < 0 || !mainScroll || !mainScroll.contentItem) return;
+        var f = mainScroll.contentItem;
+        f.contentY = Math.min(scrollAnterior, Math.max(0, f.contentHeight - f.height));
+        tentativasComentario += 1;
+        if (tentativasComentario >= 6) {
+            scrollAnterior = -1;
+            restaurarTimer.stop();
+        }
+    }
+    function abrirMenu(btn, menu, acima) {
+        menu.open();
+        var p = btn.mapToItem(win.contentItem, 0, 0);
+        var mw = Math.max(menu.width, menu.implicitWidth || 0);
+        var mh = Math.max(menu.height, menu.implicitHeight || 0);
+        var x = p.x + btn.width - mw;
+        x = Math.max(8, Math.min(win.width - mw - 8, x));
+        var y = acima ? p.y - mh - 4 : p.y + btn.height + 4;
+        y = Math.max(8, Math.min(win.height - mh - 8, y));
+        menu.x = x;
+        menu.y = y;
+    }
 
-    function corTexto() { return "#F5F5F5" }
-    function corMeta() { return "#A1A1A1" }
-    function corCard() { return "#181818" }
-    function corBorda() { return "#303030" }
-    function corAcento() { return "#FF4B1F" }
+    Timer {
+        interval: 200
+        running: !modoPlayer
+        repeat: true
+        onTriggered: {
+            if (!mainScroll || !mainScroll.contentItem) return;
+            var k = win.chaveScroll();
+            if (k !== win._ultimaChaveScroll) {
+                if (win._ultimaChaveScroll !== "" && win.scrollAlvoChave !== win._ultimaChaveScroll) {
+                    scrollPosPorModo[win._ultimaChaveScroll] = mainScroll.contentItem.contentY;
+                }
+                win._ultimaChaveScroll = k;
+                win.restaurarScroll();
+            } else if (win.scrollAlvo >= 0) {
+                win.aplicarScrollAlvo();
+            } else {
+                scrollPosPorModo[k] = mainScroll.contentItem.contentY;
+            }
+        }
+    }
+    Timer {
+        id: restaurarTimer
+        interval: 60
+        repeat: true
+        running: false
+        onTriggered: win.aplicarScrollComentarios()
+    }
+
+    component AvatarCircular: Rectangle {
+        id: avatarRoot
+        property string source: ""
+        property string inicial: "?"
+        property int tamanho: 44
+        property bool carregada: false
+        width: tamanho
+        height: tamanho
+        radius: tamanho / 2
+        color: tema.avatar
+        clip: true
+        Text {
+            anchors.centerIn: parent
+            text: avatarRoot.inicial || "?"
+            color: "white"
+            visible: !avatarRoot.carregada
+        }
+        Canvas {
+            id: avatarCanvas
+            anchors.fill: parent
+            visible: avatarRoot.carregada
+            onPaint: {
+                var ctx = getContext("2d");
+                ctx.reset();
+                ctx.clearRect(0, 0, width, height);
+                if (!avatarRoot.source || !avatarCanvas.isImageLoaded(avatarRoot.source)) {
+                    avatarRoot.carregada = false;
+                    return;
+                }
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(width / 2, height / 2, Math.min(width, height) / 2, 0, Math.PI * 2, false);
+                ctx.closePath();
+                ctx.clip();
+                ctx.drawImage(avatarRoot.source, 0, 0, width, height);
+                ctx.restore();
+                avatarRoot.carregada = true;
+            }
+            onImageLoaded: requestPaint()
+        }
+        function atualizarImagem() {
+            avatarRoot.carregada = false;
+            if (!avatarRoot.source) {
+                avatarCanvas.requestPaint();
+                return;
+            }
+            if (avatarCanvas.isImageLoaded(avatarRoot.source)) {
+                avatarCanvas.requestPaint();
+            } else {
+                avatarCanvas.loadImage(avatarRoot.source);
+            }
+        }
+        onSourceChanged: atualizarImagem()
+        Component.onCompleted: atualizarImagem()
+    }
+
+    QtObject {
+        id: tema
+        readonly property color bg: "#101010"
+        readonly property color surface: "#141414"
+        readonly property color surface2: "#121212"
+        readonly property color card: "#181818"
+        readonly property color cardHover: "#202020"
+        readonly property color cardAlt: "#151515"
+        readonly property color border: "#303030"
+        readonly property color text: "#F5F5F5"
+        readonly property color meta: "#A1A1A1"
+        readonly property color accent: "#FF4B1F"
+        readonly property color accentSoft: "#2a1a16"
+        readonly property color input: "#1d1d1d"
+        readonly property color popup: "#1a1a1a"
+        readonly property color thumb: "#111111"
+        readonly property color toast: "#2a2a2a"
+        readonly property color avatar: "#333333"
+        readonly property color danger: "#ff7b72"
+        readonly property color success: "#7ee787"
+        readonly property color overlay: "#80000000"
+    }
+
+    function corTexto() { return tema.text }
+    function corMeta() { return tema.meta }
+    function corCard() { return tema.card }
+    function corBorda() { return tema.border }
+    function corAcento() { return tema.accent }
 
     Component.onCompleted: backend.iniciar()
     onVisibilityChanged: backend.sincronizar_tela_cheia(win.visibility === Window.FullScreen)
     onDialogoAbertoChanged: if (dialogoAberto === "") buscaCampo.focus = false
+    onModoPlayerChanged: {
+        if (modoPlayer) {
+            win.salvarScroll();
+            win.scrollAlvo = -1;
+            win.scrollAlvoChave = "";
+        } else {
+            win._ultimaChaveScroll = "";
+        }
+    }
+    onComentariosChanged: if (scrollAnterior >= 0) { tentativasComentario = 0; restaurarTimer.restart() }
+    onItensChanged: if (!modoPlayer && scrollAlvo >= 0) aplicarScrollAlvo()
 
     Connections {
         target: backend
-        function onFoco_busca_seqChanged() { buscaCampo.forceActiveFocus(); buscaCampo.selectAll(); }
+        function onFoco_busca_seqChanged() { buscaCampo.forceActiveFocus(); buscaCampo.selectAll() }
         function onHistorico_limpar_seqChanged() { filtroHistorico.text = "" }
         function onToast_seqChanged() { toastTimer.restart(); toastBox.visible = true }
+        function onSugestoes_visiveisChanged() {
+            if (backend.sugestoes_visiveis && sugestoes.length > 0 && !backend.tela_cheia) sugestoesPopup.open()
+            else sugestoesPopup.close()
+        }
+        function onTela_cheiaChanged() { if (backend.tela_cheia && sugestoesPopup.opened) sugestoesPopup.close() }
     }
 
     Shortcut { sequence: "F11"; onActivated: backend.alternar_tela_cheia() }
-    Shortcut { sequence: "Escape"; onActivated: { if (dialogoAberto !== "") backend.fechar_dialogo(); else if (backend.tela_cheia) backend.alternar_tela_cheia(); else backend.fechar_sugestoes() } }
-    Shortcut { sequence: "Space"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus; onActivated: backend.alternar_pausa() }
-    Shortcut { sequence: "J"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus; onActivated: backend.buscar_relativo(-10) }
-    Shortcut { sequence: "L"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus; onActivated: backend.buscar_relativo(10) }
-    Shortcut { sequence: "M"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus; onActivated: backend.alternar_mudo() }
-    Shortcut { sequence: "Up"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus; onActivated: backend.ajustar_volume(5) }
-    Shortcut { sequence: "Down"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus; onActivated: backend.ajustar_volume(-5) }
+    Shortcut { sequence: "Escape"; onActivated: { if (win.fecharPopups()) return; if (dialogoAberto !== "") backend.fechar_dialogo(); else if (backend.tela_cheia) backend.alternar_tela_cheia(); else backend.fechar_sugestoes() } }
+    Shortcut { sequence: "Space"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus && !filtroHistorico.activeFocus && !feedInput.activeFocus && !playerMenu.visible && !menuMais.visible && !filtrosPopup.visible && !sugestoesPopup.visible; onActivated: backend.alternar_pausa() }
+    Shortcut { sequence: "J"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus && !filtroHistorico.activeFocus && !feedInput.activeFocus && !playerMenu.visible && !menuMais.visible && !filtrosPopup.visible && !sugestoesPopup.visible; onActivated: backend.buscar_relativo(-10) }
+    Shortcut { sequence: "L"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus && !filtroHistorico.activeFocus && !feedInput.activeFocus && !playerMenu.visible && !menuMais.visible && !filtrosPopup.visible && !sugestoesPopup.visible; onActivated: backend.buscar_relativo(10) }
+    Shortcut { sequence: "M"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus && !filtroHistorico.activeFocus && !feedInput.activeFocus && !playerMenu.visible && !menuMais.visible && !filtrosPopup.visible && !sugestoesPopup.visible; onActivated: backend.alternar_mudo() }
+    Shortcut { sequence: "Up"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus && !filtroHistorico.activeFocus && !feedInput.activeFocus && !playerMenu.visible && !menuMais.visible && !filtrosPopup.visible && !sugestoesPopup.visible; onActivated: backend.ajustar_volume(5) }
+    Shortcut { sequence: "Down"; enabled: modoPlayer && dialogoAberto === "" && !buscaCampo.activeFocus && !filtroHistorico.activeFocus && !feedInput.activeFocus && !playerMenu.visible && !menuMais.visible && !filtrosPopup.visible && !sugestoesPopup.visible; onActivated: backend.ajustar_volume(-5) }
 
     header: ToolBar {
         visible: !backend.tela_cheia
-        background: Rectangle { color: "#141414"; border.color: corBorda() }
+        background: Rectangle { color: tema.surface; border.color: corBorda() }
         RowLayout {
             anchors.fill: parent
             anchors.margins: 8
             spacing: 8
             ToolButton {
-                text: backend.barra_recolhida ? "☰" : "☰"
+                text: "☰"
+                Accessible.name: "Mostrar ou ocultar barra lateral"
                 onClicked: backend.alternar_barra_lateral()
                 ToolTip.visible: hovered; ToolTip.text: "Mostrar/ocultar barra lateral"
             }
-            Label { text: "RustTube"; color: corAcento(); font.pixelSize: 20; font.bold: true; MouseArea { anchors.fill: parent; onClicked: backend.carregar_tendencias() } }
+            Label { text: "RustTube"; color: corAcento(); font.pixelSize: 20; font.bold: true; MouseArea { anchors.fill: parent; onClicked: { win.salvarScroll(); backend.carregar_tendencias() } } }
             Item { Layout.fillWidth: true }
             TextField {
                 id: buscaCampo
@@ -75,23 +295,45 @@ ApplicationWindow {
                 placeholderText: "Buscar vídeos, canais, playlists ou colar URL..."
                 text: backend.texto_busca
                 color: corTexto()
-                background: Rectangle { radius: 8; color: "#1d1d1d"; border.color: buscaCampo.activeFocus ? corAcento() : corBorda() }
+                leftPadding: 10
+                rightPadding: limparBuscaBtn.visible ? 34 : 10
+                background: Rectangle { radius: 8; color: tema.input; border.color: buscaCampo.activeFocus ? corAcento() : corBorda() }
                 selectByMouse: true
                 onTextEdited: backend.texto_busca_editado(text)
-                onAccepted: backend.buscar(text)
+                onAccepted: { win.salvarScroll(); backend.buscar(text) }
                 Keys.onDownPressed: { if (backend.sugestoes_visiveis && sugestoesList.count > 0) { sugestoesList.forceActiveFocus(); sugestoesList.currentIndex = 0 } }
                 onActiveFocusChanged: if (activeFocus) backend.mostrar_sugestoes()
+                ToolButton {
+                    id: limparBuscaBtn
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.rightMargin: 2
+                    visible: buscaCampo.text.length > 0
+                    text: "✕"
+                    onClicked: { buscaCampo.text = ""; backend.texto_busca_editado(""); buscaCampo.forceActiveFocus(); backend.mostrar_sugestoes() }
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Limpar busca"
+                }
             }
             Button {
                 text: "Buscar"
-                onClicked: backend.buscar(buscaCampo.text)
+                onClicked: { win.salvarScroll(); backend.buscar(buscaCampo.text) }
                 background: Rectangle { radius: 8; color: corAcento() }
                 contentItem: Text { text: parent.text; color: "white"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }
-            ToolButton { text: "⚙"; onClicked: backend.abrir_configuracoes(); ToolTip.visible: hovered; ToolTip.text: "Configurações" }
-            ToolButton { text: "⋮"; onClicked: menuMais.open(); ToolTip.visible: hovered; ToolTip.text: "Mais" }
+            ToolButton { text: "⚙"; Accessible.name: "Configurações"; onClicked: backend.abrir_configuracoes(); ToolTip.visible: hovered; ToolTip.text: "Configurações" }
+            ToolButton {
+                id: menuMaisBtn
+                text: "⋮"
+                Accessible.name: "Mais opções"
+                onClicked: win.abrirMenu(menuMaisBtn, menuMais, false)
+                ToolTip.visible: hovered
+                ToolTip.text: "Mais"
+            }
             Menu {
                 id: menuMais
+                onOpened: backend.definir_popup_aberto(true)
+                onClosed: backend.definir_popup_aberto(false)
                 MenuItem { text: "Uso da API"; onTriggered: backend.abrir_uso_api() }
                 MenuItem { text: "Diagnóstico"; onTriggered: backend.abrir_diagnostico() }
                 MenuItem { text: "Como atualizar"; onTriggered: backend.abrir_como_atualizar() }
@@ -109,12 +351,22 @@ ApplicationWindow {
         x: buscaCampo.mapToItem(win.contentItem, 0, 0).x
         y: buscaCampo.mapToItem(win.contentItem, 0, buscaCampo.height).y + 6
         width: buscaCampo.width
-        visible: backend.sugestoes_visiveis && sugestoes.length > 0 && !backend.tela_cheia
         modal: false
         focus: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         padding: 4
-        background: Rectangle { color: "#1a1a1a"; border.color: corBorda(); radius: 8 }
+        onOpened: {
+            backend.definir_popup_aberto(true)
+            x = buscaCampo.mapToItem(win.contentItem, 0, 0).x
+            y = buscaCampo.mapToItem(win.contentItem, 0, buscaCampo.height).y + 6
+            width = buscaCampo.width
+        }
+        onClosed: {
+            backend.definir_popup_aberto(false)
+            if (backend.sugestoes_visiveis) backend.fechar_sugestoes()
+        }
+        background: Rectangle { color: tema.popup; border.color: corBorda(); radius: 8 }
+        Connections { target: win; function onWidthChanged() { if (sugestoesPopup.opened) { sugestoesPopup.x = buscaCampo.mapToItem(win.contentItem, 0, 0).x; sugestoesPopup.y = buscaCampo.mapToItem(win.contentItem, 0, buscaCampo.height).y + 6; sugestoesPopup.width = buscaCampo.width } } }
         ListView {
             id: sugestoesList
             width: parent.width
@@ -124,6 +376,11 @@ ApplicationWindow {
             delegate: ItemDelegate {
                 width: ListView.view.width
                 highlighted: ListView.isCurrentItem
+                background: Rectangle {
+                    radius: 4
+                    color: parent.highlighted ? tema.accentSoft : (parent.hovered ? tema.cardHover : "transparent")
+                    border.color: parent.highlighted ? corAcento() : "transparent"
+                }
                 contentItem: RowLayout {
                     spacing: 8
                     Text { text: modelData.cabecalho || ""; color: corMeta(); font.pixelSize: 11; visible: !!modelData.cabecalho; Layout.preferredWidth: visible ? 90 : 0 }
@@ -149,7 +406,7 @@ ApplicationWindow {
             Layout.preferredWidth: backend.barra_recolhida ? 56 : 220
             Layout.fillHeight: true
             visible: !backend.tela_cheia
-            color: "#141414"
+            color: tema.surface
             border.color: corBorda()
             ColumnLayout {
                 anchors.fill: parent
@@ -167,12 +424,13 @@ ApplicationWindow {
                         text: backend.barra_recolhida ? modelData.icon : (modelData.icon + "  " + modelData.label)
                         flat: true
                         onClicked: {
+                            win.salvarScroll();
                             if (modelData.id === "inicio") backend.carregar_tendencias()
                             else if (modelData.id === "inscricoes") backend.mostrar_inscricoes()
                             else if (modelData.id === "fila") backend.mostrar_fila()
                             else if (modelData.id === "historico") backend.mostrar_historico()
                         }
-                        background: Rectangle { radius: 8; color: backend.nav_ativo === modelData.id ? "#2a1a16" : (hovered ? "#202020" : "transparent"); border.color: backend.nav_ativo === modelData.id ? corAcento() : "transparent" }
+                        background: Rectangle { radius: 8; color: backend.nav_ativo === modelData.id ? tema.accentSoft : (hovered ? tema.cardHover : "transparent"); border.color: backend.nav_ativo === modelData.id ? corAcento() : "transparent" }
                         contentItem: Text { text: parent.text; color: corTexto(); elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter }
                     }
                 }
@@ -198,8 +456,8 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: filtrosRow.implicitHeight + 16
-                visible: !backend.tela_cheia
-                color: "#101010"
+                visible: !backend.tela_cheia && !modoPlayer
+                color: tema.bg
                 RowLayout {
                     id: filtrosRow
                     anchors.fill: parent
@@ -207,24 +465,46 @@ ApplicationWindow {
                     spacing: 8
                     Label { text: backend.cabecalho; color: corTexto(); font.pixelSize: 20; font.bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
                     ComboBox {
+                        id: comboFiltroCategoria
+                        visible: (filtros.contexto === "busca" || filtros.contexto === "tendencias") && (filtros.categorias || []).length > 1
                         model: (filtros.categorias || ["Todas as categorias"])
                         currentIndex: filtros.categoria_indice || 0
-                        visible: (filtros.categorias || []).length > 1
+                        implicitContentWidthPolicy: ComboBox.WidestText
+                        Layout.maximumWidth: 320
                         onActivated: backend.definir_categoria_indice(currentIndex)
                     }
                     ComboBox {
+                        visible: filtros.contexto === "busca"
                         model: filtros.ordens || ["Relevância","Data","Visualizações","Avaliação"]
                         currentIndex: filtros.ordem_indice || 0
+                        implicitContentWidthPolicy: ComboBox.WidestText
                         onActivated: {
                             var vals=["relevance","date","viewCount","rating"]; backend.definir_filtro_ordem(vals[currentIndex] || "relevance")
                         }
                     }
                     ComboBox {
+                        visible: filtros.contexto === "busca"
                         model: filtros.tipos || ["Vídeos","Canais","Playlists"]
                         currentIndex: filtros.tipo_indice || 0
+                        implicitContentWidthPolicy: ComboBox.WidestText
                         onActivated: { var vals=["video","channel","playlist"]; backend.definir_filtro_tipo(vals[currentIndex]||"video") }
                     }
-                    Button { text: "Filtros" + ((filtros.ativos||0) > 0 ? " ("+filtros.ativos+")" : ""); onClicked: filtrosPopup.open() }
+                    Button {
+                        visible: filtros.contexto === "busca"
+                        text: "Filtros" + ((filtros.ativos||0) > 0 ? " ("+filtros.ativos+")" : "")
+                        onClicked: filtrosPopup.open()
+                    }
+                    Button {
+                        visible: backend.nav_ativo === "inscricoes"
+                        text: "Vídeos recentes"
+                        onClicked: backend.mostrar_videos_inscricoes()
+                        ToolTip.visible: hovered; ToolTip.text: "Vídeos recentes das inscrições"
+                    }
+                    Button {
+                        visible: backend.nav_ativo === "inscricoes"
+                        text: "Gerenciar inscrições"
+                        onClicked: backend.abrir_gerenciar_inscricoes()
+                    }
                 }
             }
 
@@ -233,7 +513,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: canal.visivel ? canalCol.implicitHeight + 20 : 0
                 visible: canal.visivel && !backend.tela_cheia
-                color: "#151515"
+                color: tema.cardAlt
                 border.color: corBorda()
                 ColumnLayout {
                     id: canalCol
@@ -242,10 +522,7 @@ ApplicationWindow {
                     spacing: 6
                     RowLayout {
                         spacing: 10
-                        Rectangle { width: 48; height: 48; radius: 24; color: "#333"; clip: true
-                            Image { anchors.fill: parent; source: canal.avatar_caminho || ""; fillMode: Image.PreserveAspectCrop; visible: !!canal.avatar_caminho }
-                            Text { anchors.centerIn: parent; text: canal.avatar_inicial || "?"; color: "white"; visible: !canal.avatar_caminho }
-                        }
+                        AvatarCircular { tamanho: 48; source: canal.avatar_caminho || ""; inicial: canal.avatar_inicial || "?" }
                         ColumnLayout {
                             Label { text: canal.titulo || "Canal"; color: corTexto(); font.pixelSize: 18; font.bold: true }
                             Label { text: canal.detalhe || ""; color: corMeta(); visible: !!canal.detalhe }
@@ -268,12 +545,38 @@ ApplicationWindow {
             // History filter
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: backend.historico_visivel ? 44 : 0
+                Layout.preferredHeight: backend.historico_visivel ? 48 : 0
                 visible: backend.historico_visivel && !backend.tela_cheia
-                color: "#101010"
+                color: tema.bg
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 8
-                    TextField { id: filtroHistorico; Layout.preferredWidth: 320; placeholderText: "Filtrar histórico por título ou canal..."; onTextChanged: backend.filtrar_historico(text) }
+                    spacing: 8
+                    TextField {
+                        id: filtroHistorico
+                        Layout.preferredWidth: 360
+                        placeholderText: "Filtrar histórico por título ou canal..."
+                        color: corTexto()
+                        placeholderTextColor: corMeta()
+                        selectionColor: corAcento()
+                        selectedTextColor: "#ffffff"
+                        background: Rectangle {
+                            implicitHeight: 36
+                            radius: 8
+                            color: tema.input
+                            border.width: filtroHistorico.activeFocus ? 2 : 1
+                            border.color: filtroHistorico.activeFocus ? corAcento() : corBorda()
+                        }
+                        onTextChanged: backend.filtrar_historico(text)
+                        onActiveFocusChanged: if (activeFocus && backend.sugestoes_visiveis) backend.fechar_sugestoes()
+                    }
+                    ToolButton {
+                        visible: filtroHistorico.text.length > 0
+                        text: "✕"
+                        Accessible.name: "Limpar filtro do histórico"
+                        onClicked: { filtroHistorico.text = ""; backend.filtrar_historico("") }
+                        ToolTip.visible: hovered; ToolTip.text: "Limpar filtro"
+                    }
+                    Item { Layout.fillWidth: true }
                     Button { text: "Limpar histórico"; onClicked: backend.abrir_limpar_historico() }
                 }
             }
@@ -295,7 +598,7 @@ ApplicationWindow {
                     Rectangle {
                         id: videoArea
                         Layout.fillWidth: true
-                        Layout.preferredHeight: modoPlayer && !videoRecolhido ? Math.max(260, Math.min(width * 9 / 16, win.height * 0.62)) : 0
+                        Layout.preferredHeight: modoPlayer && !videoRecolhido ? Math.max(220, Math.min(width * 9 / 16, win.height * 0.5)) : 0
                         visible: modoPlayer && !videoRecolhido
                         color: "black"
                         clip: true
@@ -319,9 +622,9 @@ ApplicationWindow {
                     // Player controls
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: backend.barra_visivel ? controlsCol.implicitHeight + 16 : 0
-                        visible: backend.barra_visivel
-                        color: "#141414"
+                        Layout.preferredHeight: modoPlayer && backend.barra_visivel ? controlsCol.implicitHeight + 16 : 0
+                        visible: modoPlayer && backend.barra_visivel
+                        color: tema.surface
                         border.color: corBorda()
                         ColumnLayout {
                             id: controlsCol
@@ -341,44 +644,86 @@ ApplicationWindow {
                                     enabled: (player.duracao || 0) > 0
                                     onPressedChanged: { if (pressed) backend.iniciar_ajuste_barra(); else backend.finalizar_ajuste_barra(value) }
                                 }
+                                Label {
+                                    visible: seekSlider.pressed
+                                    color: corTexto()
+                                    text: {
+                                        var s = Math.max(0, Math.floor(seekSlider.value || 0));
+                                        var h = Math.floor(s / 3600);
+                                        var m = Math.floor((s % 3600) / 60);
+                                        var ss = s % 60;
+                                        return (h > 0 ? h + ":" + (m < 10 ? "0" : "") + m : "" + m) + ":" + (ss < 10 ? "0" : "") + ss;
+                                    }
+                                }
                                 Label { text: player.tempo_tooltip || ""; color: corMeta(); visible: !!player.tempo_tooltip }
                             }
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 6
-                                Button { text: "⏮ -" + (player.pulo || 5) + "s"; onClicked: backend.pular_atras() }
-                                Button { text: player.pausado ? "▶" : "⏸"; onClicked: backend.alternar_pausa() }
-                                Button { text: "+" + (player.pulo || 5) + "s ⏭"; onClicked: backend.pular_frente() }
-                                Button { text: "⏹"; onClicked: backend.parar(); ToolTip.visible: hovered; ToolTip.text: "Parar reprodução" }
+                                Button { text: "⏮ -" + (player.pulo || 5) + "s"; Accessible.name: "Voltar " + (player.pulo || 5) + " segundos"; onClicked: backend.pular_atras() }
+                                Button { text: player.pausado ? "▶" : "⏸"; Accessible.name: player.pausado ? "Reproduzir" : "Pausar"; onClicked: backend.alternar_pausa() }
+                                Button { text: "+" + (player.pulo || 5) + "s ⏭"; Accessible.name: "Avançar " + (player.pulo || 5) + " segundos"; onClicked: backend.pular_frente() }
+                                Button { text: "⏹"; Accessible.name: "Parar reprodução"; onClicked: backend.parar(); ToolTip.visible: hovered; ToolTip.text: "Parar reprodução" }
                                 Label { text: "Vol"; color: corMeta() }
-                                Slider { from: 0; to: 130; value: player.volume || 0; Layout.preferredWidth: 120; onMoved: backend.definir_volume(value) }
-                                Button { text: (player.volume || 0) <= 0.5 ? "🔇" : "🔊"; onClicked: backend.alternar_mudo() }
-                                CheckBox { text: "Autoplay"; checked: !!player.autoplay; onToggled: function(checked) { backend.definir_autoplay(checked) } }
+                                Slider { id: volumeSlider; from: 0; to: 130; value: player.volume || 0; Layout.preferredWidth: 100; onMoved: backend.definir_volume(value) }
+                                Label { text: Math.round(volumeSlider.value) + "%"; color: corMeta(); Layout.preferredWidth: 40 }
+                                Button { text: (player.volume || 0) <= 0.5 ? "🔇" : "🔊"; Accessible.name: (player.volume || 0) <= 0.5 ? "Ativar som" : "Silenciar"; onClicked: backend.alternar_mudo() }
+                                Item { Layout.fillWidth: true }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                CheckBox {
+                                    id: chkAutoplayPlayer
+                                    text: "Autoplay"
+                                    checked: !!player.autoplay
+                                    onToggled: backend.definir_autoplay(chkAutoplayPlayer.checked)
+                                }
                                 Item { Layout.fillWidth: true }
                                 Button { text: player.video_recolhido ? "Mostrar vídeo" : "Ocultar vídeo"; onClicked: backend.alternar_video() }
                                 Button { text: "Tela cheia"; onClicked: backend.alternar_tela_cheia() }
-                                Button { text: "Opções"; onClicked: playerMenu.open() }
+                                Button {
+                                    id: playerMenuBtn
+                                    text: "Opções"
+                                    onClicked: win.abrirMenu(playerMenuBtn, playerMenu, true)
+                                }
                             }
                         }
                         Menu {
                             id: playerMenu
+                            onOpened: backend.definir_popup_aberto(true)
+                            onClosed: backend.definir_popup_aberto(false)
                             Menu {
+                                id: menuQualidade
                                 title: "Qualidade"
-                                Repeater {
-                                    model: player.qualidades || []
-                                    delegate: MenuItem { text: modelData; onTriggered: { var vals=["auto","720","480","360","1080","1440","2160","best"]; backend.definir_qualidade(vals[index]||"auto") } }
-                                }
+                                MenuItem { text: ((player.qualidade_indice || 0) === 0 ? "✓ " : "") + "Auto"; onTriggered: backend.definir_qualidade("auto") }
+                                MenuItem { text: ((player.qualidade_indice || 0) === 1 ? "✓ " : "") + "720p"; onTriggered: backend.definir_qualidade("720") }
+                                MenuItem { text: ((player.qualidade_indice || 0) === 2 ? "✓ " : "") + "480p"; onTriggered: backend.definir_qualidade("480") }
+                                MenuItem { text: ((player.qualidade_indice || 0) === 3 ? "✓ " : "") + "360p"; onTriggered: backend.definir_qualidade("360") }
+                                MenuItem { text: ((player.qualidade_indice || 0) === 4 ? "✓ " : "") + "1080p"; onTriggered: backend.definir_qualidade("1080") }
+                                MenuItem { text: ((player.qualidade_indice || 0) === 5 ? "✓ " : "") + "1440p"; onTriggered: backend.definir_qualidade("1440") }
+                                MenuItem { text: ((player.qualidade_indice || 0) === 6 ? "✓ " : "") + "2160p"; onTriggered: backend.definir_qualidade("2160") }
+                                MenuItem { text: ((player.qualidade_indice || 0) === 7 ? "✓ " : "") + "Melhor"; onTriggered: backend.definir_qualidade("best") }
                             }
                             Menu {
+                                id: menuVelocidade
                                 title: "Velocidade"
-                                Repeater {
-                                    model: player.velocidades || []
-                                    delegate: MenuItem { text: modelData; onTriggered: { var vals=[0.25,0.5,0.75,1.0,1.25,1.5,1.75,2.0]; backend.definir_velocidade(vals[index]||1.0) } }
-                                }
+                                MenuItem { text: ((player.velocidade_indice || 0) === 0 ? "✓ " : "") + "0,25x"; onTriggered: backend.definir_velocidade(0.25) }
+                                MenuItem { text: ((player.velocidade_indice || 0) === 1 ? "✓ " : "") + "0,5x"; onTriggered: backend.definir_velocidade(0.5) }
+                                MenuItem { text: ((player.velocidade_indice || 0) === 2 ? "✓ " : "") + "0,75x"; onTriggered: backend.definir_velocidade(0.75) }
+                                MenuItem { text: ((player.velocidade_indice || 0) === 3 ? "✓ " : "") + "1x"; onTriggered: backend.definir_velocidade(1.0) }
+                                MenuItem { text: ((player.velocidade_indice || 0) === 4 ? "✓ " : "") + "1,25x"; onTriggered: backend.definir_velocidade(1.25) }
+                                MenuItem { text: ((player.velocidade_indice || 0) === 5 ? "✓ " : "") + "1,5x"; onTriggered: backend.definir_velocidade(1.5) }
+                                MenuItem { text: ((player.velocidade_indice || 0) === 6 ? "✓ " : "") + "1,75x"; onTriggered: backend.definir_velocidade(1.75) }
+                                MenuItem { text: ((player.velocidade_indice || 0) === 7 ? "✓ " : "") + "2x"; onTriggered: backend.definir_velocidade(2.0) }
                             }
                             Menu {
+                                id: menuPulo
                                 title: "Pulo"
-                                Repeater { model: player.pulos || [5,10,15,30]; delegate: MenuItem { text: modelData + " s"; onTriggered: backend.definir_pulo_segundos(modelData) } }
+                                MenuItem { text: ((player.pulo || 5) === 5 ? "✓ " : "") + "5 s"; onTriggered: backend.definir_pulo_segundos(5) }
+                                MenuItem { text: ((player.pulo || 5) === 10 ? "✓ " : "") + "10 s"; onTriggered: backend.definir_pulo_segundos(10) }
+                                MenuItem { text: ((player.pulo || 5) === 15 ? "✓ " : "") + "15 s"; onTriggered: backend.definir_pulo_segundos(15) }
+                                MenuItem { text: ((player.pulo || 5) === 30 ? "✓ " : "") + "30 s"; onTriggered: backend.definir_pulo_segundos(30) }
                             }
                             MenuItem { text: (player.repetir ? "✓ " : "") + "Repetir"; onTriggered: backend.alternar_repeticao(!player.repetir) }
                             MenuItem { text: (player.sponsorblock ? "✓ " : "") + "SponsorBlock"; onTriggered: backend.alternar_sponsorblock() }
@@ -395,22 +740,59 @@ ApplicationWindow {
                     }
                     // Content / details area
                     ScrollView {
+                        id: mainScroll
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
                         contentWidth: availableWidth
-                        background: Rectangle { color: "#101010" }
+                        background: Rectangle { color: tema.bg }
+                        property real ultimoY: 0
+                        property bool podeCarregarMais: false
+                        Connections {
+                            target: mainScroll.contentItem
+                            function onContentYChanged() {
+                                var f = mainScroll.contentItem;
+                                if (!f) return;
+                                var descendo = f.contentY > mainScroll.ultimoY;
+                                mainScroll.ultimoY = f.contentY;
+                                var pertoFim = (f.contentHeight - (f.contentY + f.height)) < 500;
+                                if (!pertoFim) { mainScroll.podeCarregarMais = true; return; }
+                                if (descendo && pertoFim && mainScroll.podeCarregarMais && backend.tem_mais && !backend.estado_erro) {
+                                    mainScroll.podeCarregarMais = false;
+                                    backend.carregar_mais();
+                                }
+                            }
+                        }
 
                         ColumnLayout {
                             width: parent.width
                             spacing: 10
+
+                            // Error banner inside the scroll so it never squeezes details
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.margins: 8
+                                Layout.bottomMargin: 0
+                                visible: modoPlayer && backend.estado_erro
+                                color: "#3a1515"
+                                border.color: tema.danger
+                                radius: 8
+                                implicitHeight: errRow.implicitHeight + 12
+                                RowLayout {
+                                    id: errRow
+                                    anchors.fill: parent; anchors.margins: 8; spacing: 8
+                                    Label { text: backend.estado || "Ocorreu um erro."; color: tema.danger; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                    Button { text: "Abrir log"; onClicked: backend.abrir_log_mpv() }
+                                    Button { text: "Diagnóstico"; onClicked: backend.abrir_diagnostico() }
+                                }
+                            }
 
                             // Details panel (player mode)
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.margins: 8
                                 visible: modoPlayer
-                                color: "#151515"
+                                color: tema.cardAlt
                                 radius: 8
                                 border.color: corBorda()
                                 implicitHeight: detalhesCol.implicitHeight + 16
@@ -421,9 +803,10 @@ ApplicationWindow {
                                     spacing: 6
                                     Label { text: detalhes.titulo || "Selecione um vídeo"; color: corTexto(); font.pixelSize: 20; font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true }
                                     Label { text: detalhes.meta || ""; color: corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true; visible: !!detalhes.meta }
-                                    Label { text: detalhes.curtidas || ""; color: corMeta(); visible: !!detalhes.curtidas }
                                     RowLayout {
+                                        Layout.fillWidth: true
                                         spacing: 8
+                                        Label { text: detalhes.curtidas || ""; color: corMeta(); visible: !!detalhes.curtidas; Layout.fillWidth: true }
                                         Button { text: "Abrir canal"; onClicked: backend.abrir_canal_atual() }
                                         Button { text: "Assistir depois"; onClicked: backend.enfileirar_atual() }
                                         Button { text: "Tocar próximo"; onClicked: backend.tocar_fila() }
@@ -449,7 +832,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 Layout.margins: 8
                                 visible: modoPlayer
-                                color: "#151515"
+                                color: tema.cardAlt
                                 radius: 8
                                 border.color: corBorda()
                                 implicitHeight: commentsCol.implicitHeight + 16
@@ -465,7 +848,8 @@ ApplicationWindow {
                                         ComboBox {
                                             model: ["Mais relevantes", "Mais recentes"]
                                             currentIndex: (comentarios.ordem === "time") ? 1 : 0
-                                            onActivated: backend.definir_ordem_comentarios(currentIndex === 1 ? "time" : "relevance")
+                                            implicitContentWidthPolicy: ComboBox.WidestText
+                                            onActivated: { win.preservarScrollComentarios(); backend.definir_ordem_comentarios(currentIndex === 1 ? "time" : "relevance") }
                                         }
                                     }
                                     Label { text: comentarios.status || ""; color: corMeta(); visible: !!comentarios.status_visivel; wrapMode: Text.Wrap; Layout.fillWidth: true }
@@ -474,7 +858,7 @@ ApplicationWindow {
                                         delegate: Rectangle {
                                             Layout.fillWidth: true
                                             implicitHeight: ccol.implicitHeight + 12
-                                            color: "#181818"
+                                            color: tema.card
                                             radius: 6
                                             border.color: corBorda()
                                             ColumnLayout {
@@ -488,7 +872,7 @@ ApplicationWindow {
                                                     visible: !!modelData.respostas_botao
                                                     enabled: !!modelData.respostas_sensivel
                                                     text: modelData.respostas_texto || ""
-                                                    onClicked: backend.carregar_respostas_comentario(modelData.id || "")
+                                                    onClicked: { win.preservarScrollComentarios(); backend.carregar_respostas_comentario(modelData.id || "") }
                                                 }
                                                 Repeater {
                                                     model: modelData.respostas_itens || []
@@ -509,18 +893,46 @@ ApplicationWindow {
                                             }
                                         }
                                     }
-                                    Button { text: "Carregar mais comentários"; visible: !!comentarios.mais_visivel; enabled: !!comentarios.mais_sensivel; onClicked: backend.carregar_mais_comentarios() }
+                                    Button { text: "Carregar mais comentários"; visible: !!comentarios.mais_visivel; enabled: !!comentarios.mais_sensivel; onClicked: { win.preservarScrollComentarios(); backend.carregar_mais_comentarios() } }
                                 }
                             }
 
                             // Main list/grid
-                            Label {
-                                Layout.margins: 12
-                                visible: !modoPlayer && itens.length === 0
-                                text: backend.estado || ""
-                                color: backend.estado_erro ? "#ff7b72" : corMeta()
-                                wrapMode: Text.Wrap
+                            ColumnLayout {
                                 Layout.fillWidth: true
+                                Layout.margins: 24
+                                spacing: 10
+                                visible: !modoPlayer && itens.length === 0
+                                property bool carregando: !backend.estado_erro && ((backend.estado || "").indexOf("Carregando") >= 0 || (backend.estado || "").indexOf("Buscando") >= 0)
+                                Item { Layout.fillHeight: false; Layout.preferredHeight: 20 }
+                                BusyIndicator {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    running: parent.visible && parent.carregando
+                                    visible: parent.carregando
+                                }
+                                Label {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: backend.estado_erro ? "⚠" : "📺"
+                                    font.pixelSize: 34
+                                    color: corMeta()
+                                    visible: !parent.carregando
+                                }
+                                Label {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: backend.estado || "Nada para mostrar ainda."
+                                    color: backend.estado_erro ? tema.danger : corMeta()
+                                    wrapMode: Text.Wrap
+                                }
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    spacing: 8
+                                    visible: !parent.carregando
+                                    Button { text: "Tendências"; onClicked: { win.limparFiltroHistorico(); backend.carregar_tendencias() } }
+                                    Button { text: "Inscrições"; onClicked: { win.limparFiltroHistorico(); backend.mostrar_inscricoes() } }
+                                }
+                                Item { Layout.fillHeight: false; Layout.preferredHeight: 20 }
                             }
 
                             // Grid for videos
@@ -535,8 +947,15 @@ ApplicationWindow {
                                         width: Math.floor((parent.width - 10 * (colunas - 1) - 2) / colunas)
                                         height: col.height + 14
                                         radius: 10
-                                        color: cardMouse.containsMouse ? "#202020" : corCard()
+                                        color: cardMouse.containsMouse ? tema.cardHover : corCard()
                                         border.color: corBorda()
+                                        MouseArea {
+                                            id: cardMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            acceptedButtons: Qt.LeftButton
+                                            onClicked: { win.salvarScroll(); backend.abrir_video(modelData.url || "", modelData.titulo || "", modelData.canal || "") }
+                                        }
                                         Column {
                                             id: col
                                             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 8
@@ -545,7 +964,7 @@ ApplicationWindow {
                                                 width: parent.width
                                                 height: Math.round(width * 9 / 16)
                                                 radius: 8
-                                                color: "#111"
+                                                color: tema.thumb
                                                 clip: true
                                                 Image { anchors.fill: parent; source: modelData.miniatura || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
                                                 Rectangle { anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 6; radius: 4; color: "#cc000000"; visible: !!modelData.duracao; implicitWidth: durLbl.implicitWidth + 8; implicitHeight: durLbl.implicitHeight + 4
@@ -562,16 +981,10 @@ ApplicationWindow {
                                                 Button { visible: backend.modo_conteudo === "fila"; text: "↑"; onClicked: backend.mover_fila(modelData.id || "", true); enabled: !modelData.primeiro }
                                                 Button { visible: backend.modo_conteudo === "fila"; text: "↓"; onClicked: backend.mover_fila(modelData.id || "", false); enabled: !modelData.ultimo }
                                                 Button { visible: backend.modo_conteudo === "fila"; text: "Remover"; onClicked: backend.remover_fila(modelData.id || "") }
+                                                Button { visible: backend.modo_conteudo === "historico" && !!(modelData.canal_id || ""); text: "Canal"; onClicked: backend.abrir_canal(modelData.canal_id || "") }
                                                 Button { visible: backend.modo_conteudo === "historico"; text: "Remover"; onClicked: backend.remover_do_historico(modelData.id || "") }
                                                 Item { Layout.fillWidth: true }
                                             }
-                                        }
-                                        MouseArea {
-                                            id: cardMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            acceptedButtons: Qt.LeftButton
-                                            onClicked: backend.abrir_video(modelData.url || "", modelData.titulo || "", modelData.canal || "")
                                         }
                                         Button {
                                             anchors.right: parent.right
@@ -597,23 +1010,8 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: row.implicitHeight + 16
                                         radius: 8
-                                        color: ma.containsMouse ? "#202020" : corCard()
+                                        color: ma.containsMouse ? tema.cardHover : corCard()
                                         border.color: corBorda()
-                                        RowLayout {
-                                            id: row
-                                            anchors.fill: parent; anchors.margins: 8; spacing: 10
-                                            Rectangle { width: 44; height: 44; radius: 22; color: "#333"; visible: modelData.tipo === "canal" || modelData.tipo === "inscricao"
-                                                Image { anchors.fill: parent; source: modelData.avatar_caminho || ""; visible: !!modelData.avatar_caminho; fillMode: Image.PreserveAspectCrop; clip: true }
-                                                Text { anchors.centerIn: parent; text: modelData.inicial || "?"; color: "white"; visible: !modelData.avatar_caminho }
-                                            }
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                Label { text: modelData.titulo || modelData.nome || modelData.texto || ""; color: corTexto(); font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                                                Label { text: modelData.descricao || modelData.feed || modelData.canal || modelData.quantidade_texto || ""; color: corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true; visible: !!(modelData.descricao || modelData.feed || modelData.canal || modelData.quantidade_texto) }
-                                            }
-                                            Button { visible: modelData.tipo === "inscricao"; text: "Abrir feed"; onClicked: backend.mostrar_feed_inscricao(modelData.nome||"", modelData.feed||"", modelData.id||"") }
-                                            Button { visible: modelData.tipo === "inscricao"; text: "Remover"; onClicked: backend.remover_inscricao_pagina(modelData.id||"") }
-                                        }
                                         MouseArea {
                                             id: ma; anchors.fill: parent; hoverEnabled: true
                                             onClicked: {
@@ -623,16 +1021,51 @@ ApplicationWindow {
                                                 else if (modelData.tipo === "inscricao") backend.mostrar_feed_inscricao(modelData.nome||"", modelData.feed||"", modelData.id||"")
                                             }
                                         }
+                                        RowLayout {
+                                            id: row
+                                            anchors.fill: parent; anchors.margins: 8; spacing: 10
+                                            AvatarCircular {
+                                                Layout.preferredWidth: 44
+                                                Layout.preferredHeight: 44
+                                                tamanho: 44
+                                                visible: modelData.tipo === "canal" || modelData.tipo === "inscricao"
+                                                source: modelData.avatar_caminho || ""
+                                                inicial: modelData.inicial || "?"
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Label { text: modelData.titulo || modelData.nome || modelData.texto || ""; color: corTexto(); font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                                Label { text: modelData.descricao || modelData.feed || modelData.canal || modelData.quantidade_texto || ""; color: corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true; visible: !!(modelData.descricao || modelData.feed || modelData.canal || modelData.quantidade_texto) }
+                                            }
+                                            Button { visible: modelData.tipo === "inscricao"; text: "Abrir feed"; onClicked: backend.mostrar_feed_inscricao(modelData.nome||"", modelData.feed||"", modelData.id||"") }
+                                            Button { visible: modelData.tipo === "inscricao"; text: "Remover"; onClicked: backend.remover_inscricao_pagina(modelData.id||"") }
+                                        }
                                     }
                                 }
                             }
 
                             RowLayout {
                                 Layout.margins: 8
-                                visible: !modoPlayer
+                                visible: !modoPlayer && itens.length > 0
                                 Button { text: "Carregar mais"; visible: backend.tem_mais; onClicked: backend.carregar_mais() }
-                                Label { text: backend.estado || ""; color: backend.estado_erro ? "#ff7b72" : corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                Label { text: backend.estado || ""; color: backend.estado_erro ? tema.danger : corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true }
                             }
+                        }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: !modoPlayer && !!(player.tem_video) && !(player.ocioso)
+                        color: tema.surface
+                        border.color: corBorda()
+                        implicitHeight: miniRow.implicitHeight + 14
+                        RowLayout {
+                            id: miniRow
+                            anchors.fill: parent; anchors.margins: 8; spacing: 8
+                            Label { text: "Tocando agora"; color: corMeta(); font.pixelSize: 11 }
+                            Label { text: (detalhes.titulo || "Vídeo em reprodução"); color: corTexto(); elide: Text.ElideRight; Layout.fillWidth: true; font.bold: true }
+                            Button { text: player.pausado ? "▶" : "⏸"; Accessible.name: player.pausado ? "Reproduzir" : "Pausar"; onClicked: backend.alternar_pausa() }
+                            Button { text: "Voltar ao vídeo"; onClicked: backend.voltar_ao_player() }
+                            Button { text: "⏹"; Accessible.name: "Parar"; onClicked: backend.parar() }
                         }
                     }
                 }
@@ -643,7 +1076,7 @@ ApplicationWindow {
                     Layout.preferredWidth: 360
                     Layout.minimumWidth: 260
                     Layout.fillHeight: true
-                    color: "#121212"
+                    color: tema.surface2
                     border.color: corBorda()
                     ColumnLayout {
                         anchors.fill: parent
@@ -658,22 +1091,38 @@ ApplicationWindow {
                             spacing: 8
                             delegate: Rectangle {
                                 width: ListView.view.width
-                                height: 84
+                                height: 92
                                 radius: 8
-                                color: lma.containsMouse ? "#202020" : "#181818"
+                                color: lma.containsMouse ? tema.cardHover : tema.card
                                 border.color: corBorda()
                                 RowLayout {
                                     anchors.fill: parent; anchors.margins: 6; spacing: 8
-                                    Rectangle { width: 120; height: 68; radius: 6; color: "#111"; clip: true
+                                    Rectangle {
+                                        width: 120; height: 68; radius: 6; color: tema.thumb; clip: true
                                         Image { anchors.fill: parent; source: modelData.miniatura || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                                        Rectangle {
+                                            anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 4
+                                            radius: 4; color: "#cc000000"; visible: !!modelData.duracao
+                                            implicitWidth: durL.implicitWidth + 6; implicitHeight: durL.implicitHeight + 2
+                                            Label { id: durL; anchors.centerIn: parent; text: modelData.duracao || ""; color: "white"; font.pixelSize: 10 }
+                                        }
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        Label { text: modelData.titulo || ""; color: corTexto(); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Layout.fillWidth: true }
+                                        spacing: 2
+                                        Label { text: modelData.titulo || ""; color: corTexto(); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Layout.fillWidth: true; font.pixelSize: 12 }
                                         Label { text: modelData.canal || ""; color: corMeta(); elide: Text.ElideRight; Layout.fillWidth: true; font.pixelSize: 11 }
+                                        Label { text: modelData.retomar || ""; color: corAcento(); visible: !!modelData.retomar; font.pixelSize: 10 }
+                                    }
+                                    ToolButton {
+                                        text: "+"
+                                        Accessible.name: "Adicionar à fila"
+                                        visible: lma.containsMouse || hovered
+                                        onClicked: backend.adicionar_fila(modelData.id || "")
+                                        ToolTip.visible: hovered; ToolTip.text: "Assistir depois"
                                     }
                                 }
-                                MouseArea { id: lma; anchors.fill: parent; hoverEnabled: true; onClicked: backend.abrir_video(modelData.url||"", modelData.titulo||"", modelData.canal||"") }
+                                MouseArea { id: lma; anchors.fill: parent; hoverEnabled: true; z: -1; onClicked: { win.salvarScroll(); backend.abrir_video(modelData.url||"", modelData.titulo||"", modelData.canal||"") } }
                             }
                         }
                     }
@@ -687,35 +1136,65 @@ ApplicationWindow {
         modal: true
         focus: true
         anchors.centerIn: parent
-        width: 420
+        width: 460
         padding: 16
-        background: Rectangle { color: "#181818"; border.color: corBorda(); radius: 10 }
+        onOpened: backend.definir_popup_aberto(true)
+        onClosed: backend.definir_popup_aberto(false)
+        background: Rectangle { color: tema.card; border.color: corBorda(); radius: 10 }
         ColumnLayout {
             anchors.fill: parent
             spacing: 10
-            Label { text: "Filtros de busca"; color: corTexto(); font.bold: true; font.pixelSize: 16 }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: "Filtros de busca"; color: corTexto(); font.bold: true; font.pixelSize: 16; Layout.fillWidth: true }
+                Label {
+                    visible: (filtros.ativos || 0) > 0
+                    text: (filtros.ativos || 0) + " ativo(s)"
+                    color: corAcento()
+                    font.pixelSize: 12
+                }
+            }
             GridLayout {
                 columns: 2
                 columnSpacing: 8; rowSpacing: 8
                 Label { text: "Duração"; color: corMeta() }
-                ComboBox { model: filtros.duracoes || []; currentIndex: filtros.duracao_indice || 0; onActivated: { var vals=["any","short","medium","long"]; backend.definir_filtro_duracao(vals[currentIndex]||"any") } }
+                ComboBox { model: filtros.duracoes || []; currentIndex: filtros.duracao_indice || 0; implicitContentWidthPolicy: ComboBox.WidestText; onActivated: { var vals=["any","short","medium","long"]; backend.definir_filtro_duracao(vals[currentIndex]||"any") } }
                 Label { text: "Data"; color: corMeta() }
-                ComboBox { model: filtros.periodos || []; currentIndex: filtros.periodo_indice || 0; onActivated: { var vals=["any","hour","day","week","month"]; backend.definir_filtro_periodo(vals[currentIndex]||"any") } }
+                ComboBox { model: filtros.periodos || []; currentIndex: filtros.periodo_indice || 0; implicitContentWidthPolicy: ComboBox.WidestText; onActivated: { var vals=["any","hour","day","week","month"]; backend.definir_filtro_periodo(vals[currentIndex]||"any") } }
                 Label { text: "Definição"; color: corMeta() }
-                ComboBox { model: filtros.definicoes || []; currentIndex: filtros.definicao_indice || 0; onActivated: { var vals=["any","high","standard"]; backend.definir_filtro_definicao(vals[currentIndex]||"any") } }
+                ComboBox { model: filtros.definicoes || []; currentIndex: filtros.definicao_indice || 0; implicitContentWidthPolicy: ComboBox.WidestText; onActivated: { var vals=["any","high","standard"]; backend.definir_filtro_definicao(vals[currentIndex]||"any") } }
             }
-            CheckBox { text: "Ao vivo"; checked: !!filtros.ao_vivo; onToggled: function(checked) { backend.definir_filtro_ao_vivo(checked) } }
-            CheckBox { text: "Com legendas/CC"; checked: !!filtros.legenda; onToggled: function(checked) { backend.definir_filtro_legenda(checked) } }
-            CheckBox { text: "Incorporável"; checked: !!filtros.incorporavel; onToggled: function(checked) { backend.definir_filtro_incorporavel(checked) } }
-            Button { text: "Fechar"; onClicked: filtrosPopup.close() }
+            CheckBox { id: chkAoVivo; text: "Ao vivo"; checked: !!filtros.ao_vivo; onToggled: backend.definir_filtro_ao_vivo(chkAoVivo.checked) }
+            CheckBox { id: chkComLegendas; text: "Com legendas/CC"; checked: !!filtros.legenda; onToggled: backend.definir_filtro_legenda(chkComLegendas.checked) }
+            CheckBox { id: chkIncorporavel; text: "Incorporável"; checked: !!filtros.incorporavel; onToggled: backend.definir_filtro_incorporavel(chkIncorporavel.checked) }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    text: "Limpar filtros"
+                    enabled: (filtros.ativos || 0) > 0
+                    onClicked: {
+                        backend.definir_filtro_ordem("relevance")
+                        backend.definir_filtro_tipo("video")
+                        backend.definir_filtro_duracao("any")
+                        backend.definir_filtro_periodo("any")
+                        backend.definir_filtro_definicao("any")
+                        backend.definir_filtro_ao_vivo(false)
+                        backend.definir_filtro_legenda(false)
+                        backend.definir_filtro_incorporavel(false)
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Button { text: "Fechar"; onClicked: filtrosPopup.close() }
+            }
         }
     }
 
     // Generic dialog overlay
     Rectangle {
+        parent: Overlay.overlay
         anchors.fill: parent
         visible: dialogoAberto !== ""
-        color: "#80000000"
+        color: tema.overlay
         z: 100
         MouseArea { anchors.fill: parent; onClicked: backend.fechar_dialogo() }
 
@@ -725,7 +1204,7 @@ ApplicationWindow {
             height: Math.min(parent.height - 80, dialogContent.implicitHeight + 40)
             anchors.centerIn: parent
             radius: 10
-            color: "#181818"
+            color: tema.card
             border.color: corBorda()
             MouseArea { anchors.fill: parent } // block click-through
 
@@ -744,8 +1223,24 @@ ApplicationWindow {
                     Label { visible: dialogoAberto === "sobre"; text: dialogo.comentarios || ""; color: corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true }
                     Label { visible: dialogoAberto === "sobre"; text: "Desenvolvedores: " + (dialogo.desenvolvedores || ""); color: corTexto() }
                     Label { visible: dialogoAberto === "sobre"; text: dialogo.copyright || ""; color: corMeta() }
-                    Label { visible: dialogoAberto === "sobre"; text: dialogo.site || ""; color: corAcento() }
-                    Label { visible: dialogoAberto === "sobre"; text: dialogo.issues || ""; color: corAcento() }
+                    Text {
+                        visible: dialogoAberto === "sobre" && !!dialogo.site
+                        text: "<a style=\"color:#FF4B1F; text-decoration:underline;\" href=\"" + (dialogo.site || "") + "\">" + (dialogo.site || "") + "</a>"
+                        color: corAcento()
+                        linkColor: corAcento()
+                        textFormat: Text.RichText
+                        onLinkActivated: function(link) { Qt.openUrlExternally(link) }
+                        MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    }
+                    Text {
+                        visible: dialogoAberto === "sobre" && !!dialogo.issues
+                        text: "<a style=\"color:#FF4B1F; text-decoration:underline;\" href=\"" + (dialogo.issues || "") + "\">Reportar problema</a>"
+                        color: corAcento()
+                        linkColor: corAcento()
+                        textFormat: Text.RichText
+                        onLinkActivated: function(link) { Qt.openUrlExternally(link) }
+                        MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    }
                     Label { visible: dialogoAberto === "sobre"; text: "Licença: " + (dialogo.licenca || ""); color: corMeta() }
 
                     Label { visible: dialogoAberto === "atualizar"; text: dialogo.titulo || "Como atualizar"; color: corTexto(); font.pixelSize: 20; font.bold: true }
@@ -765,15 +1260,24 @@ ApplicationWindow {
                     Label { visible: dialogoAberto === "usoApi"; text: dialogo.notas || ""; color: corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true }
 
                     Label { visible: dialogoAberto === "diagnostico"; text: "Diagnóstico"; color: corTexto(); font.pixelSize: 20; font.bold: true }
-                    TextArea {
+                    ScrollView {
+                        id: diagScroll
                         visible: dialogoAberto === "diagnostico"
                         Layout.fillWidth: true
                         Layout.preferredHeight: 320
-                        readOnly: true
-                        text: dialogo.texto || ""
-                        color: corTexto()
-                        background: Rectangle { color: "#111"; border.color: corBorda(); radius: 6 }
-                        wrapMode: TextArea.Wrap
+                        clip: true
+                        ScrollBar.vertical.policy: ScrollBar.AsNeeded
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        background: Rectangle { color: tema.thumb; border.color: corBorda(); radius: 6 }
+                        TextArea {
+                            width: diagScroll.availableWidth
+                            readOnly: true
+                            text: dialogo.texto || ""
+                            color: corTexto()
+                            background: Rectangle { color: "transparent" }
+                            padding: 8
+                            wrapMode: TextArea.Wrap
+                        }
                     }
                     RowLayout {
                         visible: dialogoAberto === "diagnostico"
@@ -807,17 +1311,23 @@ ApplicationWindow {
                     RowLayout {
                         visible: dialogoAberto === "config"
                         Label { text: "Região"; color: corTexto(); Layout.preferredWidth: 90 }
-                        ComboBox { id: comboRegiao; Layout.fillWidth: true; model: (dialogo.regioes || []).map(function(x){ return x.rotulo || x.codigo || "" }); currentIndex: dialogo.regiao_indice || 0 }
+                        ComboBox { id: comboRegiao; Layout.fillWidth: true; implicitContentWidthPolicy: ComboBox.WidestText; model: (dialogo.regioes || []).map(function(x){ return x.rotulo || x.codigo || "" }); currentIndex: dialogo.regiao_indice || 0 }
                     }
                     RowLayout {
                         visible: dialogoAberto === "config"
                         Label { text: "Idioma"; color: corTexto(); Layout.preferredWidth: 90 }
-                        ComboBox { id: comboIdioma; Layout.fillWidth: true; model: (dialogo.idiomas || []).map(function(x){ return x.rotulo || x.codigo || "" }); currentIndex: dialogo.idioma_indice || 0 }
+                        ComboBox { id: comboIdioma; Layout.fillWidth: true; implicitContentWidthPolicy: ComboBox.WidestText; model: (dialogo.idiomas || []).map(function(x){ return x.rotulo || x.codigo || "" }); currentIndex: dialogo.idioma_indice || 0 }
                     }
                     Label { visible: dialogoAberto === "config"; text: dialogo.status || ""; color: corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true }
                     RowLayout {
                         visible: dialogoAberto === "config"
-                        Button { text: "Salvar"; onClicked: { var r=(dialogo.regioes||[])[comboRegiao.currentIndex]; var i=(dialogo.idiomas||[])[comboIdioma.currentIndex]; backend.salvar_regiao_idioma((r&&r.codigo)||"BR", (i&&i.codigo)||"pt-BR") } }
+                        spacing: 8
+                        CheckBox { id: chkAutoplayConfig; text: "Autoplay"; checked: !!player.autoplay; onToggled: backend.definir_autoplay(chkAutoplayConfig.checked) }
+                        CheckBox { id: chkSponsorBlockConfig; text: "SponsorBlock"; checked: !!player.sponsorblock; onToggled: backend.alternar_sponsorblock() }
+                    }
+                    RowLayout {
+                        visible: dialogoAberto === "config"
+                        Button { text: "Salvar região/idioma"; onClicked: { var r=(dialogo.regioes||[])[comboRegiao.currentIndex]; var i=(dialogo.idiomas||[])[comboIdioma.currentIndex]; backend.salvar_regiao_idioma((r&&r.codigo)||dialogo.regiao_atual||"BR", (i&&i.codigo)||dialogo.idioma_atual||"pt_BR") } }
                         Button { text: "Gerenciar inscrições"; onClicked: backend.abrir_gerenciar_inscricoes() }
                         Button { text: "Abrir pasta de config"; onClicked: backend.abrir_pasta_config() }
                     }
@@ -827,10 +1337,25 @@ ApplicationWindow {
                     RowLayout {
                         visible: dialogoAberto === "inscricoes"
                         Layout.fillWidth: true
-                        TextField { id: feedInput; Layout.fillWidth: true; placeholderText: "https://.../feeds/videos.xml?channel_id=..." }
+                        TextField {
+                            id: feedInput
+                            Layout.fillWidth: true
+                            placeholderText: "https://.../feeds/videos.xml?channel_id=..."
+                            color: corTexto()
+                            placeholderTextColor: corMeta()
+                            selectionColor: corAcento()
+                            selectedTextColor: "#ffffff"
+                            background: Rectangle {
+                                implicitHeight: 36
+                                radius: 8
+                                color: tema.input
+                                border.width: feedInput.activeFocus ? 2 : 1
+                                border.color: feedInput.activeFocus ? corAcento() : corBorda()
+                            }
+                        }
                         Button { text: "Adicionar"; onClicked: { backend.adicionar_inscricao_dialogo(feedInput.text); } }
                     }
-                    Label { visible: dialogoAberto === "inscricoes"; text: dialogo.status || ""; color: dialogo.status_erro ? "#ff7b72" : corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true }
+                    Label { visible: dialogoAberto === "inscricoes"; text: dialogo.status || ""; color: dialogo.status_erro ? tema.danger : corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true }
                     Repeater {
                         model: dialogoAberto === "inscricoes" ? (dialogo.itens || []) : []
                         delegate: RowLayout {
@@ -880,13 +1405,15 @@ ApplicationWindow {
     // Toast
     Rectangle {
         id: toastBox
+        parent: Overlay.overlay
         visible: false
         z: 200
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.right: parent.right
         anchors.bottom: parent.bottom
+        anchors.rightMargin: 24
         anchors.bottomMargin: 24
         radius: 8
-        color: "#2a2a2a"
+        color: tema.toast
         border.color: corBorda()
         implicitWidth: toastLabel.implicitWidth + 24
         implicitHeight: toastLabel.implicitHeight + 16

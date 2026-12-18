@@ -63,11 +63,10 @@ pub(super) fn realcar_termo(texto: &str, termo: &str) -> String {
 
 /// Versão em HTML simples aceita por `Text.StyledText` do Qt.
 pub(super) fn realcar_html(texto: &str, termo: &str) -> String {
-    realcar_termo(texto, termo)
-        .replace(
-            "<span weight=\"semibold\" foreground=\"#FF8A65\">",
-            "<span style=\"font-weight:600; color:#FF8A65\">",
-        )
+    realcar_termo(texto, termo).replace(
+        "<span weight=\"semibold\" foreground=\"#FF8A65\">",
+        "<span style=\"font-weight:600; color:#FF8A65\">",
+    )
 }
 
 pub(super) fn extrair_handle(termo: &str) -> Option<String> {
@@ -184,7 +183,10 @@ pub(super) fn classe_avatar(indice: usize) -> &'static str {
 }
 
 pub(super) fn partes_meta(video: &VideoResumo) -> Vec<String> {
-    let mut partes = vec![formato::visualizacoes_compactas(video.visualizacoes)];
+    let mut partes = Vec::new();
+    if let Some(visualizacoes) = video.visualizacoes {
+        partes.push(formato::visualizacoes_compactas(Some(visualizacoes)));
+    }
     if let Some(publicado) = video
         .publicado_em
         .as_deref()

@@ -133,6 +133,7 @@ struct Dados {
     video_embutido: Option<embutido::JanelaVideo>,
     geometria_video: Option<GeometriaVideo>,
     video_ocioso: bool,
+    popup_aberto: bool,
 
     painel_titulo: String,
     painel_meta: String,
@@ -247,6 +248,7 @@ impl Default for Dados {
             video_embutido: None,
             geometria_video: None,
             video_ocioso: true,
+            popup_aberto: false,
             painel_titulo: "Selecione um vídeo".to_string(),
             painel_meta: String::new(),
             painel_curtidas: String::new(),
@@ -389,6 +391,7 @@ struct Backend {
     carregar_mais: qt_method!(fn(&mut self)),
     alternar_barra_lateral: qt_method!(fn(&mut self)),
     abrir_video: qt_method!(fn(&mut self, url: QString, titulo: QString, canal: QString)),
+    voltar_ao_player: qt_method!(fn(&mut self)),
     abrir_canal: qt_method!(fn(&mut self, canal_id: QString)),
     abrir_playlist: qt_method!(fn(&mut self, lista: QString)),
     abrir_canal_atual: qt_method!(fn(&mut self)),
@@ -426,6 +429,7 @@ struct Backend {
     sincronizar_tela_cheia: qt_method!(fn(&mut self, cheia: bool)),
     definir_geometria_video:
         qt_method!(fn(&mut self, x: f64, y: f64, largura: f64, altura: f64, escala: f64)),
+    definir_popup_aberto: qt_method!(fn(&mut self, aberto: bool)),
     mostrar_fila: qt_method!(fn(&mut self)),
     adicionar_fila: qt_method!(fn(&mut self, id: QString)),
     enfileirar_atual: qt_method!(fn(&mut self)),
@@ -735,6 +739,7 @@ fn _manter_apoio_em_uso() {
 qrc!(registrar_recursos,
     "gui/qml" as "qml" {
         "Main.qml",
+        "qtquickcontrols2.conf",
     },
     "assets" as "qml/assets" {
         "rustacean-play.png",

@@ -21,6 +21,36 @@ fn miniatura_video(video: &VideoResumo) -> String {
     }
 }
 
+fn normalizar_codigo_idioma(codigo: &str) -> String {
+    codigo.trim().to_ascii_lowercase().replace('_', "-")
+}
+
+fn indice_item_i18n(lista: &[youtube::ItemI18n], atual: &str) -> usize {
+    let alvo = normalizar_codigo_idioma(atual);
+    if let Some(i) = lista
+        .iter()
+        .position(|item| normalizar_codigo_idioma(&item.codigo) == alvo)
+    {
+        return i;
+    }
+    let base = alvo.split('-').next().unwrap_or("");
+    if let Some(i) = lista
+        .iter()
+        .position(|item| normalizar_codigo_idioma(&item.codigo) == base)
+    {
+        return i;
+    }
+    lista
+        .iter()
+        .position(|item| {
+            normalizar_codigo_idioma(&item.codigo)
+                .split('-')
+                .next()
+                .is_some_and(|lang| lang == base)
+        })
+        .unwrap_or(0)
+}
+
 fn rotulo_retomar(posicao: Option<u64>) -> String {
     match posicao {
         Some(segundos) => format!("Continuar de {}", formato::duracao(Some(segundos))),
@@ -35,6 +65,8 @@ impl Backend {
             self.modo_player_changed();
         }
         self.sincronizar_video_visivel();
+        self.ajustar_video_embutido();
+        self.emitir_filtros();
     }
 
     pub(super) fn definir_recolhido_estado(&mut self, recolhido: bool) {
@@ -43,6 +75,7 @@ impl Backend {
             self.video_recolhido_changed();
         }
         self.sincronizar_video_visivel();
+        self.ajustar_video_embutido();
     }
 
     pub(super) fn sincronizar_video_visivel(&mut self) {
@@ -116,7 +149,10 @@ impl Backend {
         let duracao = if video.ao_vivo {
             "AO VIVO".to_string()
         } else {
-            formato::duracao(video.duracao_segundos)
+            match video.duracao_segundos {
+                Some(segundos) => formato::duracao(Some(segundos)),
+                None => String::new(),
+            }
         };
         json!({
             "tipo": "video",
@@ -157,11 +193,21 @@ impl Backend {
     }
 
     fn canal_item(&self, canal: &youtube::CanalResumo, indice: usize) -> Value {
+        let descricao = canal
+            .descricao
+            .as_deref()
+            .map(str::trim)
+            .filter(|texto| !texto.is_empty())
+            .unwrap_or("Sem descrição pública.")
+            .to_string();
+        let avatar = youtube::caminho_miniatura(&format!("avatar-{}", canal.id));
         json!({
             "tipo": "canal",
             "id": canal.id,
             "titulo": canal.titulo,
-            "descricao": canal.descricao.clone().unwrap_or_default().trim().to_string(),
+            "descricao": descricao,
+            "avatar_caminho": caminho_para_url(&avatar),
+            "inicial": inicial(&canal.titulo),
             "indice": indice,
         })
     }
@@ -292,6 +338,7 @@ impl Backend {
             self.itens_json_changed();
         }
         self.emitir_lateral();
+        self.emitir_filtros();
     }
 
     pub(super) fn emitir_filtros(&mut self) {
@@ -380,7 +427,26 @@ impl Backend {
         if categoria_indice != 0 {
             ativos += 1;
         }
+        let contexto = if self.modo_player {
+            "oculto"
+        } else if self.d.modo_fila
+            || self.d.modo_historico
+            || self.d.modo_inscricoes
+            || self.d.modo_secoes
+            || self.d.modo_playlists_canal
+        {
+            "outro"
+        } else {
+            match &self.d.consulta {
+                Consulta::Busca(_) | Consulta::BuscaCanais(_) | Consulta::BuscaPlaylists(_) => {
+                    "busca"
+                }
+                Consulta::Tendencias => "tendencias",
+                _ => "outro",
+            }
+        };
         let valor = json!({
+            "contexto": contexto,
             "categorias": categorias,
             "categoria_indice": categoria_indice,
             "ordens": ordens,
@@ -749,18 +815,8 @@ impl Backend {
                         json!({ "codigo": item.codigo, "rotulo": rotulo })
                     })
                     .collect();
-                let regiao_indice = self
-                    .d
-                    .config_regioes
-                    .iter()
-                    .position(|item| item.codigo.eq_ignore_ascii_case(&self.d.regiao))
-                    .unwrap_or(0);
-                let idioma_indice = self
-                    .d
-                    .config_idiomas
-                    .iter()
-                    .position(|item| item.codigo.eq_ignore_ascii_case(&self.d.idioma))
-                    .unwrap_or(0);
+                let regiao_indice = indice_item_i18n(&self.d.config_regioes, &self.d.regiao);
+                let idioma_indice = indice_item_i18n(&self.d.config_idiomas, &self.d.idioma);
                 json!({
                     "regioes": regioes,
                     "regiao_indice": regiao_indice,
@@ -942,6 +998,7 @@ impl Backend {
             self.dialogo_aberto = novo;
             self.dialogo_aberto_changed();
         }
+        self.ajustar_video_embutido();
         self.emitir_dialogo();
     }
 
@@ -952,11 +1009,12 @@ impl Backend {
             self.dialogo_aberto_changed();
         }
         self.d.retomar_pendente = None;
+        self.ajustar_video_embutido();
         self.emitir_dialogo();
     }
 
     #[allow(dead_code)]
-pub(super) fn limpar_grade_impl(&mut self) {
+    pub(super) fn limpar_grade_impl(&mut self) {
         self.d.modo_inscricoes = false;
         self.d.modo_fila = false;
         self.d.modo_secoes = false;

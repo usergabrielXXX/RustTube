@@ -48,6 +48,9 @@ enum MsgLista {
     Miniaturas {
         geracao: u64,
     },
+    AvataresCanais {
+        geracao: u64,
+    },
 }
 
 impl Backend {
@@ -72,11 +75,13 @@ impl Backend {
     }
 
     pub(super) fn carregar_tendencias_impl(&mut self) {
+        self.limpar_filtro_historico();
         self.ocultar_cabecalho_canal();
         self.d.consulta = Consulta::Tendencias;
         self.definir_nav(Some("inicio"));
         self.d.modo_historico = false;
         self.definir_historico_visivel(false);
+        self.definir_modo_player_estado(false);
         self.carregar_consulta_impl(false);
     }
 
@@ -719,6 +724,11 @@ impl Backend {
                     self.emitir_itens();
                 }
             }
+            MsgLista::AvataresCanais { geracao } => {
+                if geracao == self.d.geracao {
+                    self.emitir_itens();
+                }
+            }
         }
     }
 
@@ -782,6 +792,24 @@ impl Backend {
         }
         self.definir_tem_mais(self.d.proxima_pagina.is_some());
         self.emitir_itens();
+
+        let avatar_downloads: Vec<(String, String)> = self
+            .d
+            .canais_resultados
+            .iter()
+            .filter_map(|canal| canal.miniatura.clone().map(|url| (url, canal.id.clone())))
+            .filter(|(_, id)| !youtube::caminho_miniatura(&format!("avatar-{id}")).is_file())
+            .collect();
+        if !avatar_downloads.is_empty() {
+            let geracao = self.d.geracao;
+            let retorno = self.retorno(|b: &mut Backend, msg: MsgLista| b.tratar_msg_lista(msg));
+            thread::spawn(move || {
+                for (url, id) in avatar_downloads {
+                    let _ = youtube::baixar_imagem_cache(&url, &format!("avatar-{id}"), false);
+                }
+                retorno(MsgLista::AvataresCanais { geracao });
+            });
+        }
     }
 
     fn aplicar_resultados_playlists(
@@ -819,6 +847,7 @@ impl Backend {
     }
 
     pub(super) fn carregar_inscricoes_impl(&mut self) {
+        self.limpar_filtro_historico();
         self.ocultar_cabecalho_canal();
         self.d.geracao += 1;
         self.definir_cabecalho("Inscrições");
@@ -834,6 +863,10 @@ impl Backend {
         self.d.videos.clear();
         self.d.inscricoes_lista = biblioteca::listar_inscricoes();
         self.d.modo_inscricoes = true;
+        self.definir_modo_player_estado(false);
+        if let Some(video) = &self.d.video_embutido {
+            video.ocultar();
+        }
 
         if self.d.inscricoes_lista.is_empty() {
             self.atualizar_estado(
@@ -918,6 +951,7 @@ impl Backend {
     }
 
     pub(super) fn mostrar_videos_inscricoes_impl(&mut self) {
+        self.limpar_filtro_historico();
         self.ocultar_cabecalho_canal();
         self.d.geracao += 1;
         let geracao = self.d.geracao;
@@ -933,6 +967,10 @@ impl Backend {
         self.definir_historico_visivel(false);
         self.d.resultado_tipo = "videos".to_string();
         self.d.videos.clear();
+        self.definir_modo_player_estado(false);
+        if let Some(video) = &self.d.video_embutido {
+            video.ocultar();
+        }
         self.atualizar_estado("Carregando vídeos recentes das inscrições…", false);
         self.emitir_itens();
 
@@ -961,6 +999,7 @@ impl Backend {
         feed: String,
         canal_id: String,
     ) {
+        self.limpar_filtro_historico();
         self.ocultar_cabecalho_canal();
         self.d.geracao += 1;
         let geracao = self.d.geracao;
@@ -977,6 +1016,10 @@ impl Backend {
         self.definir_historico_visivel(false);
         self.d.resultado_tipo = "videos".to_string();
         self.d.videos.clear();
+        self.definir_modo_player_estado(false);
+        if let Some(video) = &self.d.video_embutido {
+            video.ocultar();
+        }
         self.atualizar_estado("Carregando vídeos do canal (RSS)…", false);
         self.emitir_itens();
 
@@ -994,6 +1037,7 @@ impl Backend {
 
     pub(super) fn mostrar_fila_impl(&mut self) {
         self.salvar_posicao_atual();
+        self.limpar_filtro_historico();
         self.ocultar_cabecalho_canal();
         self.d.geracao += 1;
         self.definir_cabecalho("Assistir depois");
@@ -1007,6 +1051,10 @@ impl Backend {
         self.d.modo_secoes = false;
         self.d.resultado_tipo = "videos".to_string();
         self.d.videos.clear();
+        self.definir_modo_player_estado(false);
+        if let Some(video) = &self.d.video_embutido {
+            video.ocultar();
+        }
         self.renderizar_fila_impl();
     }
 
@@ -1087,8 +1135,13 @@ impl Backend {
         self.d.modo_secoes = false;
         self.d.modo_playlists_canal = false;
         self.d.resultado_tipo = "videos".to_string();
+        self.definir_modo_player_estado(false);
+        if let Some(video) = &self.d.video_embutido {
+            video.ocultar();
+        }
         let videos = biblioteca::carregar_historico();
         self.exibir_resultados_impl(videos, None, false);
+        self.atualizar_estado_historico();
         self.emitir_itens();
     }
 
@@ -1099,6 +1152,7 @@ impl Backend {
                 self.definir_cabecalho("Histórico");
                 let videos = biblioteca::carregar_historico();
                 self.exibir_resultados_impl(videos, None, false);
+                self.atualizar_estado_historico();
                 self.emitir_itens();
                 self.mostrar_toast("Vídeo removido do histórico.");
             }
@@ -1119,11 +1173,13 @@ impl Backend {
         self.historico_limpar_seq = self.historico_limpar_seq.wrapping_add(1);
         self.historico_limpar_seq_changed();
         self.exibir_resultados_impl(Vec::new(), None, false);
+        self.atualizar_estado_historico();
         self.emitir_itens();
         self.mostrar_toast("Histórico limpo.");
     }
 
     pub(super) fn abrir_canal_impl(&mut self, canal_id: String) {
+        self.limpar_filtro_historico();
         self.d.geracao += 1;
         let geracao = self.d.geracao;
         self.definir_cabecalho("Canal");
@@ -1338,11 +1394,52 @@ impl Backend {
         self.salvar_preferencias();
     }
 
+    fn atualizar_estado_historico(&mut self) {
+        let total = self.d.videos.len();
+        let filtro = self.d.historico_filtro.trim().to_lowercase();
+        let filtrados = self
+            .d
+            .videos
+            .iter()
+            .filter(|video| {
+                filtro.is_empty()
+                    || video.titulo.to_lowercase().contains(&filtro)
+                    || video
+                        .canal
+                        .as_deref()
+                        .is_some_and(|canal| canal.to_lowercase().contains(&filtro))
+            })
+            .count();
+        let texto = if total == 0 {
+            "O histórico está vazio.".to_string()
+        } else if filtrados == 0 {
+            "Nenhum vídeo do histórico corresponde ao filtro.".to_string()
+        } else if filtro.is_empty() {
+            if total == 1 {
+                "Histórico · 1 vídeo".to_string()
+            } else {
+                format!("Histórico · {total} vídeos")
+            }
+        } else {
+            format!("{filtrados} de {total} vídeos no histórico.")
+        };
+        self.atualizar_estado(&texto, false);
+    }
+
+    fn limpar_filtro_historico(&mut self) {
+        if !self.d.historico_filtro.is_empty() {
+            self.d.historico_filtro.clear();
+            self.historico_limpar_seq = self.historico_limpar_seq.wrapping_add(1);
+            self.historico_limpar_seq_changed();
+        }
+    }
+
     pub(super) fn filtrar_historico_impl(&mut self, texto: &str) {
         if self.cabecalho.to_string() != "Histórico" {
             return;
         }
         self.d.historico_filtro = texto.to_string();
+        self.atualizar_estado_historico();
         self.emitir_itens();
     }
 

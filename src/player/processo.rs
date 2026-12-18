@@ -398,7 +398,12 @@ WHEEL_RIGHT ignore
             .arg(format!("--wid={wid}"))
             .arg("--force-window=no")
             .arg("--no-border")
-            .arg("--x11-bypass-compositor=no");
+            .arg("--x11-bypass-compositor=no")
+            // Os atalhos são tratados pela interface QML; o mpv não deve
+            // capturar teclas nem roubar o foco do teclado.
+            .arg("--input-default-bindings=no")
+            .arg("--input-vo-keyboard=no")
+            .arg("--focus-on-open=no");
     } else {
         comando_mpv
             .arg("--force-window=yes")

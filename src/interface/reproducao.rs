@@ -56,6 +56,9 @@ impl Backend {
         };
         self.abrir_video_impl(url.to_string(), titulo.to_string(), canal);
     }
+    pub(super) fn voltar_ao_player(&mut self) {
+        self.voltar_ao_player_impl();
+    }
     pub(super) fn abrir_canal(&mut self, canal_id: QString) {
         self.abrir_canal_impl(canal_id.to_string());
     }
@@ -141,9 +144,17 @@ impl Backend {
     }
     pub(super) fn rolar_comentarios(&mut self, _valor: f64) { /* QML handles scroll collapse visually; backend keeps state simple */
     }
+    pub(super) fn definir_popup_aberto(&mut self, aberto: bool) {
+        if self.d.popup_aberto != aberto {
+            self.d.popup_aberto = aberto;
+            self.ajustar_video_embutido();
+        }
+    }
+
     pub(super) fn alternar_video(&mut self) {
         self.definir_recolhido_estado(!self.video_recolhido);
         self.emitir_player();
+        self.ajustar_video_embutido();
     }
     pub(super) fn iniciar_ajuste_barra(&mut self) {
         self.d.ajustando_barra = true;
@@ -874,16 +885,7 @@ impl Backend {
 
     fn aplicar_estado(&mut self, estado: &player::EstadoPlayer) {
         self.d.video_ocioso = estado.ocioso;
-        if estado.ocioso {
-            if let Some(video) = &self.d.video_embutido {
-                video.ocultar();
-            }
-        } else {
-            self.ajustar_video_embutido();
-            if let Some(video) = &self.d.video_embutido {
-                video.mostrar();
-            }
-        }
+        self.ajustar_video_embutido();
 
         let carregando = self.barra_visivel
             && !estado.fim
@@ -1018,12 +1020,18 @@ impl Backend {
         )
     }
 
-    fn ajustar_video_embutido(&mut self) {
+    pub(super) fn ajustar_video_embutido(&mut self) {
         let recolhido = self.video_recolhido;
         let Some(video) = &self.d.video_embutido else {
             return;
         };
-        if !self.modo_player || recolhido || self.d.video_ocioso {
+        let dialogo_aberto = !self.dialogo_aberto.to_string().is_empty();
+        if !self.modo_player
+            || recolhido
+            || self.d.video_ocioso
+            || self.d.popup_aberto
+            || dialogo_aberto
+        {
             video.ocultar();
             return;
         }
@@ -1040,6 +1048,25 @@ impl Backend {
         self.definir_recolhido_estado(false);
         self.emitir_player();
         self.emitir_lateral();
+    }
+
+    pub(super) fn voltar_ao_player_impl(&mut self) {
+        if self.d.video_atual.is_none() {
+            return;
+        }
+        self.d.modo_historico = false;
+        self.definir_historico_visivel(false);
+        self.d.modo_fila = false;
+        self.d.modo_inscricoes = false;
+        self.d.modo_secoes = false;
+        self.definir_modo_player_estado(true);
+        self.definir_recolhido_estado(false);
+        self.definir_barra_visivel_estado(true);
+        self.emitir_player();
+        self.emitir_lateral();
+        self.emitir_detalhes();
+        self.emitir_comentarios();
+        self.ajustar_video_embutido();
     }
 
     pub(super) fn sair_modo_player(&mut self) {
@@ -1207,6 +1234,7 @@ impl Backend {
                     }
                     b.limpar_estado_legendas();
                     b.sair_modo_player();
+                    b.atualizar_estado("Reprodução parada.", false);
                     b.mostrar_toast("Reprodução parada.");
                 }
                 Err(erro) => b.mostrar_erro("Falha ao parar", &erro),

@@ -125,10 +125,23 @@ pub fn registrar_historico(video: &VideoResumo) -> Result<(), Erro> {
     });
     // Preserva a posição salva ao reabrir o vídeo; ela só é limpa quando o
     // usuário escolhe começar do início ou quando a reprodução termina.
-    if let (Some(anterior), Some(obj)) = (anterior.as_ref(), novo.as_object_mut()) {
-        for chave in ["posicao", "duracao"] {
-            if let Some(valor) = anterior.get(chave) {
-                obj.insert(chave.to_string(), valor.clone());
+    if let Some(obj) = novo.as_object_mut() {
+        if let Some(total) = video.duracao_segundos {
+            obj.insert("duracao".to_string(), json!(total));
+        }
+        if let Some(views) = video.visualizacoes {
+            obj.insert("visualizacoes".to_string(), json!(views));
+        }
+        if let Some(anterior) = anterior.as_ref() {
+            for chave in ["posicao", "duracao"] {
+                if let Some(valor) = anterior.get(chave) {
+                    obj.insert(chave.to_string(), valor.clone());
+                }
+            }
+            if !obj.contains_key("visualizacoes") {
+                if let Some(valor) = anterior.get("visualizacoes") {
+                    obj.insert("visualizacoes".to_string(), valor.clone());
+                }
             }
         }
     }
@@ -1725,8 +1738,11 @@ fn item_para_video(v: Value) -> Option<VideoResumo> {
             .get("canal_id")
             .and_then(Value::as_str)
             .map(str::to_string),
-        duracao_segundos: None,
-        visualizacoes: None,
+        duracao_segundos: v
+            .get("duracao")
+            .and_then(Value::as_u64)
+            .filter(|total| *total > 0),
+        visualizacoes: v.get("visualizacoes").and_then(Value::as_u64),
         publicado_em: None,
         ao_vivo: false,
         url,
