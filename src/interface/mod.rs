@@ -767,6 +767,7 @@ qrc!(registrar_recursos,
         "Main.qml",
         "AvatarCircular.qml",
         "ToastAviso.qml",
+        "DialogosOverlay.qml",
         "qtquickcontrols2.conf",
     },
     "assets" as "qml/assets" {
