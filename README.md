@@ -285,87 +285,35 @@ tendências/categorias dependem da API.
 
 ## Arquitetura
 
-```
-                        YouTube Data API v3
-                     (tendências, busca, metadados)
-                              ▲
-                              │ HTTPS + X-Goog-Api-Key
-┌────────────────────┐        │
-│ RustTube (qmetaobject/Qt6)   │────────┘
-│ UI, fila, config   │
-│                    │   fallback de busca   ┌──────────┐
-│                    │──────────────────────>│  yt-dlp  │
-│                    │   JSON IPC (socket)   └──────────┘
-│                    │<────────────────────> ┌──────────┐
-└────────────────────┘  X11 --wid (embed)     │   mpv    │──VA-API──> tela
-                                             └──────────┘
+RustTube é um app desktop Rust com UI em Qt6/QML (`qmetaobject`) e player embutido via `mpv`.
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│                        RustTube                              │
+│  gui/qml/Main.qml  (UI declarativa, tema, interações)        │
+│          │  propriedades / sinais / slots Qt                 │
+│  src/interface/   (Backend QObject: estado, ações, JSON)     │
+│          │                    │                    │         │
+│          │                    │                    │         │
+│   YouTube Data API v3     yt-dlp/CLI           mpv (processo)
+│  (busca, tendências,    (fallback de busca,   IPC JSON por
+│   canais, playlists,     stream/legendas,     socket Unix;
+│   metadados)              download)           embed X11 --wid)
+└──────────────────────────────────────────────────────────────┘
 ```
 
-O `mpv` roda em processo separado e é controlado por IPC JSON
-(`$XDG_RUNTIME_DIR/rusttube-mpv.sock`). Na interface, o vídeo é embutido por uma
-janela filha X11 (`--wid`); se o embed não for possível, o RustTube cai para a
-janela externa do mpv.
+**Camadas principais**
+- **UI (`gui/qml/Main.qml`)**: layout, navegação, player visual, diálogos e binding com o backend Qt.
+- **Backend da interface (`src/interface/`)**: modelo exposto ao QML (`mod.rs`), serialização JSON para a UI, listas/busca/canal/inscrições, reprodução/controles, diálogos e sugestões.
+- **Fontes de dados (`src/youtube/`, `src/ytdlp.rs`, `src/fonte.rs`)**: a YouTube Data API v3 fornece tendências/busca/metadados quando há chave; o `yt-dlp` entra como fallback/apoio (busca sem API, stream, legendas).
+- **Player (`src/player/`, `src/embutido.rs`)**: o `mpv` roda separado, controlado por IPC JSON (`$XDG_RUNTIME_DIR/rusttube-mpv.sock`); na interface o vídeo é embutido por janela filha X11 (`--wid`), com fallback para janela externa.
+- **Persistência/local (`src/biblioteca.rs`, `src/configuracao.rs`)**: configurações, histórico, fila, inscrições RSS, cache de miniaturas/legendas e arquivos em XDG.
 
-Notas de desempenho:
-- Tendências/busca pela API costumam responder rápido; miniaturas carregam em
-  segundo plano.
-- A rolagem da grade envia uma paginação por aproximação ao fim (o sinal
-  `value_changed` do Qt dispara a cada pixel e é filtrado), evitando enfileirar
-  centenas de mensagens no main loop.
-- As fotos são aplicadas em lotes de quatro por frame, apenas nos cartões que
-  ainda não têm imagem; a altura 16:9 das molduras é recalculada só quando a
-  largura/colunas mudam.
-- O guard de paginação é liberado pela geração da resposta, de modo que uma
-  troca de busca/filtro durante uma carga não deixa “Carregar mais” inerte.
-- O atraso até o primeiro quadro costuma vir da extração do `yt-dlp` pelo mpv
-  (alguns segundos por vídeo).
-
-## Estrutura
-
-```
-src/
-  main.rs            ponto de entrada e comandos do CLI
-  biblioteca.rs      histórico, fila, inscrições RSS e preferências
-  comando.rs         execução de programas externos
-  configuracao.rs    chave da API e caminhos XDG
-  diagnostico.rs     verificação do ambiente
-  embutido.rs        janela filha X11 para embed do mpv
-  erro.rs            erros do aplicativo
-  fonte.rs           escolha entre API e yt-dlp, miniaturas
-  formato.rs         duração, visualizações e tempo relativo
-  interface/         backend Qt/QML, player e interações
-    mod.rs           modelo/mensagens e ponto de entrada da UI
-    atualizacoes.rs  processamento de mensagens (update)
-    resultados.rs    lista/grade de vídeos e paginação
-    cartoes.rs       cartões de vídeo e miniaturas
-    topo.rs          barra superior, busca e menu do avatar
-    barra.rs         barra do player e controles
-    player_ui.rs     estado visual do player
-    sugestoes_ui.rs  autocomplete da busca
-    construcao.rs    montagem dos widgets
-    dialogos.rs      diálogos/atalhos e estilo
-    ajustes.rs       normalização de qualidade/velocidade
-  player/            mpv, socket IPC, controles e observador
-    mod.rs           estado do player e API interna
-    processo.rs      inicialização do mpv
-    controle.rs      comandos/consultas via IPC
-    eventos.rs        leitura de eventos do mpv
-    testes.rs        testes do player
-  sponsorblock.rs    consulta de segmentos SponsorBlock
-  sugestoes.rs       autocomplete público do YouTube
-  video.rs           tipo comum `VideoResumo`
-  youtube/           cliente da YouTube Data API v3
-    mod.rs           API pública do módulo
-    http.rs          chamadas HTTP
-    parsers.rs       parsing de respostas
-    miniaturas.rs    download/cache de miniaturas
-    testes.rs        testes
-  ytdlp.rs           busca/download via yt-dlp
-gui/qml/
-  estilo.css         tema escuro e layout
-assets/              ícones/arte do app
-scripts/             utilitários (verificar ambiente, validar, instalar local, empacotar .deb)
-```
+**Fluxos relevantes**
+- Busca/tendências/canal: UI chama backend → backend consulta API/yt-dlp em thread → resultado é serializado para o QML.
+- Reprodução: backend resolve URL/stream → inicia/comanda `mpv` por IPC → eventos do mpv atualizam estado/posição → histórico salva posição.
+- Legendas: `yt-dlp` lista/baixa faixa → backend aplica no `mpv` via `sub-add`.
+- Inscrições: RSS dos canais é lido/agregado localmente; feed agregado usa cache curto.
 
 ## Documentos
 
