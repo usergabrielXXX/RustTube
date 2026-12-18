@@ -310,6 +310,7 @@ ApplicationWindow {
                     anchors.rightMargin: 2
                     visible: buscaCampo.text.length > 0
                     text: "✕"
+                    Accessible.name: "Limpar busca"
                     onClicked: { buscaCampo.text = ""; backend.texto_busca_editado(""); buscaCampo.forceActiveFocus(); backend.mostrar_sugestoes() }
                     ToolTip.visible: hovered
                     ToolTip.text: "Limpar busca"
@@ -637,6 +638,7 @@ ApplicationWindow {
                                 Label { text: player.tempo || "0:00 / --:--"; color: corTexto(); Layout.preferredWidth: 180 }
                                 Slider {
                                     id: seekSlider
+                                    Accessible.name: "Posição do vídeo"
                                     Layout.fillWidth: true
                                     from: 0
                                     to: Math.max(1, player.duracao || 1)
@@ -665,7 +667,7 @@ ApplicationWindow {
                                 Button { text: "+" + (player.pulo || 5) + "s ⏭"; Accessible.name: "Avançar " + (player.pulo || 5) + " segundos"; onClicked: backend.pular_frente() }
                                 Button { text: "⏹"; Accessible.name: "Parar reprodução"; onClicked: backend.parar(); ToolTip.visible: hovered; ToolTip.text: "Parar reprodução" }
                                 Label { text: "Vol"; color: corMeta() }
-                                Slider { id: volumeSlider; from: 0; to: 130; value: player.volume || 0; Layout.preferredWidth: 100; onMoved: backend.definir_volume(value) }
+                                Slider { id: volumeSlider; Accessible.name: "Volume"; from: 0; to: 130; value: player.volume || 0; Layout.preferredWidth: 100; onMoved: backend.definir_volume(value) }
                                 Label { text: Math.round(volumeSlider.value) + "%"; color: corMeta(); Layout.preferredWidth: 40 }
                                 Button { text: (player.volume || 0) <= 0.5 ? "🔇" : "🔊"; Accessible.name: (player.volume || 0) <= 0.5 ? "Ativar som" : "Silenciar"; onClicked: backend.alternar_mudo() }
                                 Item { Layout.fillWidth: true }
@@ -993,6 +995,7 @@ ApplicationWindow {
                                             anchors.top: parent.top
                                             anchors.margins: 10
                                             text: "+"
+                                            Accessible.name: "Adicionar a Assistir depois"
                                             visible: backend.modo_conteudo !== "fila"
                                             onClicked: backend.adicionar_fila(modelData.id || "")
                                             ToolTip.visible: hovered; ToolTip.text: "Adicionar a Assistir depois"
