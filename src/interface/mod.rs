@@ -765,6 +765,8 @@ fn _manter_apoio_em_uso() {
 qrc!(registrar_recursos,
     "gui/qml" as "qml" {
         "Main.qml",
+        "AvatarCircular.qml",
+        "ToastAviso.qml",
         "qtquickcontrols2.conf",
     },
     "assets" as "qml/assets" {

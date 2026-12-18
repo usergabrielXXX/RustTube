@@ -153,62 +153,6 @@ ApplicationWindow {
         onTriggered: win.aplicarScrollComentarios()
     }
 
-    component AvatarCircular: Rectangle {
-        id: avatarRoot
-        property string source: ""
-        property string inicial: "?"
-        property int tamanho: 44
-        property bool carregada: false
-        width: tamanho
-        height: tamanho
-        radius: tamanho / 2
-        color: tema.avatar
-        clip: true
-        Text {
-            anchors.centerIn: parent
-            text: avatarRoot.inicial || "?"
-            color: "white"
-            visible: !avatarRoot.carregada
-        }
-        Canvas {
-            id: avatarCanvas
-            anchors.fill: parent
-            visible: avatarRoot.carregada
-            onPaint: {
-                var ctx = getContext("2d");
-                ctx.reset();
-                ctx.clearRect(0, 0, width, height);
-                if (!avatarRoot.source || !avatarCanvas.isImageLoaded(avatarRoot.source)) {
-                    avatarRoot.carregada = false;
-                    return;
-                }
-                ctx.save();
-                ctx.beginPath();
-                ctx.arc(width / 2, height / 2, Math.min(width, height) / 2, 0, Math.PI * 2, false);
-                ctx.closePath();
-                ctx.clip();
-                ctx.drawImage(avatarRoot.source, 0, 0, width, height);
-                ctx.restore();
-                avatarRoot.carregada = true;
-            }
-            onImageLoaded: requestPaint()
-        }
-        function atualizarImagem() {
-            avatarRoot.carregada = false;
-            if (!avatarRoot.source) {
-                avatarCanvas.requestPaint();
-                return;
-            }
-            if (avatarCanvas.isImageLoaded(avatarRoot.source)) {
-                avatarCanvas.requestPaint();
-            } else {
-                avatarCanvas.loadImage(avatarRoot.source);
-            }
-        }
-        onSourceChanged: atualizarImagem()
-        Component.onCompleted: atualizarImagem()
-    }
-
     QtObject {
         id: tema
         readonly property color bg: "#101010"
@@ -257,7 +201,7 @@ ApplicationWindow {
         target: backend
         function onFoco_busca_seqChanged() { buscaCampo.forceActiveFocus(); buscaCampo.selectAll() }
         function onHistorico_limpar_seqChanged() { filtroHistorico.text = "" }
-        function onToast_seqChanged() { toastTimer.restart(); toastBox.visible = true }
+        function onToast_seqChanged() { toastBox.mostrar() }
         function onSugestoes_visiveisChanged() {
             if (backend.sugestoes_visiveis && sugestoes.length > 0 && !backend.tela_cheia) sugestoesPopup.open()
             else sugestoesPopup.close()
@@ -1500,21 +1444,12 @@ ApplicationWindow {
     }
 
     // Toast
-    Rectangle {
+    ToastAviso {
         id: toastBox
         parent: Overlay.overlay
-        visible: false
-        z: 200
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.rightMargin: 24
-        anchors.bottomMargin: 24
-        radius: 8
-        color: tema.toast
-        border.color: corBorda()
-        implicitWidth: toastLabel.implicitWidth + 24
-        implicitHeight: toastLabel.implicitHeight + 16
-        Label { id: toastLabel; anchors.centerIn: parent; text: backend.toast_texto; color: corTexto() }
-        Timer { id: toastTimer; interval: 3000; onTriggered: toastBox.visible = false }
+        texto: backend.toast_texto
+        corFundo: tema.toast
+        corBordaToast: corBorda()
+        corTextoLabel: corTexto()
     }
 }
