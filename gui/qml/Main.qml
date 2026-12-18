@@ -1479,6 +1479,13 @@ ApplicationWindow {
                                 backend.iniciar_download();
                             }
                         }
+                        Button {
+                            text: "Abrir pasta"
+                            onClicked: {
+                                backend.definir_download_destino(campoDownloadDestino.text);
+                                backend.abrir_pasta_download();
+                            }
+                        }
                         Label { text: dialogo.em_andamento ? "O download continua em segundo plano." : ""; color: corMeta(); Layout.fillWidth: true; wrapMode: Text.Wrap }
                     }
 

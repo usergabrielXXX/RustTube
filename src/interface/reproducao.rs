@@ -457,6 +457,9 @@ impl Backend {
     pub(super) fn abrir_pasta_config(&mut self) {
         self.abrir_pasta_config_impl();
     }
+    pub(super) fn abrir_pasta_download(&mut self) {
+        self.abrir_pasta_download_impl();
+    }
     pub(super) fn abrir_uso_api(&mut self) {
         self.abrir_uso_api_impl();
     }

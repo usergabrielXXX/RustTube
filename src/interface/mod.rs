@@ -484,6 +484,7 @@ struct Backend {
     abrir_configuracoes: qt_method!(fn(&mut self)),
     salvar_regiao_idioma: qt_method!(fn(&mut self, regiao: QString, idioma: QString)),
     abrir_pasta_config: qt_method!(fn(&mut self)),
+    abrir_pasta_download: qt_method!(fn(&mut self)),
     abrir_uso_api: qt_method!(fn(&mut self)),
     abrir_diagnostico: qt_method!(fn(&mut self)),
     copiar_diagnostico: qt_method!(fn(&mut self)),

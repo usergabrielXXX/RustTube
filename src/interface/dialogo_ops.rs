@@ -116,6 +116,19 @@ impl Backend {
         }
     }
 
+    pub(super) fn abrir_pasta_download_impl(&mut self) {
+        let destino = if self.d.download_destino.trim().is_empty() {
+            let dir = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+            std::path::PathBuf::from(dir)
+                .join("Vídeos")
+                .join("RustTube")
+        } else {
+            std::path::PathBuf::from(self.d.download_destino.trim())
+        };
+        let _ = std::fs::create_dir_all(&destino);
+        let _ = std::process::Command::new("xdg-open").arg(&destino).spawn();
+    }
+
     pub(super) fn abrir_uso_api_impl(&mut self) {
         self.abrir_dialogo("usoApi");
     }
