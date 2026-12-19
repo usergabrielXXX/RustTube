@@ -53,6 +53,43 @@ pub fn definir_pausa(pausado: bool) -> Result<(), Erro> {
     Ok(())
 }
 
+/// Comando IPC para ligar/desligar o preenchimento da janela (`panscan`).
+///
+/// Com `1.0` o mpv amplia o vídeo até cobrir toda a área (cortando o excesso
+/// nas bordas); com `0.0` mantém a proporção original com barras.
+pub(crate) fn comando_panscan(ativo: bool) -> Vec<Value> {
+    vec![
+        json!("set_property"),
+        json!("panscan"),
+        json!(if ativo { 1.0 } else { 0.0 }),
+    ]
+}
+
+/// Liga/desliga o panscan (preenchimento da área do player sem barras).
+pub fn definir_panscan(ativo: bool) -> Result<(), Erro> {
+    let mut conexao = Conexao::conectar()?;
+    conexao.comando(&comando_panscan(ativo))?;
+    Ok(())
+}
+
+/// Indica se o panscan deve preencher a área do player.
+///
+/// O preenchimento corta o excesso da imagem; só vale a pena quando a
+/// diferença entre a proporção do vídeo e a da área é pequena (por exemplo,
+/// a faixa ocupada pela barra de controles em tela cheia). Vídeos com
+/// proporção muito diferente (4:3 numa tela 16:9, por exemplo) mantêm as
+/// barras para não perder conteúdo.
+pub(crate) fn deve_preencher(video_aspect: Option<f64>, area_aspect: Option<f64>) -> bool {
+    let (Some(video), Some(area)) = (video_aspect, area_aspect) else {
+        return false;
+    };
+    if !video.is_finite() || !area.is_finite() || video <= 0.0 || area <= 0.0 {
+        return false;
+    }
+    let razao = video / area;
+    (0.85..=1.15).contains(&razao)
+}
+
 /// Alterna entre pausado e tocando, devolvendo o novo estado.
 pub fn alternar_pausa() -> Result<bool, Erro> {
     let mut conexao = Conexao::conectar()?;

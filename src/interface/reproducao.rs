@@ -33,6 +33,26 @@ enum MsgVideo {
     },
 }
 
+/// Worker serializado para aplicar `panscan` no mpv sem bloquear a UI.
+///
+/// Mantém a ordem dos pedidos e ignora falhas (o mpv pode ainda não estar
+/// pronto quando o estado muda).
+fn iniciar_worker_panscan() -> std::sync::mpsc::Sender<bool> {
+    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+    thread::spawn(move || {
+        let mut ultimo_aplicado: Option<bool> = None;
+        for ativo in rx {
+            if ultimo_aplicado == Some(ativo) {
+                continue;
+            }
+            if player::definir_panscan(ativo).is_ok() {
+                ultimo_aplicado = Some(ativo);
+            }
+        }
+    });
+    tx
+}
+
 impl Backend {
     // --- wrappers qt_method ---
     pub(super) fn iniciar(&mut self) {
@@ -155,6 +175,7 @@ impl Backend {
         self.definir_recolhido_estado(!self.video_recolhido);
         self.emitir_player();
         self.ajustar_video_embutido();
+        self.sincronizar_panscan();
     }
     pub(super) fn iniciar_ajuste_barra(&mut self) {
         self.d.ajustando_barra = true;
@@ -284,6 +305,7 @@ impl Backend {
             self.definir_recolhido_estado(false);
         }
         self.emitir_player();
+        self.sincronizar_panscan();
     }
     pub(super) fn sincronizar_tela_cheia(&mut self, cheia: bool) {
         if self.tela_cheia != cheia {
@@ -293,6 +315,7 @@ impl Backend {
                 self.definir_recolhido_estado(false);
             }
             self.emitir_player();
+            self.sincronizar_panscan();
         }
     }
     pub(super) fn definir_geometria_video(
@@ -311,6 +334,7 @@ impl Backend {
             escala: if escala > 0.0 { escala } else { 1.0 },
         });
         self.ajustar_video_embutido();
+        self.sincronizar_panscan();
     }
 
     // list/queue/history wrappers
@@ -766,7 +790,13 @@ impl Backend {
                 }
             }
             MsgVideo::Reproducao { titulo, resultado } => match resultado {
-                Ok(()) => self.atualizar_estado(&format!("Tocando no mpv: {titulo}"), false),
+                Ok(()) => {
+                    self.atualizar_estado(&format!("Tocando no mpv: {titulo}"), false);
+                    // O mpv pode ter sido (re)criado agora: reaplica o panscan
+                    // mesmo que o estado desejado não tenha mudado.
+                    self.d.panscan_pedido = None;
+                    self.sincronizar_panscan();
+                }
                 Err(erro) => {
                     self.mostrar_erro("Falha ao tocar", &erro);
                     self.d.video_hist_id = None;
@@ -923,7 +953,9 @@ impl Backend {
 
     fn aplicar_estado(&mut self, estado: &player::EstadoPlayer) {
         self.d.video_ocioso = estado.ocioso;
+        self.d.aspecto_video = estado.aspecto;
         self.ajustar_video_embutido();
+        self.sincronizar_panscan();
 
         let carregando = self.barra_visivel
             && !estado.fim
@@ -1081,11 +1113,52 @@ impl Backend {
         video.mostrar();
     }
 
+    fn aspecto_area_video(&self) -> Option<f64> {
+        let g = self.d.geometria_video.as_ref()?;
+        if g.largura > 0.0 && g.altura > 0.0 {
+            Some(g.largura / g.altura)
+        } else {
+            None
+        }
+    }
+
+    /// Em tela cheia com o player embutido, preenche a área do vídeo quando a
+    /// diferença de proporção é pequena (a faixa da barra de controles),
+    /// evitando barras laterais sem cortar conteúdo de vídeos com outra
+    /// proporção.
+    fn panscan_desejado(&self) -> bool {
+        if !self.modo_player || !self.tela_cheia || self.video_recolhido {
+            return false;
+        }
+        if self.d.video_embutido.is_none() {
+            return false;
+        }
+        player::deve_preencher(self.d.aspecto_video, self.aspecto_area_video())
+    }
+
+    fn sincronizar_panscan(&mut self) {
+        if self.d.video_embutido.is_none() && self.d.panscan_pedido.is_none() {
+            return;
+        }
+        let desejado = self.panscan_desejado();
+        if self.d.panscan_pedido == Some(desejado) {
+            return;
+        }
+        self.d.panscan_pedido = Some(desejado);
+        if self.d.panscan_tx.is_none() {
+            self.d.panscan_tx = Some(iniciar_worker_panscan());
+        }
+        if let Some(tx) = &self.d.panscan_tx {
+            let _ = tx.send(desejado);
+        }
+    }
+
     pub(super) fn entrar_modo_player(&mut self) {
         self.definir_modo_player_estado(true);
         self.definir_recolhido_estado(false);
         self.emitir_player();
         self.emitir_lateral();
+        self.sincronizar_panscan();
     }
 
     pub(super) fn voltar_ao_player_impl(&mut self) {
@@ -1105,6 +1178,7 @@ impl Backend {
         self.emitir_detalhes();
         self.emitir_comentarios();
         self.ajustar_video_embutido();
+        self.sincronizar_panscan();
     }
 
     pub(super) fn sair_modo_player(&mut self) {
@@ -1113,10 +1187,15 @@ impl Backend {
         if let Some(video) = &self.d.video_embutido {
             video.ocultar();
         }
+        if self.tela_cheia {
+            self.tela_cheia = false;
+            self.tela_cheia_changed();
+        }
         self.d.carregando_video = false;
         self.d.video_ocioso = true;
         self.emitir_player();
         self.emitir_lateral();
+        self.sincronizar_panscan();
     }
 
     fn preparar_painel_assistindo(&mut self, video: &VideoResumo) {

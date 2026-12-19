@@ -15,6 +15,8 @@ pub struct EstadoPlayer {
     pub duracao: Option<f64>,
     pub pausado: bool,
     pub volume: Option<f64>,
+    /// Proporção (largura/altura) do vídeo carregado, quando conhecida.
+    pub aspecto: Option<f64>,
 }
 
 /// Eventos que o observador do mpv envia para a interface.
@@ -38,6 +40,7 @@ impl Default for EstadoPlayer {
             duracao: None,
             pausado: false,
             volume: None,
+            aspecto: None,
         }
     }
 }
@@ -70,6 +73,9 @@ pub fn estado() -> Result<EstadoPlayer, Erro> {
             .unwrap_or(false),
         volume: conexao
             .consultar("volume")?
+            .and_then(|valor| valor.as_f64()),
+        aspecto: conexao
+            .consultar("video-params/aspect")?
             .and_then(|valor| valor.as_f64()),
     })
 }
@@ -239,6 +245,7 @@ pub(crate) fn atualizar_propriedade(estado: &mut EstadoPlayer, nome: &str, dado:
             estado.pausado = dado.and_then(Value::as_bool).unwrap_or(false);
         }
         "volume" => estado.volume = dado.and_then(Value::as_f64),
+        "video-params/aspect" => estado.aspecto = dado.and_then(Value::as_f64),
         "idle-active" => {
             estado.ocioso = dado.and_then(Value::as_bool).unwrap_or(true);
         }
@@ -256,7 +263,7 @@ pub(crate) fn atualizar_propriedade(estado: &mut EstadoPlayer, nome: &str, dado:
 pub(crate) const INTERVALO_RECONEXAO: Duration = Duration::from_secs(1);
 
 /// Propriedades observadas no mpv e os identificadores usados nos eventos.
-pub(crate) const PROPRIEDADES_OBSERVADAS: [(&str, u64); 7] = [
+pub(crate) const PROPRIEDADES_OBSERVADAS: [(&str, u64); 8] = [
     ("time-pos", 1),
     ("duration", 2),
     ("pause", 3),
@@ -264,4 +271,5 @@ pub(crate) const PROPRIEDADES_OBSERVADAS: [(&str, u64); 7] = [
     ("idle-active", 5),
     ("eof-reached", 6),
     ("media-title", 7),
+    ("video-params/aspect", 8),
 ];

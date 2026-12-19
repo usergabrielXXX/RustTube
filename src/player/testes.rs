@@ -65,6 +65,53 @@ fn monta_loadfile_com_e_sem_inicio() {
 }
 
 #[test]
+fn comando_panscan_liga_e_desliga() {
+    assert_eq!(
+        comando_panscan(true),
+        vec![json!("set_property"), json!("panscan"), json!(1.0)]
+    );
+    assert_eq!(
+        comando_panscan(false),
+        vec![json!("set_property"), json!("panscan"), json!(0.0)]
+    );
+}
+
+#[test]
+fn preenche_apenas_com_diferenca_pequena_de_proporcao() {
+    assert!(deve_preencher(Some(16.0 / 9.0), Some(1.95)));
+    assert!(deve_preencher(Some(16.0 / 9.0), Some(16.0 / 9.0)));
+    assert!(deve_preencher(Some(16.0 / 9.0), Some(1.6)));
+    assert!(!deve_preencher(Some(4.0 / 3.0), Some(1.95)));
+    assert!(!deve_preencher(Some(16.0 / 9.0), Some(2.5)));
+    assert!(!deve_preencher(None, Some(1.95)));
+    assert!(!deve_preencher(Some(16.0 / 9.0), None));
+    assert!(!deve_preencher(Some(0.0), Some(1.95)));
+    assert!(!deve_preencher(Some(f64::NAN), Some(1.95)));
+}
+
+#[test]
+fn interpreta_aspecto_do_video() {
+    let mut estado = EstadoPlayer::default();
+    let mensagem = json!({
+        "event": "property-change",
+        "name": "video-params/aspect",
+        "data": 1.7777777777777777
+    });
+
+    interpretar_mensagem(&mensagem, &mut estado);
+
+    assert_eq!(estado.aspecto, Some(1.7777777777777777));
+
+    let nulo = json!({
+        "event": "property-change",
+        "name": "video-params/aspect",
+        "data": null
+    });
+    interpretar_mensagem(&nulo, &mut estado);
+    assert_eq!(estado.aspecto, None);
+}
+
+#[test]
 fn interpreta_mudanca_de_propriedade() {
     let mut estado = EstadoPlayer::default();
     let mensagem = json!({

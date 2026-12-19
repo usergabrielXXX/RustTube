@@ -554,6 +554,7 @@ impl Backend {
             "legenda_idioma": self.d.legenda_idioma.clone().unwrap_or_default(),
             "video_recolhido": self.video_recolhido,
             "tela_cheia": self.tela_cheia,
+            "embed_ativo": self.d.video_embutido.is_some(),
             "tem_video": self.d.video_atual.is_some(),
         });
         let texto = valor.to_string();

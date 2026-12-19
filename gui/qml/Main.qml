@@ -46,6 +46,9 @@ ApplicationWindow {
     property bool modoPlayer: backend.modo_player
     property bool videoRecolhido: backend.video_recolhido
     property bool videoVisivel: backend.video_visivel
+    // Tela cheia do player só ocupa toda a janela quando o vídeo está embutido
+    // (X11/XWayland). No Wayland nativo o mpv fica em janela externa.
+    property bool telaCheiaPlayer: backend.tela_cheia && backend.modo_player && !!player.embed_ativo
     property string dialogoAberto: String(backend.dialogo_aberto || "")
     property var scrollPosPorModo: ({})
     property string chaveScrollAtual: ""
@@ -542,150 +545,183 @@ ApplicationWindow {
                     Layout.minimumWidth: 420
                     spacing: 0
 
-                    // Video embed area (mpv embeds into this window region)
+                    // Player: vídeo e controles embutidos no mesmo bloco
                     Rectangle {
-                        id: videoArea
+                        id: playerBox
                         Layout.fillWidth: true
-                        Layout.preferredHeight: modoPlayer && !videoRecolhido ? Math.max(220, Math.min(width * 9 / 16, win.height * 0.5)) : 0
-                        visible: modoPlayer && !videoRecolhido
-                        color: "black"
+                        Layout.fillHeight: telaCheiaPlayer && !videoRecolhido
+                        Layout.preferredHeight: modoPlayer ? playerCol.implicitHeight : 0
+                        visible: modoPlayer
+                        color: tema.surface
+                        radius: backend.tela_cheia ? 0 : 8
+                        border.width: backend.tela_cheia ? 0 : 1
+                        border.color: corBorda()
                         clip: true
 
-                        Text {
-                            anchors.centerIn: parent
-                            visible: player.carregando || player.ocioso
-                            text: player.carregando ? "Carregando vídeo…" : (player.ocioso ? "Vídeo ocioso" : "")
-                            color: "#dddddd"
-                        }
-
-                        function reportGeom() {
-                            if (!visible) return;
-                            var p = videoArea.mapToItem(null, 0, 0)
-                            backend.definir_geometria_video(p.x, p.y, videoArea.width, videoArea.height, Screen.devicePixelRatio || 1.0)
-                        }
-                        onXChanged: reportGeom(); onYChanged: reportGeom(); onWidthChanged: reportGeom(); onHeightChanged: reportGeom(); onVisibleChanged: reportGeom()
-                        Component.onCompleted: reportGeom()
-                        Connections { target: win; function onWidthChanged() { videoArea.reportGeom() } function onHeightChanged() { videoArea.reportGeom() } }
-                    }
-                    // Player controls
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: modoPlayer && backend.barra_visivel ? controlsCol.implicitHeight + 16 : 0
-                        visible: modoPlayer && backend.barra_visivel
-                        color: tema.surface
-                        border.color: corBorda()
                         ColumnLayout {
-                            id: controlsCol
+                            id: playerCol
                             anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 6
-                            RowLayout {
+                            spacing: 0
+
+                            // Área do vídeo: 16:9 para não sobrar barras laterais
+                            Rectangle {
+                                id: videoArea
                                 Layout.fillWidth: true
-                                spacing: 8
-                                Label { text: player.tempo || "0:00 / --:--"; color: corTexto(); Layout.preferredWidth: 180 }
-                                Slider {
-                                    id: seekSlider
-                                    Accessible.name: "Posição do vídeo"
-                                    Layout.fillWidth: true
-                                    from: 0
-                                    to: Math.max(1, player.duracao || 1)
-                                    value: player.posicao || 0
-                                    enabled: (player.duracao || 0) > 0
-                                    onPressedChanged: { if (pressed) backend.iniciar_ajuste_barra(); else backend.finalizar_ajuste_barra(value) }
+                                Layout.fillHeight: telaCheiaPlayer && !videoRecolhido
+                                Layout.preferredHeight: (telaCheiaPlayer || videoRecolhido) ? 0 : Math.max(0, playerBox.width * 9 / 16)
+                                Layout.minimumHeight: 0
+                                visible: modoPlayer && !videoRecolhido
+                                color: "black"
+                                clip: true
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: player.carregando || player.ocioso
+                                    text: player.carregando ? "Carregando vídeo…" : (player.ocioso ? "Vídeo ocioso" : "")
+                                    color: "#dddddd"
                                 }
-                                Label {
-                                    visible: seekSlider.pressed
-                                    color: corTexto()
-                                    text: {
-                                        var s = Math.max(0, Math.floor(seekSlider.value || 0));
-                                        var h = Math.floor(s / 3600);
-                                        var m = Math.floor((s % 3600) / 60);
-                                        var ss = s % 60;
-                                        return (h > 0 ? h + ":" + (m < 10 ? "0" : "") + m : "" + m) + ":" + (ss < 10 ? "0" : "") + ss;
+
+                                function reportGeom() {
+                                    if (!visible) return;
+                                    var p = videoArea.mapToItem(null, 0, 0)
+                                    backend.definir_geometria_video(p.x, p.y, videoArea.width, videoArea.height, Screen.devicePixelRatio || 1.0)
+                                }
+                                onXChanged: reportGeom(); onYChanged: reportGeom(); onWidthChanged: reportGeom(); onHeightChanged: reportGeom(); onVisibleChanged: reportGeom()
+                                Component.onCompleted: reportGeom()
+                                Connections { target: win; function onWidthChanged() { videoArea.reportGeom() } function onHeightChanged() { videoArea.reportGeom() } }
+                            }
+
+                            // Controles do player embutidos na base do bloco
+                            Rectangle {
+                                id: controlsBar
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: visible ? controlsCol.implicitHeight + 12 : 0
+                                visible: modoPlayer && (backend.barra_visivel || videoRecolhido)
+                                color: "transparent"
+                                Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: corBorda() }
+                                ColumnLayout {
+                                    id: controlsCol
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Label { text: player.tempo || "0:00 / --:--"; color: corTexto(); font.pixelSize: 12; elide: Text.ElideRight; Layout.preferredWidth: 112 }
+                                        Slider {
+                                            id: seekSlider
+                                            Accessible.name: "Posição do vídeo"
+                                            Layout.fillWidth: true
+                                            from: 0
+                                            to: Math.max(1, player.duracao || 1)
+                                            value: player.posicao || 0
+                                            enabled: (player.duracao || 0) > 0
+                                            onPressedChanged: { if (pressed) backend.iniciar_ajuste_barra(); else backend.finalizar_ajuste_barra(value) }
+                                        }
+                                        Label {
+                                            visible: seekSlider.pressed
+                                            color: corTexto()
+                                            font.pixelSize: 12
+                                            text: {
+                                                var s = Math.max(0, Math.floor(seekSlider.value || 0));
+                                                var h = Math.floor(s / 3600);
+                                                var m = Math.floor((s % 3600) / 60);
+                                                var ss = s % 60;
+                                                return (h > 0 ? h + ":" + (m < 10 ? "0" : "") + m : "" + m) + ":" + (ss < 10 ? "0" : "") + ss;
+                                            }
+                                        }
+                                        Label { text: player.tempo_tooltip || ""; color: corMeta(); font.pixelSize: 12; visible: !!player.tempo_tooltip }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        ToolButton { text: player.pausado ? "▶" : "⏸"; Accessible.name: player.pausado ? "Reproduzir" : "Pausar"; font.pixelSize: 13; onClicked: backend.alternar_pausa() }
+                                        ToolButton { text: "⏮ -" + (player.pulo || 5) + "s"; Accessible.name: "Voltar " + (player.pulo || 5) + " segundos"; font.pixelSize: 12; onClicked: backend.pular_atras() }
+                                        ToolButton { text: "+" + (player.pulo || 5) + "s ⏭"; Accessible.name: "Avançar " + (player.pulo || 5) + " segundos"; font.pixelSize: 12; onClicked: backend.pular_frente() }
+                                        ToolButton { text: "⏹"; Accessible.name: "Parar reprodução"; font.pixelSize: 13; onClicked: backend.parar(); ToolTip.visible: hovered; ToolTip.text: "Parar reprodução" }
+                                        ToolButton { text: (player.volume || 0) <= 0.5 ? "🔇" : "🔊"; Accessible.name: (player.volume || 0) <= 0.5 ? "Ativar som" : "Silenciar"; font.pixelSize: 13; onClicked: backend.alternar_mudo() }
+                                        Slider { id: volumeSlider; Accessible.name: "Volume"; from: 0; to: 130; value: player.volume || 0; Layout.preferredWidth: 76; Layout.minimumWidth: 40; onMoved: backend.definir_volume(value) }
+                                        Label { text: Math.round(volumeSlider.value) + "%"; color: corMeta(); font.pixelSize: 11; Layout.preferredWidth: 34 }
+                                        Item { Layout.fillWidth: true }
+                                        CheckBox {
+                                            id: chkAutoplayPlayer
+                                            text: "Autoplay"
+                                            font.pixelSize: 12
+                                            padding: 0
+                                            checked: !!player.autoplay
+                                            onToggled: backend.definir_autoplay(chkAutoplayPlayer.checked)
+                                        }
+                                        ToolButton {
+                                            id: playerMenuBtn
+                                            text: "Opções"
+                                            font.pixelSize: 12
+                                            onClicked: win.abrirMenu(playerMenuBtn, playerMenu, true)
+                                            ToolTip.visible: hovered
+                                            ToolTip.text: "Opções do player"
+                                        }
+                                        ToolButton {
+                                            text: backend.tela_cheia ? "Sair da tela cheia" : "Tela cheia"
+                                            Accessible.name: backend.tela_cheia ? "Sair da tela cheia" : "Tela cheia"
+                                            font.pixelSize: 12
+                                            onClicked: backend.alternar_tela_cheia()
+                                        }
+                                        ToolButton {
+                                            text: player.video_recolhido ? "Mostrar vídeo" : "Ocultar vídeo"
+                                            font.pixelSize: 12
+                                            onClicked: backend.alternar_video()
+                                        }
                                     }
                                 }
-                                Label { text: player.tempo_tooltip || ""; color: corMeta(); visible: !!player.tempo_tooltip }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                Button { text: "⏮ -" + (player.pulo || 5) + "s"; Accessible.name: "Voltar " + (player.pulo || 5) + " segundos"; onClicked: backend.pular_atras() }
-                                Button { text: player.pausado ? "▶" : "⏸"; Accessible.name: player.pausado ? "Reproduzir" : "Pausar"; onClicked: backend.alternar_pausa() }
-                                Button { text: "+" + (player.pulo || 5) + "s ⏭"; Accessible.name: "Avançar " + (player.pulo || 5) + " segundos"; onClicked: backend.pular_frente() }
-                                Button { text: "⏹"; Accessible.name: "Parar reprodução"; onClicked: backend.parar(); ToolTip.visible: hovered; ToolTip.text: "Parar reprodução" }
-                                Label { text: "Vol"; color: corMeta() }
-                                Slider { id: volumeSlider; Accessible.name: "Volume"; from: 0; to: 130; value: player.volume || 0; Layout.preferredWidth: 100; onMoved: backend.definir_volume(value) }
-                                Label { text: Math.round(volumeSlider.value) + "%"; color: corMeta(); Layout.preferredWidth: 40 }
-                                Button { text: (player.volume || 0) <= 0.5 ? "🔇" : "🔊"; Accessible.name: (player.volume || 0) <= 0.5 ? "Ativar som" : "Silenciar"; onClicked: backend.alternar_mudo() }
-                                Item { Layout.fillWidth: true }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                CheckBox {
-                                    id: chkAutoplayPlayer
-                                    text: "Autoplay"
-                                    checked: !!player.autoplay
-                                    onToggled: backend.definir_autoplay(chkAutoplayPlayer.checked)
+                                Menu {
+                                    id: playerMenu
+                                    onOpened: backend.definir_popup_aberto(true)
+                                    onClosed: backend.definir_popup_aberto(false)
+                                    Menu {
+                                        id: menuQualidade
+                                        title: "Qualidade"
+                                        MenuItem { text: ((player.qualidade_indice || 0) === 0 ? "✓ " : "") + "Auto"; onTriggered: backend.definir_qualidade("auto") }
+                                        MenuItem { text: ((player.qualidade_indice || 0) === 1 ? "✓ " : "") + "720p"; onTriggered: backend.definir_qualidade("720") }
+                                        MenuItem { text: ((player.qualidade_indice || 0) === 2 ? "✓ " : "") + "480p"; onTriggered: backend.definir_qualidade("480") }
+                                        MenuItem { text: ((player.qualidade_indice || 0) === 3 ? "✓ " : "") + "360p"; onTriggered: backend.definir_qualidade("360") }
+                                        MenuItem { text: ((player.qualidade_indice || 0) === 4 ? "✓ " : "") + "1080p"; onTriggered: backend.definir_qualidade("1080") }
+                                        MenuItem { text: ((player.qualidade_indice || 0) === 5 ? "✓ " : "") + "1440p"; onTriggered: backend.definir_qualidade("1440") }
+                                        MenuItem { text: ((player.qualidade_indice || 0) === 6 ? "✓ " : "") + "2160p"; onTriggered: backend.definir_qualidade("2160") }
+                                        MenuItem { text: ((player.qualidade_indice || 0) === 7 ? "✓ " : "") + "Melhor"; onTriggered: backend.definir_qualidade("best") }
+                                    }
+                                    Menu {
+                                        id: menuVelocidade
+                                        title: "Velocidade"
+                                        MenuItem { text: ((player.velocidade_indice || 0) === 0 ? "✓ " : "") + "0,25x"; onTriggered: backend.definir_velocidade(0.25) }
+                                        MenuItem { text: ((player.velocidade_indice || 0) === 1 ? "✓ " : "") + "0,5x"; onTriggered: backend.definir_velocidade(0.5) }
+                                        MenuItem { text: ((player.velocidade_indice || 0) === 2 ? "✓ " : "") + "0,75x"; onTriggered: backend.definir_velocidade(0.75) }
+                                        MenuItem { text: ((player.velocidade_indice || 0) === 3 ? "✓ " : "") + "1x"; onTriggered: backend.definir_velocidade(1.0) }
+                                        MenuItem { text: ((player.velocidade_indice || 0) === 4 ? "✓ " : "") + "1,25x"; onTriggered: backend.definir_velocidade(1.25) }
+                                        MenuItem { text: ((player.velocidade_indice || 0) === 5 ? "✓ " : "") + "1,5x"; onTriggered: backend.definir_velocidade(1.5) }
+                                        MenuItem { text: ((player.velocidade_indice || 0) === 6 ? "✓ " : "") + "1,75x"; onTriggered: backend.definir_velocidade(1.75) }
+                                        MenuItem { text: ((player.velocidade_indice || 0) === 7 ? "✓ " : "") + "2x"; onTriggered: backend.definir_velocidade(2.0) }
+                                    }
+                                    Menu {
+                                        id: menuPulo
+                                        title: "Pulo"
+                                        MenuItem { text: ((player.pulo || 5) === 5 ? "✓ " : "") + "5 s"; onTriggered: backend.definir_pulo_segundos(5) }
+                                        MenuItem { text: ((player.pulo || 5) === 10 ? "✓ " : "") + "10 s"; onTriggered: backend.definir_pulo_segundos(10) }
+                                        MenuItem { text: ((player.pulo || 5) === 15 ? "✓ " : "") + "15 s"; onTriggered: backend.definir_pulo_segundos(15) }
+                                        MenuItem { text: ((player.pulo || 5) === 30 ? "✓ " : "") + "30 s"; onTriggered: backend.definir_pulo_segundos(30) }
+                                    }
+                                    MenuItem { text: (player.repetir ? "✓ " : "") + "Repetir"; onTriggered: backend.alternar_repeticao(!player.repetir) }
+                                    MenuItem { text: (player.sponsorblock ? "✓ " : "") + "SponsorBlock"; onTriggered: backend.alternar_sponsorblock() }
+                                    MenuItem { text: (player.legendas ? "✓ " : "") + "Legendas/CC"; onTriggered: backend.definir_legendas(!player.legendas) }
+                                    MenuItem { text: "Escolher faixa de legenda..."; onTriggered: backend.abrir_dialogo_legendas() }
+                                    MenuSeparator {}
+                                    MenuItem { text: "Abrir canal"; onTriggered: backend.abrir_canal_atual() }
+                                    MenuItem { text: "Adicionar a Assistir depois"; onTriggered: backend.enfileirar_atual() }
+                                    MenuItem { text: "Tocar próximo da fila"; onTriggered: backend.tocar_fila() }
+                                    MenuItem { text: "Baixar vídeo…"; onTriggered: backend.abrir_download_atual() }
+                                    MenuItem { text: "Começar do início"; onTriggered: backend.recomecar_video() }
+                                    MenuItem { text: "Abrir log do mpv"; onTriggered: backend.abrir_log_mpv() }
+                                    MenuItem { text: "Parar reprodução"; onTriggered: backend.parar() }
                                 }
-                                Item { Layout.fillWidth: true }
-                                Button { text: player.video_recolhido ? "Mostrar vídeo" : "Ocultar vídeo"; onClicked: backend.alternar_video() }
-                                Button { text: "Tela cheia"; onClicked: backend.alternar_tela_cheia() }
-                                Button {
-                                    id: playerMenuBtn
-                                    text: "Opções"
-                                    onClicked: win.abrirMenu(playerMenuBtn, playerMenu, true)
-                                }
                             }
-                        }
-                        Menu {
-                            id: playerMenu
-                            onOpened: backend.definir_popup_aberto(true)
-                            onClosed: backend.definir_popup_aberto(false)
-                            Menu {
-                                id: menuQualidade
-                                title: "Qualidade"
-                                MenuItem { text: ((player.qualidade_indice || 0) === 0 ? "✓ " : "") + "Auto"; onTriggered: backend.definir_qualidade("auto") }
-                                MenuItem { text: ((player.qualidade_indice || 0) === 1 ? "✓ " : "") + "720p"; onTriggered: backend.definir_qualidade("720") }
-                                MenuItem { text: ((player.qualidade_indice || 0) === 2 ? "✓ " : "") + "480p"; onTriggered: backend.definir_qualidade("480") }
-                                MenuItem { text: ((player.qualidade_indice || 0) === 3 ? "✓ " : "") + "360p"; onTriggered: backend.definir_qualidade("360") }
-                                MenuItem { text: ((player.qualidade_indice || 0) === 4 ? "✓ " : "") + "1080p"; onTriggered: backend.definir_qualidade("1080") }
-                                MenuItem { text: ((player.qualidade_indice || 0) === 5 ? "✓ " : "") + "1440p"; onTriggered: backend.definir_qualidade("1440") }
-                                MenuItem { text: ((player.qualidade_indice || 0) === 6 ? "✓ " : "") + "2160p"; onTriggered: backend.definir_qualidade("2160") }
-                                MenuItem { text: ((player.qualidade_indice || 0) === 7 ? "✓ " : "") + "Melhor"; onTriggered: backend.definir_qualidade("best") }
-                            }
-                            Menu {
-                                id: menuVelocidade
-                                title: "Velocidade"
-                                MenuItem { text: ((player.velocidade_indice || 0) === 0 ? "✓ " : "") + "0,25x"; onTriggered: backend.definir_velocidade(0.25) }
-                                MenuItem { text: ((player.velocidade_indice || 0) === 1 ? "✓ " : "") + "0,5x"; onTriggered: backend.definir_velocidade(0.5) }
-                                MenuItem { text: ((player.velocidade_indice || 0) === 2 ? "✓ " : "") + "0,75x"; onTriggered: backend.definir_velocidade(0.75) }
-                                MenuItem { text: ((player.velocidade_indice || 0) === 3 ? "✓ " : "") + "1x"; onTriggered: backend.definir_velocidade(1.0) }
-                                MenuItem { text: ((player.velocidade_indice || 0) === 4 ? "✓ " : "") + "1,25x"; onTriggered: backend.definir_velocidade(1.25) }
-                                MenuItem { text: ((player.velocidade_indice || 0) === 5 ? "✓ " : "") + "1,5x"; onTriggered: backend.definir_velocidade(1.5) }
-                                MenuItem { text: ((player.velocidade_indice || 0) === 6 ? "✓ " : "") + "1,75x"; onTriggered: backend.definir_velocidade(1.75) }
-                                MenuItem { text: ((player.velocidade_indice || 0) === 7 ? "✓ " : "") + "2x"; onTriggered: backend.definir_velocidade(2.0) }
-                            }
-                            Menu {
-                                id: menuPulo
-                                title: "Pulo"
-                                MenuItem { text: ((player.pulo || 5) === 5 ? "✓ " : "") + "5 s"; onTriggered: backend.definir_pulo_segundos(5) }
-                                MenuItem { text: ((player.pulo || 5) === 10 ? "✓ " : "") + "10 s"; onTriggered: backend.definir_pulo_segundos(10) }
-                                MenuItem { text: ((player.pulo || 5) === 15 ? "✓ " : "") + "15 s"; onTriggered: backend.definir_pulo_segundos(15) }
-                                MenuItem { text: ((player.pulo || 5) === 30 ? "✓ " : "") + "30 s"; onTriggered: backend.definir_pulo_segundos(30) }
-                            }
-                            MenuItem { text: (player.repetir ? "✓ " : "") + "Repetir"; onTriggered: backend.alternar_repeticao(!player.repetir) }
-                            MenuItem { text: (player.sponsorblock ? "✓ " : "") + "SponsorBlock"; onTriggered: backend.alternar_sponsorblock() }
-                            MenuItem { text: (player.legendas ? "✓ " : "") + "Legendas/CC"; onTriggered: backend.definir_legendas(!player.legendas) }
-                            MenuItem { text: "Escolher faixa de legenda..."; onTriggered: backend.abrir_dialogo_legendas() }
-                            MenuSeparator {}
-                            MenuItem { text: "Abrir canal"; onTriggered: backend.abrir_canal_atual() }
-                            MenuItem { text: "Adicionar a Assistir depois"; onTriggered: backend.enfileirar_atual() }
-                            MenuItem { text: "Tocar próximo da fila"; onTriggered: backend.tocar_fila() }
-                            MenuItem { text: "Baixar vídeo…"; onTriggered: backend.abrir_download_atual() }
-                            MenuItem { text: "Começar do início"; onTriggered: backend.recomecar_video() }
-                            MenuItem { text: "Abrir log do mpv"; onTriggered: backend.abrir_log_mpv() }
-                            MenuItem { text: "Parar reprodução"; onTriggered: backend.parar() }
                         }
                     }
                     // Content / details area
@@ -693,6 +729,7 @@ ApplicationWindow {
                         id: mainScroll
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        visible: !(telaCheiaPlayer && !videoRecolhido)
                         clip: true
                         contentWidth: availableWidth
                         background: Rectangle { color: tema.bg }
