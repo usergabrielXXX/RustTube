@@ -329,11 +329,15 @@ else
 fi
 
 if [ "$SESSAO" = "wayland" ]; then
-  marcar_warn "Sessão Wayland: o embed X11 do mpv pode precisar de GDK_BACKEND=x11"
+  if dpkg -s qt6-wayland >/dev/null 2>&1 || compgen -G "/usr/lib/*/qt6/plugins/platforms/libqwayland-*.so" >/dev/null; then
+    marcar_ok "Sessão Wayland: Qt Wayland disponível (embed de vídeo usa janela externa do mpv; XWayland usa o embed X11)"
+  else
+    marcar_warn "Sessão Wayland: instale qt6-wayland para a UI nativa (ou use QT_QPA_PLATFORM=xcb via XWayland)"
+  fi
 elif [ "$SESSAO" = "x11" ]; then
   marcar_ok "Sessão X11: compatível com embed do mpv"
 else
-  marcar_warn "Sessão gráfica não identificada; o embed do mpv depende de X11"
+  marcar_warn "Sessão gráfica não identificada; o embed do mpv depende de X11/XWayland"
 fi
 
 if tem dpkg-deb; then

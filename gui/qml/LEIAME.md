@@ -16,6 +16,8 @@ cargo run -- interface
 
 ## Notas
 
-- O player usa `mpv` (IPC) e embute vídeo via janela X11 filha quando disponível.
-- Em Wayland sem XWayland/X11, o app pode cair para janela externa do mpv.
+- O player usa `mpv` (IPC) e embute vídeo via janela X11 filha (`--wid`) quando
+  o Qt está no plugin `xcb` (X11 ou XWayland).
+- Em Wayland nativo (Qt `wayland`), o app usa o fallback de janela externa do mpv;
+  o diagnóstico mostra o backend gráfico e o modo de embed em uso.
 - O backend expõe estado para o QML principalmente via propriedades JSON (`*_json`) e métodos `qt_method!`.

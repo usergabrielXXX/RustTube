@@ -396,6 +396,11 @@ WHEEL_RIGHT ignore
     if let Some(wid) = wid {
         comando_mpv
             .arg(format!("--wid={wid}"))
+            // Em sessões Wayland com XWayland o `gpu-context=auto` pode
+            // escolher o VO Wayland e ignorar o `--wid` X11; força X11/EGL e
+            // não deixa o filho herdar WAYLAND_DISPLAY.
+            .arg("--gpu-context=x11egl")
+            .env_remove("WAYLAND_DISPLAY")
             .arg("--force-window=no")
             .arg("--no-border")
             .arg("--x11-bypass-compositor=no")

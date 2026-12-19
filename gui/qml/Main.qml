@@ -8,8 +8,11 @@ ApplicationWindow {
     visible: true
     width: 1360
     height: 860
-    minimumWidth: 980
-    minimumHeight: 640
+    // Pisos baixos o bastante para telas pequenas: no Wayland o compositor
+    // maximiza para a área útil (ex.: 1280x619) e mínimos maiores que a
+    // configuração causam erro de protocolo xdg-shell.
+    minimumWidth: 640
+    minimumHeight: 480
     title: "RustTube"
     color: tema.bg
     palette.window: tema.bg

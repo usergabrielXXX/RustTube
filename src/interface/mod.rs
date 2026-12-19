@@ -231,6 +231,10 @@ impl Drop for Dados {
         if let Some(child) = guard.as_mut() {
             let _ = child.kill();
         }
+        // Fechar a janela também precisa encerrar o mpv (roda com `--idle=yes`).
+        if player::sair().is_err() {
+            player::encerrar_mpv_orfaos();
+        }
     }
 }
 
@@ -814,6 +818,9 @@ pub fn executar() -> Result<(), Erro> {
     registrar_recursos();
     let backend = RefCell::new(Backend::default());
     let mut engine = QmlEngine::new();
+    // Captura a plataforma Qt na thread principal antes de qualquer consulta
+    // feita por threads de fundo (ex.: relatório de diagnóstico).
+    let _ = embutido::plataforma_qt();
     unsafe {
         engine.set_object_property("backend".into(), QObjectPinned::new(&backend));
     }

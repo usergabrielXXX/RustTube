@@ -149,6 +149,9 @@ fn escrever_ambiente(saida: &mut String) {
 
     let sessao = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "desconhecida".to_string());
     let _ = writeln!(saida, "sessão gráfica: {sessao}");
+    let backend = crate::embutido::backend_grafico();
+    let _ = writeln!(saida, "backend gráfico: {}", backend.rotulo());
+    let _ = writeln!(saida, "embed de vídeo: {}", backend.modo_embed());
     let _ = writeln!(
         saida,
         "fallback de busca: yt-dlp (se a API falhar ou a cota acabar)"

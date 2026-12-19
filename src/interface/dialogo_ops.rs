@@ -274,7 +274,11 @@ impl Backend {
 
     pub(super) fn sair_impl(&mut self) {
         self.salvar_posicao_atual();
-        let _ = player::parar();
+        // `parar()` só interrompe a reprodução: o mpv roda com `--idle=yes` e
+        // ficava órfão ao sair. Encerra o processo de fato e limpa os arquivos.
+        if player::sair().is_err() {
+            player::encerrar_mpv_orfaos();
+        }
         embutido::encerrar_aplicacao();
     }
 

@@ -15,8 +15,10 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
 ## Destaques
 
 - **Leve:** sem navegador embutido; o app controla o `mpv` por IPC.
-- **Player embutido:** vídeo dentro da janela (X11 `--wid`), com fallback para
-  janela externa quando o embed não está disponível.
+- **Player embutido:** vídeo dentro da janela (X11 `--wid`, inclusive via XWayland),
+  com fallback para janela externa do `mpv` quando o embed não está disponível
+  (no Wayland nativo, o vídeo abre em janela separada). O comando `diagnostico`
+  mostra o backend gráfico em uso e o modo de embed.
 - **API oficial + fallback:** YouTube Data API v3 para tendências/busca;
   fallback automático para `yt-dlp` na busca.
 - **Filtros em um painel único:** o botão **Filtros** na barra abre um painel
@@ -95,8 +97,11 @@ No Debian/Ubuntu/Linux Mint:
 
 ```sh
 sudo apt update
-sudo apt install -y git curl build-essential pkg-config qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtqml-workerscript libgl1-mesa-dev libx11-dev mpv yt-dlp
+sudo apt install -y git curl build-essential pkg-config qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtqml-workerscript qt6-wayland libgl1-mesa-dev libx11-dev mpv yt-dlp
 ```
+
+> `qt6-wayland` é necessário para a interface nativa em sessões Wayland; em
+> X11 (ou com `QT_QPA_PLATFORM=xcb` via XWayland) os plugins `xcb`/X11 bastam.
 
 > Dica: prefira um `yt-dlp` recente (binário oficial ou `pipx`), pois a versão
 > do repositório pode ficar desatualizada.
@@ -310,7 +315,7 @@ RustTube é um app desktop Rust com UI em Qt6/QML (`qmetaobject`) e player embut
 - **UI (`gui/qml/Main.qml`)**: layout, navegação, player visual, diálogos e binding com o backend Qt.
 - **Backend da interface (`src/interface/`)**: modelo exposto ao QML (`mod.rs`), serialização JSON para a UI, listas/busca/canal/inscrições, reprodução/controles, diálogos e sugestões.
 - **Fontes de dados (`src/youtube/`, `src/ytdlp.rs`, `src/fonte.rs`)**: a YouTube Data API v3 fornece tendências/busca/metadados quando há chave; o `yt-dlp` entra como fallback/apoio (busca sem API, stream, legendas).
-- **Player (`src/player/`, `src/embutido.rs`)**: o `mpv` roda separado, controlado por IPC JSON (`$XDG_RUNTIME_DIR/rusttube-mpv.sock`); na interface o vídeo é embutido por janela filha X11 (`--wid`), com fallback para janela externa.
+- **Player (`src/player/`, `src/embutido.rs`)**: o `mpv` roda separado, controlado por IPC JSON (`$XDG_RUNTIME_DIR/rusttube-mpv.sock`); na interface o vídeo é embutido por janela filha X11 (`--wid`) quando o Qt está em `xcb` (X11/XWayland), com fallback para janela externa do `mpv` em Wayland nativo ou quando o embed falha. `src/embutido.rs` também classifica o backend gráfico (`x11`, `xwayland`, `wayland`, outro) para diagnóstico.
 - **Persistência/local (`src/biblioteca.rs`, `src/configuracao.rs`)**: configurações, histórico, fila, inscrições RSS, cache de miniaturas/legendas e arquivos em XDG.
 
 **Fluxos relevantes**
