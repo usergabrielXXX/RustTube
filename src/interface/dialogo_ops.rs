@@ -463,6 +463,7 @@ impl Backend {
             let saida = destino_path.join("%(title)s [%(id)s].%(ext)s");
             args.push("-o".to_string());
             args.push(saida.to_string_lossy().to_string());
+            args.push("--".to_string());
             args.push(url.clone());
 
             let mut cmd = Command::new("yt-dlp");

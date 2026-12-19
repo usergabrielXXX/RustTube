@@ -152,6 +152,7 @@ fn executar_baixar(url: &str) -> Result<(), erro::Erro> {
         .arg("bv*[height<=720][vcodec^=avc1]+ba/b[height<=720]/best")
         .arg("-o")
         .arg(&saida)
+        .arg("--")
         .arg(url)
         .status()
         .map_err(|e| erro::Erro::FalhaAoExecutar {
