@@ -10,6 +10,8 @@ use crate::{
 use qmetaobject::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -212,7 +214,24 @@ struct Dados {
     download_status: String,
     download_progresso: f64,
     download_em_andamento: bool,
+    download_concluido: bool,
     download_geracao: u64,
+    download_processo: Arc<Mutex<Option<std::process::Child>>>,
+    download_cancelado: Arc<AtomicBool>,
+}
+
+impl Drop for Dados {
+    fn drop(&mut self) {
+        // Se o app for encerrado com um download em andamento, não deixa o
+        // `yt-dlp` órfão rodando em segundo plano.
+        let mut guard = self
+            .download_processo
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(child) = guard.as_mut() {
+            let _ = child.kill();
+        }
+    }
 }
 
 impl Default for Dados {
@@ -329,7 +348,10 @@ impl Default for Dados {
             download_status: String::new(),
             download_progresso: 0.0,
             download_em_andamento: false,
+            download_concluido: false,
             download_geracao: 0,
+            download_processo: Arc::new(Mutex::new(None)),
+            download_cancelado: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -497,6 +519,7 @@ struct Backend {
     definir_download_qualidade: qt_method!(fn(&mut self, qualidade: QString)),
     definir_download_destino: qt_method!(fn(&mut self, destino: QString)),
     iniciar_download: qt_method!(fn(&mut self)),
+    cancelar_download: qt_method!(fn(&mut self)),
     adicionar_inscricao_dialogo: qt_method!(fn(&mut self, url: QString)),
     remover_inscricao_dialogo: qt_method!(fn(&mut self, id: QString)),
     retomar_continuar: qt_method!(fn(&mut self)),
@@ -559,24 +582,27 @@ impl Backend {
             periodo_busca: Some(self.d.periodo_busca.clone()),
             legendas: Some(self.d.legendas_ativo),
             legenda_idioma: self.d.legenda_idioma.clone(),
+            download_modo: Some(self.d.download_modo.clone()),
+            download_qualidade: Some(self.d.download_qualidade.clone()),
+            download_destino: Some(self.d.download_destino.clone()),
         });
     }
 
     /// Cria um callback seguro para voltar à thread do Qt a partir de outra thread.
-    fn retorno<T, F>(&self, f: F) -> impl Fn(T) + Send + Sync + Clone + 'static
+    ///
+    /// O callback pode ser chamado mais de uma vez (progresso/eventos), então
+    /// usa `FnMut` em vez de consumir a closure na primeira chamada.
+    fn retorno<T, F>(&self, mut f: F) -> impl Fn(T) + Send + Sync + Clone + 'static
     where
         T: Send + 'static,
-        F: FnOnce(&mut Backend, T) + 'static,
+        F: FnMut(&mut Backend, T) + 'static,
     {
         #[allow(clippy::borrow_deref_ref)]
         let qptr = QPointer::from(&*self);
-        let mut f = Some(f);
         queued_callback(move |valor: T| {
             if let Some(pinned) = qptr.as_pinned() {
                 let mut backend = pinned.borrow_mut();
-                if let Some(func) = f.take() {
-                    func(&mut backend, valor);
-                }
+                f(&mut backend, valor);
             }
         })
     }
@@ -640,6 +666,14 @@ impl Backend {
         };
         self.d.legendas_ativo = prefs.legendas.unwrap_or(false);
         self.d.legenda_idioma = prefs.legenda_idioma.clone();
+        self.d.download_modo =
+            ytdlp::normalizar_modo_download(prefs.download_modo.as_deref().unwrap_or("video"))
+                .to_string();
+        self.d.download_qualidade = ytdlp::normalizar_qualidade_download(
+            prefs.download_qualidade.as_deref().unwrap_or("720"),
+        )
+        .to_string();
+        self.d.download_destino = prefs.download_destino.clone().unwrap_or_default();
         self.d.volume_atual = volume_inicial;
         self.d.volume_antes_mudo = if volume_inicial > 0.0 {
             volume_inicial

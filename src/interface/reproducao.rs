@@ -496,6 +496,9 @@ impl Backend {
     pub(super) fn iniciar_download(&mut self) {
         self.iniciar_download_impl();
     }
+    pub(super) fn cancelar_download(&mut self) {
+        self.cancelar_download_impl();
+    }
     pub(super) fn adicionar_inscricao_dialogo(&mut self, url: QString) {
         self.adicionar_inscricao_dialogo_impl(&url.to_string());
     }

@@ -20,6 +20,13 @@ enum MsgDownload {
     },
 }
 
+fn pasta_download_padrao() -> std::path::PathBuf {
+    let dir = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    std::path::PathBuf::from(dir)
+        .join("Vídeos")
+        .join("RustTube")
+}
+
 impl Backend {
     pub(super) fn abrir_configuracoes_impl(&mut self) {
         self.d.config_regioes = vec![youtube::ItemI18n {
@@ -118,10 +125,7 @@ impl Backend {
 
     pub(super) fn abrir_pasta_download_impl(&mut self) {
         let destino = if self.d.download_destino.trim().is_empty() {
-            let dir = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-            std::path::PathBuf::from(dir)
-                .join("Vídeos")
-                .join("RustTube")
+            pasta_download_padrao()
         } else {
             std::path::PathBuf::from(self.d.download_destino.trim())
         };
@@ -320,15 +324,15 @@ impl Backend {
     }
 
     pub(super) fn abrir_download_atual_impl(&mut self) {
+        if self.d.download_em_andamento {
+            self.abrir_dialogo("download");
+            return;
+        }
         let Some(url) = self.d.url_atual.clone() else {
             self.mostrar_toast("Abra um vídeo para baixar.");
             return;
         };
         let titulo = self.d.painel_titulo.clone();
-        let dir = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-        let destino = std::path::PathBuf::from(dir)
-            .join("Vídeos")
-            .join("RustTube");
         self.d.download_url = url;
         self.d.download_titulo = if titulo.is_empty() {
             "Vídeo".to_string()
@@ -336,32 +340,58 @@ impl Backend {
             titulo
         };
         if self.d.download_destino.trim().is_empty() {
-            self.d.download_destino = destino.to_string_lossy().to_string();
+            self.d.download_destino = pasta_download_padrao().to_string_lossy().to_string();
         }
-        if self.d.download_modo.trim().is_empty() {
-            self.d.download_modo = "video".to_string();
-        }
-        if self.d.download_qualidade.trim().is_empty() {
-            self.d.download_qualidade = "720".to_string();
-        }
+        self.d.download_modo = ytdlp::normalizar_modo_download(&self.d.download_modo).to_string();
+        self.d.download_qualidade =
+            ytdlp::normalizar_qualidade_download(&self.d.download_qualidade).to_string();
         self.d.download_status.clear();
         self.d.download_progresso = 0.0;
+        self.d.download_concluido = false;
         self.abrir_dialogo("download");
     }
 
     pub(super) fn definir_download_modo_impl(&mut self, modo: &str) {
-        self.d.download_modo = modo.to_string();
+        self.d.download_modo = ytdlp::normalizar_modo_download(modo).to_string();
+        self.salvar_preferencias();
         self.emitir_dialogo();
     }
 
     pub(super) fn definir_download_qualidade_impl(&mut self, qualidade: &str) {
-        self.d.download_qualidade = qualidade.to_string();
+        self.d.download_qualidade = ytdlp::normalizar_qualidade_download(qualidade).to_string();
+        self.salvar_preferencias();
         self.emitir_dialogo();
     }
 
     pub(super) fn definir_download_destino_impl(&mut self, destino: &str) {
-        self.d.download_destino = destino.to_string();
+        self.d.download_destino = destino.trim().to_string();
+        self.salvar_preferencias();
         self.emitir_dialogo();
+    }
+
+    pub(super) fn cancelar_download_impl(&mut self) {
+        if !self.d.download_em_andamento {
+            return;
+        }
+        self.d
+            .download_cancelado
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        {
+            let mut guard = self
+                .d
+                .download_processo
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if let Some(child) = guard.as_mut() {
+                let _ = child.kill();
+            }
+        }
+        self.d.download_em_andamento = false;
+        self.d.download_concluido = false;
+        self.d.download_geracao = self.d.download_geracao.wrapping_add(1);
+        self.d.download_status = "Download cancelado.".to_string();
+        self.emitir_dialogo();
+        self.mostrar_toast("Download cancelado.");
     }
 
     pub(super) fn iniciar_download_impl(&mut self) {
@@ -375,27 +405,32 @@ impl Backend {
             return;
         }
         let destino = self.d.download_destino.trim().to_string();
-        let destino_path = std::path::PathBuf::from(if destino.is_empty() {
-            let dir = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-            std::path::PathBuf::from(dir)
-                .join("Vídeos")
-                .join("RustTube")
-                .to_string_lossy()
-                .to_string()
+        let destino_path = if destino.is_empty() {
+            pasta_download_padrao()
         } else {
-            destino.clone()
-        });
+            std::path::PathBuf::from(destino)
+        };
         if let Err(e) = std::fs::create_dir_all(&destino_path) {
             self.d.download_status = format!("Falha ao criar pasta: {e}");
+            self.d.download_concluido = false;
             self.emitir_dialogo();
             return;
         }
         self.d.download_destino = destino_path.to_string_lossy().to_string();
+        self.d.download_modo = ytdlp::normalizar_modo_download(&self.d.download_modo).to_string();
+        self.d.download_qualidade =
+            ytdlp::normalizar_qualidade_download(&self.d.download_qualidade).to_string();
+        self.salvar_preferencias();
         let modo = self.d.download_modo.clone();
         let qualidade = self.d.download_qualidade.clone();
         self.d.download_geracao = self.d.download_geracao.wrapping_add(1);
         let geracao = self.d.download_geracao;
+        let processo = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let cancelado = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.d.download_processo = processo.clone();
+        self.d.download_cancelado = cancelado.clone();
         self.d.download_em_andamento = true;
+        self.d.download_concluido = false;
         self.d.download_progresso = 0.0;
         self.d.download_status = "Iniciando download...".to_string();
         self.emitir_dialogo();
@@ -406,7 +441,7 @@ impl Backend {
                 texto,
                 progresso,
             } => {
-                if geracao != b.d.download_geracao {
+                if geracao != b.d.download_geracao || !b.d.download_em_andamento {
                     return;
                 }
                 b.d.download_status = texto;
@@ -423,11 +458,14 @@ impl Backend {
                 match resultado {
                     Ok(destino) => {
                         b.d.download_progresso = 100.0;
+                        b.d.download_concluido = true;
                         b.d.download_status = format!("Concluído: {destino}");
                         b.emitir_dialogo();
                         b.mostrar_toast("Download concluído.");
                     }
                     Err(erro) => {
+                        b.d.download_concluido = false;
+                        b.d.download_progresso = 0.0;
                         b.d.download_status = format!("Falha no download: {erro}");
                         b.emitir_dialogo();
                         b.mostrar_toast("Falha no download.");
@@ -440,34 +478,10 @@ impl Backend {
             use std::io::{BufRead, BufReader};
             use std::process::{Command, Stdio};
 
-            let mut args: Vec<String> = Vec::new();
-            args.push("--newline".to_string());
-            args.push("--progress".to_string());
-            if modo == "audio" {
-                args.push("-f".to_string());
-                args.push("bestaudio/best".to_string());
-                args.push("-x".to_string());
-                args.push("--audio-format".to_string());
-                args.push("mp3".to_string());
-            } else {
-                let fmt = match qualidade.as_str() {
-                    "best" => "bestvideo*+bestaudio/best".to_string(),
-                    "1080" => "bv*[height<=1080][vcodec^=avc1]+ba/b[height<=1080][vcodec^=avc1]/bv*[height<=1080]+ba/b[height<=1080]/best".to_string(),
-                    "480" => "bv*[height<=480][vcodec^=avc1]+ba/b[height<=480][vcodec^=avc1]/bv*[height<=480]+ba/b[height<=480]/best".to_string(),
-                    "360" => "bv*[height<=360][vcodec^=avc1]+ba/b[height<=360][vcodec^=avc1]/bv*[height<=360]+ba/b[height<=360]/best".to_string(),
-                    _ => "bv*[height<=720][vcodec^=avc1]+ba/b[height<=720][vcodec^=avc1]/bv*[height<=720]+ba/b[height<=720]/best".to_string(),
-                };
-                args.push("-f".to_string());
-                args.push(fmt);
-            }
-            let saida = destino_path.join("%(title)s [%(id)s].%(ext)s");
-            args.push("-o".to_string());
-            args.push(saida.to_string_lossy().to_string());
-            args.push("--".to_string());
-            args.push(url.clone());
-
+            let args = ytdlp::argumentos_download(&url, &modo, &qualidade, &destino_path);
             let mut cmd = Command::new("yt-dlp");
             cmd.args(&args)
+                .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
 
@@ -487,6 +501,11 @@ impl Backend {
 
             let stdout = child.stdout.take();
             let stderr = child.stderr.take();
+            {
+                let mut guard = processo.lock().unwrap_or_else(|poison| poison.into_inner());
+                *guard = Some(child);
+            }
+
             let retorno_prog = retorno.clone();
             let ger = geracao;
 
@@ -494,32 +513,12 @@ impl Backend {
                 if let Some(out) = stdout {
                     let reader = BufReader::new(out);
                     for line in reader.lines().map_while(Result::ok) {
-                        let l = line.trim().to_string();
-                        if l.is_empty() {
-                            continue;
-                        }
-                        let mut progresso = -1.0;
-                        if let Some(p) = l.find('%') {
-                            // procura número antes de %
-                            let antes = &l[..p];
-                            let num: String = antes
-                                .chars()
-                                .rev()
-                                .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
-                                .collect::<String>()
-                                .chars()
-                                .rev()
-                                .collect();
-                            let num = num.replace(',', ".");
-                            if let Ok(v) = num.parse::<f64>() {
-                                progresso = v.clamp(0.0, 100.0);
-                            }
-                        }
-                        if l.contains("[download]") || l.contains("Destination") || progresso >= 0.0
+                        if let Some((texto, progresso)) =
+                            ytdlp::interpretar_linha_progresso_download(&line)
                         {
                             retorno_prog(MsgDownload::Progresso {
                                 geracao: ger,
-                                texto: l.chars().take(180).collect(),
+                                texto,
                                 progresso,
                             });
                         }
@@ -539,7 +538,30 @@ impl Backend {
                 }
             }
             let _ = handle_out.join();
-            let status = child.wait();
+
+            // Espera sem manter o mutex preso, para que `cancelar_download`
+            // consiga chamar `kill()` enquanto o processo estiver rodando.
+            let status = loop {
+                let mut guard = processo.lock().unwrap_or_else(|poison| poison.into_inner());
+                match guard.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(status)) => {
+                            guard.take();
+                            break Ok(status);
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            guard.take();
+                            break Err(e);
+                        }
+                    },
+                    None => break Err(std::io::Error::other("processo de download indisponível")),
+                }
+                drop(guard);
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            };
+
+            let cancelado_agora = cancelado.load(std::sync::atomic::Ordering::SeqCst);
             match status {
                 Ok(s) if s.success() => retorno(MsgDownload::Concluido {
                     geracao,
@@ -550,7 +572,9 @@ impl Backend {
                     resultado: Err(Erro::ComandoFalhou {
                         programa: "yt-dlp".to_string(),
                         codigo: s.code(),
-                        saida_erro: if erro_texto.is_empty() {
+                        saida_erro: if cancelado_agora {
+                            "download cancelado".to_string()
+                        } else if erro_texto.is_empty() {
                             "falha no download".to_string()
                         } else {
                             erro_texto

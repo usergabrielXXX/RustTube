@@ -2,7 +2,7 @@
 // Copyright (c) 2026 RustTube contributors
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -371,6 +371,95 @@ pub fn caminho_legendas() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir);
 
     base.join("rusttube").join("legendas")
+}
+
+/// Normaliza o modo de download escolhido na interface.
+pub fn normalizar_modo_download(modo: &str) -> &'static str {
+    if modo.trim().eq_ignore_ascii_case("audio") {
+        "audio"
+    } else {
+        "video"
+    }
+}
+
+/// Normaliza a qualidade de vídeo do download (`best`, `1080`, `720`, `480`, `360`).
+pub fn normalizar_qualidade_download(qualidade: &str) -> &'static str {
+    match qualidade.trim() {
+        "best" => "best",
+        "1080" => "1080",
+        "720" => "720",
+        "480" => "480",
+        "360" => "360",
+        _ => "720",
+    }
+}
+
+/// Monta os argumentos do `yt-dlp` para o download pela interface.
+///
+/// Inclui sempre `--` antes da URL para impedir que ela seja interpretada
+/// como opção, e grava em `destino` usando `%(title)s [%(id)s].%(ext)s`.
+pub fn argumentos_download(url: &str, modo: &str, qualidade: &str, destino: &Path) -> Vec<String> {
+    let mut args = vec!["--newline".to_string(), "--progress".to_string()];
+
+    if normalizar_modo_download(modo) == "audio" {
+        args.extend([
+            "-f".to_string(),
+            "bestaudio/best".to_string(),
+            "-x".to_string(),
+            "--audio-format".to_string(),
+            "mp3".to_string(),
+        ]);
+    } else {
+        let formato = match normalizar_qualidade_download(qualidade) {
+            "best" => "bestvideo*+bestaudio/best".to_string(),
+            altura => format!(
+                "bv*[height<={altura}][vcodec^=avc1]+ba/b[height<={altura}][vcodec^=avc1]/bv*[height<={altura}]+ba/b[height<={altura}]/best"
+            ),
+        };
+        args.extend(["-f".to_string(), formato]);
+    }
+
+    let saida = destino.join("%(title)s [%(id)s].%(ext)s");
+    args.push("-o".to_string());
+    args.push(saida.to_string_lossy().to_string());
+    args.push("--".to_string());
+    args.push(url.to_string());
+    args
+}
+
+/// Interpreta uma linha de saída do `yt-dlp --newline --progress`.
+///
+/// Devolve `Some((texto, progresso))` apenas para linhas relevantes
+/// (`[download]`, `Destination` ou com percentual). `progresso` é `-1.0`
+/// quando a linha não traz percentual; `texto` é truncado em 180 caracteres.
+pub fn interpretar_linha_progresso_download(linha: &str) -> Option<(String, f64)> {
+    let texto = linha.trim();
+    if texto.is_empty() {
+        return None;
+    }
+
+    let mut progresso = -1.0;
+    if let Some(pos) = texto.find('%') {
+        let antes = &texto[..pos];
+        let numero: String = antes
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        let numero = numero.replace(',', ".");
+        if let Ok(valor) = numero.parse::<f64>() {
+            progresso = valor.clamp(0.0, 100.0);
+        }
+    }
+
+    if texto.contains("[download]") || texto.contains("Destination") || progresso >= 0.0 {
+        Some((texto.chars().take(180).collect(), progresso))
+    } else {
+        None
+    }
 }
 
 /// Lista as faixas de legenda (manuais e automáticas) disponíveis no vídeo.
@@ -902,6 +991,97 @@ fr-en           vtt
         );
         assert_eq!(id_seguro("https://youtu.be/abc_123?t=10"), "abc_123");
         assert_eq!(id_seguro("https://www.youtube.com/watch?v=a/b c"), "a_b_c");
+    }
+
+    #[test]
+    fn monta_argumentos_de_download_de_video() {
+        let destino = std::path::Path::new("/tmp/downloads");
+        let args = argumentos_download(
+            "https://www.youtube.com/watch?v=abc",
+            "video",
+            "1080",
+            destino,
+        );
+
+        assert_eq!(args[0], "--newline");
+        assert_eq!(args[1], "--progress");
+        let pos_f = args.iter().position(|a| a == "-f").expect("deve ter -f");
+        assert!(args[pos_f + 1].contains("height<=1080"));
+        let pos_o = args.iter().position(|a| a == "-o").expect("deve ter -o");
+        assert_eq!(args[pos_o + 1], "/tmp/downloads/%(title)s [%(id)s].%(ext)s");
+        let pos_sep = args.iter().position(|a| a == "--").expect("deve ter --");
+        assert_eq!(pos_sep + 1, args.len() - 1);
+        assert_eq!(args[pos_sep + 1], "https://www.youtube.com/watch?v=abc");
+    }
+
+    #[test]
+    fn monta_argumentos_de_download_de_audio() {
+        let destino = std::path::Path::new("/tmp/audio");
+        let args = argumentos_download("https://youtu.be/abc", "audio", "1080", destino);
+
+        let pos_f = args.iter().position(|a| a == "-f").expect("deve ter -f");
+        assert_eq!(args[pos_f + 1], "bestaudio/best");
+        assert!(args.iter().any(|a| a == "-x"));
+        let pos_audio = args
+            .iter()
+            .position(|a| a == "--audio-format")
+            .expect("deve ter --audio-format");
+        assert_eq!(args[pos_audio + 1], "mp3");
+        assert!(args.iter().all(|a| !a.contains("height<=")));
+        assert_eq!(args[args.len() - 2], "--");
+        assert_eq!(args[args.len() - 1], "https://youtu.be/abc");
+    }
+
+    #[test]
+    fn download_aceita_url_iniciada_por_hifen() {
+        let args = argumentos_download(
+            "-opcao-maliciosa",
+            "video",
+            "720",
+            std::path::Path::new("/tmp"),
+        );
+        let pos_sep = args
+            .iter()
+            .position(|a| a == "--")
+            .expect("deve ter separador --");
+        assert_eq!(args[pos_sep + 1], "-opcao-maliciosa");
+        assert_eq!(pos_sep + 2, args.len());
+    }
+
+    #[test]
+    fn normaliza_modo_e_qualidade_do_download() {
+        assert_eq!(normalizar_modo_download("audio"), "audio");
+        assert_eq!(normalizar_modo_download(" AUDIO "), "audio");
+        assert_eq!(normalizar_modo_download("video"), "video");
+        assert_eq!(normalizar_modo_download("outro"), "video");
+
+        assert_eq!(normalizar_qualidade_download("best"), "best");
+        assert_eq!(normalizar_qualidade_download("1080"), "1080");
+        assert_eq!(normalizar_qualidade_download("360"), "360");
+        assert_eq!(normalizar_qualidade_download("invalida"), "720");
+    }
+
+    #[test]
+    fn interpreta_linhas_de_progresso_do_download() {
+        let (texto, progresso) = interpretar_linha_progresso_download(
+            "[download]  42.3% of 10.00MiB at 1.23MiB/s ETA 00:05",
+        )
+        .expect("linha de progresso");
+        assert!(texto.starts_with("[download]"));
+        assert!((progresso - 42.3).abs() < 0.001);
+
+        let (_, progresso) =
+            interpretar_linha_progresso_download("[download]  12,5% of ~ 5.00MiB at Unknown speed")
+                .expect("percentual com vírgula");
+        assert!((progresso - 12.5).abs() < 0.001);
+
+        let (_, progresso) =
+            interpretar_linha_progresso_download("[download] Destination: video.mp4")
+                .expect("linha de destino");
+        assert_eq!(progresso, -1.0);
+
+        assert!(interpretar_linha_progresso_download("   ").is_none());
+        assert!(interpretar_linha_progresso_download("[youtube] extraindo").is_none());
     }
 
     #[test]

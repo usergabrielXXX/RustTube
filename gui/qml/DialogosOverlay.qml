@@ -225,7 +225,8 @@ Rectangle {
                     ComboBox {
                         id: comboDownloadModo
                         Layout.fillWidth: true
-                        model: ["Vídeo (mp4)", "Áudio (mp3)"]
+                        enabled: !(dialogo.em_andamento)
+                        model: ["Vídeo", "Áudio (mp3)"]
                         currentIndex: (dialogo.modo === "audio") ? 1 : 0
                         onActivated: backendRef.definir_download_modo(currentIndex === 1 ? "audio" : "video")
                     }
@@ -237,7 +238,7 @@ Rectangle {
                     ComboBox {
                         id: comboDownloadQualidade
                         Layout.fillWidth: true
-                        enabled: (dialogo.modo !== "audio")
+                        enabled: (dialogo.modo !== "audio") && !(dialogo.em_andamento)
                         model: ["Melhor", "1080p", "720p", "480p", "360p"]
                         currentIndex: {
                             var v = dialogo.qualidade || "720";
@@ -262,6 +263,7 @@ Rectangle {
                     TextField {
                         id: campoDownloadDestino
                         Layout.fillWidth: true
+                        enabled: !(dialogo.em_andamento)
                         text: dialogo.destino || ""
                         color: corTexto()
                         placeholderTextColor: corMeta()
@@ -290,7 +292,7 @@ Rectangle {
                     visible: dialogoAberto === "download"
                     spacing: 8
                     Button {
-                        text: dialogo.em_andamento ? "Baixando..." : "Iniciar download"
+                        text: dialogo.em_andamento ? "Baixando..." : (dialogo.concluido ? "Baixar novamente" : "Iniciar download")
                         enabled: !(dialogo.em_andamento)
                         onClicked: {
                             backendRef.definir_download_destino(campoDownloadDestino.text);
@@ -298,7 +300,13 @@ Rectangle {
                         }
                     }
                     Button {
-                        text: "Abrir pasta"
+                        visible: !!dialogo.em_andamento
+                        text: "Cancelar download"
+                        onClicked: backendRef.cancelar_download()
+                    }
+                    Button {
+                        text: dialogo.concluido ? "Abrir pasta (concluído)" : "Abrir pasta"
+                        highlighted: !!dialogo.concluido
                         onClicked: {
                             backendRef.definir_download_destino(campoDownloadDestino.text);
                             backendRef.abrir_pasta_download();

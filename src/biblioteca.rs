@@ -1487,6 +1487,12 @@ pub struct Preferencias {
     pub legendas: Option<bool>,
     /// Código do idioma/faixa de legenda preferido (`None` = automático).
     pub legenda_idioma: Option<String>,
+    /// Último modo de download escolhido (`video` ou `audio`).
+    pub download_modo: Option<String>,
+    /// Última qualidade de vídeo escolhida para download (`best`, `1080`...).
+    pub download_qualidade: Option<String>,
+    /// Última pasta de destino usada no download (vazio = padrão).
+    pub download_destino: Option<String>,
 }
 
 /// Versão do formato de `preferencias.json` (migrações incrementais).
@@ -1537,6 +1543,18 @@ pub fn carregar_preferencias() -> Preferencias {
         legendas: v.get("legendas").and_then(Value::as_bool),
         legenda_idioma: v
             .get("legenda_idioma")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        download_modo: v
+            .get("download_modo")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        download_qualidade: v
+            .get("download_qualidade")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        download_destino: v
+            .get("download_destino")
             .and_then(Value::as_str)
             .map(str::to_string),
     }
@@ -1602,6 +1620,15 @@ pub fn salvar_preferencias(prefs: &Preferencias) -> Result<(), Erro> {
     }
     if let Some(v) = &prefs.legenda_idioma {
         obj.insert("legenda_idioma".to_string(), json!(v));
+    }
+    if let Some(v) = &prefs.download_modo {
+        obj.insert("download_modo".to_string(), json!(v));
+    }
+    if let Some(v) = &prefs.download_qualidade {
+        obj.insert("download_qualidade".to_string(), json!(v));
+    }
+    if let Some(v) = &prefs.download_destino {
+        obj.insert("download_destino".to_string(), json!(v));
     }
     let corpo =
         serde_json::to_string_pretty(&Value::Object(obj)).map_err(|e| Erro::RespostaInvalida {

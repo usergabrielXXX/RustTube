@@ -80,7 +80,11 @@ janela em X11. Sem WebEngine, sem Electron; sem login Google.
   vídeo privado, rede, extração) e o log fica em `~/.cache/rusttube/mpv.log`.
   Em falhas transitórias de início (403/sem dados), o player tenta reabrir
   automaticamente uma vez.
-- **Download opcional:** só por comando explícito, em `~/Vídeos/RustTube/`.
+- **Download opcional:** pela interface, diálogo com tipo (Vídeo/Áudio mp3),
+  qualidade (Melhor/1080p/720p/480p/360p), pasta de destino, progresso em tempo
+  real do `yt-dlp`, cancelamento e atalho para abrir a pasta; preferências
+  salvas em `preferencias.json`. Também disponível via
+  `cargo run -- baixar "<url>"` (pasta padrão `~/Vídeos/RustTube/`).
 
 
 ## Tutorial rápido (compilar e rodar)

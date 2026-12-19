@@ -912,6 +912,7 @@ impl Backend {
                 "status": self.d.download_status,
                 "progresso": self.d.download_progresso,
                 "em_andamento": self.d.download_em_andamento,
+                "concluido": self.d.download_concluido,
             }),
             "sobre" => json!({
                 "nome": "RustTube",
