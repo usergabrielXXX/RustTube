@@ -83,23 +83,34 @@ Rectangle {
                 Label { visible: dialogoAberto === "usoApi"; text: dialogo.notas || ""; color: corMeta(); wrapMode: Text.Wrap; Layout.fillWidth: true }
 
                 Label { visible: dialogoAberto === "diagnostico"; text: "Diagnóstico"; color: corTexto(); font.pixelSize: 20; font.bold: true }
-                ScrollView {
-                    id: diagScroll
+                Rectangle {
                     visible: dialogoAberto === "diagnostico"
                     Layout.fillWidth: true
                     Layout.preferredHeight: 320
+                    color: temaRef.thumb
+                    border.color: corBorda()
+                    radius: 6
                     clip: true
-                    ScrollBar.vertical.policy: ScrollBar.AsNeeded
-                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    background: Rectangle { color: temaRef.thumb; border.color: corBorda(); radius: 6 }
-                    TextArea {
-                        width: diagScroll.availableWidth
-                        readOnly: true
-                        text: dialogo.texto || ""
-                        color: corTexto()
-                        background: Rectangle { color: "transparent" }
-                        padding: 8
-                        wrapMode: TextArea.Wrap
+                    Flickable {
+                        id: diagScroll
+                        anchors.fill: parent
+                        clip: true
+                        contentWidth: width
+                        contentHeight: diagTexto.implicitHeight + 16
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        TextArea {
+                            id: diagTexto
+                            x: 8
+                            y: 8
+                            width: Math.max(0, diagScroll.width - 24)
+                            readOnly: true
+                            text: dialogo.texto || ""
+                            color: corTexto()
+                            background: Rectangle { color: "transparent" }
+                            padding: 0
+                            wrapMode: TextArea.Wrap
+                        }
                     }
                 }
                 RowLayout {
