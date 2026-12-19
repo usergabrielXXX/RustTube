@@ -50,6 +50,31 @@ ApplicationWindow {
     // (X11/XWayland). No Wayland nativo o mpv fica em janela externa.
     property bool telaCheiaPlayer: backend.tela_cheia && backend.modo_player && !!player.embed_ativo
     property string dialogoAberto: String(backend.dialogo_aberto || "")
+    // Auto-hide da barra de controles e do ponteiro em tela cheia: só com o
+    // vídeo tocando, sem menus/diálogos/sliders em uso.
+    property bool barraAutoOculta: false
+    property bool autoOcultaSuprimir: false
+    readonly property bool podeAutoOcultar: telaCheiaPlayer && modoPlayer && !videoRecolhido
+        && !!player.tem_video && !player.pausado && !player.ocioso && !player.carregando
+        && backend.barra_visivel && dialogoAberto === ""
+        && !playerMenu.visible && !menuMais.visible && !filtrosPopup.visible
+        && !sugestoesPopup.visible && !seekSlider.pressed && !volumeSlider.pressed
+    readonly property bool barraOcultaAuto: barraAutoOculta && podeAutoOcultar
+    onPodeAutoOcultarChanged: atualizarTimerAutoOculta()
+    onBarraOcultaAutoChanged: backend.definir_cursor_oculto(barraOcultaAuto)
+    function registrarAtividadeMouse() {
+        if (autoOcultaSuprimir) return;
+        if (barraAutoOculta) barraAutoOculta = false
+        atualizarTimerAutoOculta()
+    }
+    function atualizarTimerAutoOculta() {
+        if (!podeAutoOcultar) {
+            autoOcultaTimer.stop()
+            barraAutoOculta = false
+        } else if (!barraAutoOculta && !autoOcultaTimer.running) {
+            autoOcultaTimer.restart()
+        }
+    }
     property var scrollPosPorModo: ({})
     property string chaveScrollAtual: ""
     property real scrollAlvo: -1
@@ -152,6 +177,26 @@ ApplicationWindow {
         }
     }
     Timer {
+        id: autoOcultaTimer
+        interval: 2500
+        repeat: false
+        onTriggered: {
+            if (win.podeAutoOcultar) {
+                // Mudar o layout redimensiona a janela do mpv e pode gerar
+                // `mouse-pos` sem movimento real; ignora por um instante.
+                win.autoOcultaSuprimir = true
+                guardaAutoOculta.restart()
+                win.barraAutoOculta = true
+            }
+        }
+    }
+    Timer {
+        id: guardaAutoOculta
+        interval: 500
+        repeat: false
+        onTriggered: win.autoOcultaSuprimir = false
+    }
+    Timer {
         id: restaurarTimer
         interval: 60
         repeat: true
@@ -208,6 +253,7 @@ ApplicationWindow {
         function onFoco_busca_seqChanged() { buscaCampo.forceActiveFocus(); buscaCampo.selectAll() }
         function onHistorico_limpar_seqChanged() { filtroHistorico.text = "" }
         function onToast_seqChanged() { toastBox.mostrar() }
+        function onMouse_ativo_seqChanged() { win.registrarAtividadeMouse() }
         function onSugestoes_visiveisChanged() {
             if (backend.sugestoes_visiveis && sugestoes.length > 0 && !backend.tela_cheia) sugestoesPopup.open()
             else sugestoesPopup.close()
@@ -283,8 +329,7 @@ ApplicationWindow {
             }
             Menu {
                 id: menuMais
-                onOpened: backend.definir_popup_aberto(true)
-                onClosed: backend.definir_popup_aberto(false)
+                onOpened: win.registrarAtividadeMouse()
                 MenuItem { text: "Uso da API"; onTriggered: backend.abrir_uso_api() }
                 MenuItem { text: "Diagnóstico"; onTriggered: backend.abrir_diagnostico() }
                 MenuItem { text: "Como atualizar"; onTriggered: backend.abrir_como_atualizar() }
@@ -307,13 +352,12 @@ ApplicationWindow {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         padding: 4
         onOpened: {
-            backend.definir_popup_aberto(true)
+            win.registrarAtividadeMouse()
             x = buscaCampo.mapToItem(win.contentItem, 0, 0).x
             y = buscaCampo.mapToItem(win.contentItem, 0, buscaCampo.height).y + 6
             width = buscaCampo.width
         }
         onClosed: {
-            backend.definir_popup_aberto(false)
             if (backend.sugestoes_visiveis) backend.fechar_sugestoes()
         }
         background: Rectangle { color: tema.popup; border.color: corBorda(); radius: 8 }
@@ -351,6 +395,11 @@ ApplicationWindow {
     RowLayout {
         anchors.fill: parent
         spacing: 0
+        HoverHandler {
+            id: mouseQml
+            onPointChanged: win.registrarAtividadeMouse()
+            onHoveredChanged: if (hovered) win.registrarAtividadeMouse()
+        }
 
         // Sidebar
         Rectangle {
@@ -596,7 +645,7 @@ ApplicationWindow {
                                 id: controlsBar
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: visible ? controlsCol.implicitHeight + 12 : 0
-                                visible: modoPlayer && (backend.barra_visivel || videoRecolhido)
+                                visible: modoPlayer && (backend.barra_visivel || videoRecolhido) && !win.barraOcultaAuto
                                 color: "transparent"
                                 Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: corBorda() }
                                 ColumnLayout {
@@ -674,8 +723,7 @@ ApplicationWindow {
                                 }
                                 Menu {
                                     id: playerMenu
-                                    onOpened: backend.definir_popup_aberto(true)
-                                    onClosed: backend.definir_popup_aberto(false)
+                                    onOpened: win.registrarAtividadeMouse()
                                     Menu {
                                         id: menuQualidade
                                         title: "Qualidade"
@@ -1127,8 +1175,7 @@ ApplicationWindow {
         anchors.centerIn: parent
         width: 460
         padding: 16
-        onOpened: backend.definir_popup_aberto(true)
-        onClosed: backend.definir_popup_aberto(false)
+        onOpened: win.registrarAtividadeMouse()
         background: Rectangle { color: tema.card; border.color: corBorda(); radius: 10 }
         ColumnLayout {
             anchors.fill: parent

@@ -28,6 +28,9 @@ pub enum EventoPlayer {
     Fim,
     /// A reprodução falhou, com o motivo informado pelo mpv.
     Falha(String),
+    /// O ponteiro do mouse se moveu sobre a janela do mpv (usado pelo
+    /// auto-hide da barra de controles em tela cheia).
+    AtividadeMouse,
 }
 
 impl Default for EstadoPlayer {
@@ -197,6 +200,18 @@ pub(crate) fn interpretar_mensagem(
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            if nome == "mouse-pos" {
+                let sobre_video = mensagem
+                    .get("data")
+                    .and_then(|dado| dado.get("hover"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                return if sobre_video {
+                    Some(EventoPlayer::AtividadeMouse)
+                } else {
+                    None
+                };
+            }
             atualizar_propriedade(estado, nome, mensagem.get("data"));
             Some(EventoPlayer::Estado(estado.clone()))
         }
@@ -263,7 +278,7 @@ pub(crate) fn atualizar_propriedade(estado: &mut EstadoPlayer, nome: &str, dado:
 pub(crate) const INTERVALO_RECONEXAO: Duration = Duration::from_secs(1);
 
 /// Propriedades observadas no mpv e os identificadores usados nos eventos.
-pub(crate) const PROPRIEDADES_OBSERVADAS: [(&str, u64); 8] = [
+pub(crate) const PROPRIEDADES_OBSERVADAS: [(&str, u64); 9] = [
     ("time-pos", 1),
     ("duration", 2),
     ("pause", 3),
@@ -272,4 +287,5 @@ pub(crate) const PROPRIEDADES_OBSERVADAS: [(&str, u64); 8] = [
     ("eof-reached", 6),
     ("media-title", 7),
     ("video-params/aspect", 8),
+    ("mouse-pos", 9),
 ];

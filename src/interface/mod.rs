@@ -135,7 +135,6 @@ struct Dados {
     video_embutido: Option<embutido::JanelaVideo>,
     geometria_video: Option<GeometriaVideo>,
     video_ocioso: bool,
-    popup_aberto: bool,
     aspecto_video: Option<f64>,
     panscan_pedido: Option<bool>,
     panscan_tx: Option<std::sync::mpsc::Sender<bool>>,
@@ -284,7 +283,6 @@ impl Default for Dados {
             video_embutido: None,
             geometria_video: None,
             video_ocioso: true,
-            popup_aberto: false,
             aspecto_video: None,
             panscan_pedido: None,
             panscan_tx: None,
@@ -412,6 +410,8 @@ struct Backend {
     foco_busca_seq_changed: qt_signal!(),
     historico_limpar_seq: qt_property!(i32; NOTIFY historico_limpar_seq_changed),
     historico_limpar_seq_changed: qt_signal!(),
+    mouse_ativo_seq: qt_property!(i32; NOTIFY mouse_ativo_seq_changed),
+    mouse_ativo_seq_changed: qt_signal!(),
 
     itens_json: qt_property!(QString; NOTIFY itens_json_changed),
     itens_json_changed: qt_signal!(),
@@ -481,7 +481,7 @@ struct Backend {
     sincronizar_tela_cheia: qt_method!(fn(&mut self, cheia: bool)),
     definir_geometria_video:
         qt_method!(fn(&mut self, x: f64, y: f64, largura: f64, altura: f64, escala: f64)),
-    definir_popup_aberto: qt_method!(fn(&mut self, aberto: bool)),
+    definir_cursor_oculto: qt_method!(fn(&mut self, oculto: bool)),
     mostrar_fila: qt_method!(fn(&mut self)),
     adicionar_fila: qt_method!(fn(&mut self, id: QString)),
     enfileirar_atual: qt_method!(fn(&mut self)),

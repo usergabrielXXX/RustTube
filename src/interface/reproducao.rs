@@ -164,10 +164,9 @@ impl Backend {
     }
     pub(super) fn rolar_comentarios(&mut self, _valor: f64) { /* QML handles scroll collapse visually; backend keeps state simple */
     }
-    pub(super) fn definir_popup_aberto(&mut self, aberto: bool) {
-        if self.d.popup_aberto != aberto {
-            self.d.popup_aberto = aberto;
-            self.ajustar_video_embutido();
+    pub(super) fn definir_cursor_oculto(&mut self, oculto: bool) {
+        if let Some(video) = &self.d.video_embutido {
+            video.definir_cursor_oculto(oculto);
         }
     }
 
@@ -893,6 +892,10 @@ impl Backend {
                 self.aplicar_estado(&estado);
                 self.verificar_sponsorblock(&estado);
             }
+            EventoPlayer::AtividadeMouse => {
+                self.mouse_ativo_seq = self.mouse_ativo_seq.wrapping_add(1);
+                self.mouse_ativo_seq_changed();
+            }
             EventoPlayer::Fim => {
                 if let Some(id) = self.d.video_hist_id.take() {
                     let _ = biblioteca::limpar_posicao_video(&id);
@@ -1096,12 +1099,10 @@ impl Backend {
             return;
         };
         let dialogo_aberto = !self.dialogo_aberto.to_string().is_empty();
-        if !self.modo_player
-            || recolhido
-            || self.d.video_ocioso
-            || self.d.popup_aberto
-            || dialogo_aberto
-        {
+        // Os menus/popups do Qt são janelas próprias acima do vídeo; não é
+        // preciso (nem se deve) ocultar o mpv, o que deixaria a área preta.
+        if !self.modo_player || recolhido || self.d.video_ocioso || dialogo_aberto {
+            video.definir_cursor_oculto(false);
             video.ocultar();
             return;
         }
@@ -1185,6 +1186,7 @@ impl Backend {
         self.definir_modo_player_estado(false);
         self.definir_recolhido_estado(false);
         if let Some(video) = &self.d.video_embutido {
+            video.definir_cursor_oculto(false);
             video.ocultar();
         }
         if self.tela_cheia {

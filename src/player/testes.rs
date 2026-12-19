@@ -175,6 +175,39 @@ fn ignora_eventos_desconhecidos() {
 }
 
 #[test]
+fn mouse_sobre_o_video_vira_atividade() {
+    let mut estado = EstadoPlayer::default();
+    assert!(PROPRIEDADES_OBSERVADAS
+        .iter()
+        .any(|(nome, _)| *nome == "mouse-pos"));
+
+    let sobre = json!({
+        "event": "property-change",
+        "name": "mouse-pos",
+        "data": { "x": 10, "y": 20, "hover": true }
+    });
+    assert_eq!(
+        interpretar_mensagem(&sobre, &mut estado),
+        Some(EventoPlayer::AtividadeMouse)
+    );
+
+    let fora = json!({
+        "event": "property-change",
+        "name": "mouse-pos",
+        "data": { "x": 10, "y": 20, "hover": false }
+    });
+    assert_eq!(interpretar_mensagem(&fora, &mut estado), None);
+
+    let nulo = json!({
+        "event": "property-change",
+        "name": "mouse-pos",
+        "data": null
+    });
+    assert_eq!(interpretar_mensagem(&nulo, &mut estado), None);
+    assert_eq!(estado, EstadoPlayer::default());
+}
+
+#[test]
 fn normaliza_e_converte_qualidade() {
     assert_eq!(normalizar_qualidade("720"), "720");
     assert_eq!(normalizar_qualidade("best"), "best");

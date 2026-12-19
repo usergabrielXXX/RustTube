@@ -8,6 +8,9 @@ pub(crate) const TEMPO_LIMITE_IPC: Duration = Duration::from_secs(10);
 /// Intervalo mínimo entre eventos de posição enviados à interface.
 pub(crate) const INTERVALO_TEMPO: Duration = Duration::from_millis(250);
 
+/// Intervalo mínimo entre eventos de movimento do mouse sobre o mpv.
+pub(crate) const INTERVALO_MOUSE: Duration = Duration::from_millis(100);
+
 /// Monta o comando `loadfile`, opcionalmente com posição inicial (segundos).
 pub(crate) fn comando_loadfile(url: &str, inicio: Option<f64>) -> Vec<Value> {
     match inicio.filter(|segundos| segundos.is_finite() && *segundos > 0.0) {
@@ -418,6 +421,7 @@ impl Conexao {
         F: Fn(EventoPlayer),
     {
         let mut ultimo_envio = Instant::now();
+        let mut ultimo_mouse = Instant::now();
 
         loop {
             let Some(mensagem) = self.ler_mensagem()? else {
@@ -427,6 +431,15 @@ impl Conexao {
             let Some(evento) = interpretar_mensagem(&mensagem, estado) else {
                 continue;
             };
+
+            if matches!(evento, EventoPlayer::AtividadeMouse) {
+                if ultimo_mouse.elapsed() < INTERVALO_MOUSE {
+                    continue;
+                }
+                ultimo_mouse = Instant::now();
+                callback(evento);
+                continue;
+            }
 
             let somente_tempo = mensagem.get("event").and_then(Value::as_str)
                 == Some("property-change")

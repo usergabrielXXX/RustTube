@@ -43,6 +43,34 @@ extern "C" {
     fn XRaiseWindow(display: *mut Display, window: u64) -> i32;
     fn XSetWindowBackground(display: *mut Display, window: u64, pixel: u64) -> i32;
     fn XClearWindow(display: *mut Display, window: u64) -> i32;
+    fn XDefineCursor(display: *mut Display, window: u64, cursor: u64) -> i32;
+    fn XUndefineCursor(display: *mut Display, window: u64) -> i32;
+    fn XCreateBitmapFromData(
+        display: *mut Display,
+        drawable: u64,
+        data: *const i8,
+        width: u32,
+        height: u32,
+    ) -> u64;
+    fn XCreatePixmapCursor(
+        display: *mut Display,
+        source: u64,
+        mask: u64,
+        foreground: *mut XColor,
+        background: *mut XColor,
+        x: u32,
+        y: u32,
+    ) -> u64;
+    fn XFreePixmap(display: *mut Display, pixmap: u64) -> i32;
+    fn XFreeCursor(display: *mut Display, cursor: u64) -> i32;
+    fn XQueryTree(
+        display: *mut Display,
+        window: u64,
+        root: *mut u64,
+        parent: *mut u64,
+        children: *mut *mut u64,
+        nchildren: *mut u32,
+    ) -> i32;
     fn XGetGeometry(
         display: *mut Display,
         drawable: u64,
@@ -55,6 +83,17 @@ extern "C" {
         depth: *mut u32,
     ) -> i32;
     fn XSetErrorHandler(handler: XErrorHandler) -> XErrorHandler;
+    fn XFree(data: *mut c_void) -> i32;
+}
+
+#[repr(C)]
+struct XColor {
+    pixel: u64,
+    red: u16,
+    green: u16,
+    blue: u16,
+    flags: u8,
+    pad: u8,
 }
 
 unsafe extern "C" fn ignorar_erro_x11(_display: *mut Display, _evento: *mut c_void) -> i32 {
@@ -245,6 +284,8 @@ pub struct JanelaVideo {
     display: *mut Display,
     janela: u64,
     visivel: Cell<bool>,
+    cursor_vazio: Cell<u64>,
+    cursor_oculto: Cell<bool>,
 }
 
 impl JanelaVideo {
@@ -288,6 +329,8 @@ impl JanelaVideo {
                 display,
                 janela: janela_filha,
                 visivel: Cell::new(false),
+                cursor_vazio: Cell::new(0),
+                cursor_oculto: Cell::new(false),
             })
         }
     }
@@ -321,6 +364,66 @@ impl JanelaVideo {
         self.visivel.set(false);
     }
 
+    /// Oculta ou restaura o ponteiro sobre a área do vídeo (janela filha do
+    /// mpv inclusa). Usado pelo auto-hide da tela cheia.
+    pub fn definir_cursor_oculto(&self, oculto: bool) {
+        if self.cursor_oculto.get() == oculto {
+            return;
+        }
+        unsafe {
+            let handler_anterior = XSetErrorHandler(ignorar_erro_x11);
+            let mut aplicado = false;
+            if oculto {
+                let mut cursor = self.cursor_vazio.get();
+                if cursor == 0 {
+                    let vazio = [0u8; 1];
+                    let bitmap = XCreateBitmapFromData(
+                        self.display,
+                        self.janela,
+                        vazio.as_ptr() as *const i8,
+                        1,
+                        1,
+                    );
+                    if bitmap != 0 {
+                        let mut cor = XColor {
+                            pixel: 0,
+                            red: 0,
+                            green: 0,
+                            blue: 0,
+                            flags: 0,
+                            pad: 0,
+                        };
+                        cursor = XCreatePixmapCursor(
+                            self.display,
+                            bitmap,
+                            bitmap,
+                            &mut cor,
+                            &mut cor,
+                            0,
+                            0,
+                        );
+                        XFreePixmap(self.display, bitmap);
+                        if cursor != 0 {
+                            self.cursor_vazio.set(cursor);
+                        }
+                    }
+                }
+                if cursor != 0 {
+                    aplicar_cursor_arvore(self.display, self.janela, cursor);
+                    aplicado = true;
+                }
+            } else {
+                aplicar_cursor_arvore(self.display, self.janela, 0);
+                aplicado = true;
+            }
+            XSync(self.display, 0);
+            XSetErrorHandler(handler_anterior);
+            if aplicado {
+                self.cursor_oculto.set(oculto);
+            }
+        }
+    }
+
     pub fn mostrar(&self) {
         if self.visivel.get() {
             return;
@@ -334,12 +437,48 @@ impl JanelaVideo {
     }
 }
 
+/// Aplica o cursor (ou restaura a herança com `cursor == 0`) na janela e em
+/// todos os filhos já criados (o mpv cria a janela de vídeo dentro dela).
+unsafe fn aplicar_cursor_arvore(display: *mut Display, janela: u64, cursor: u64) {
+    if cursor == 0 {
+        XUndefineCursor(display, janela);
+    } else {
+        XDefineCursor(display, janela, cursor);
+    }
+
+    let mut raiz = 0u64;
+    let mut pai = 0u64;
+    let mut filhos: *mut u64 = std::ptr::null_mut();
+    let mut total = 0u32;
+    if XQueryTree(
+        display,
+        janela,
+        &mut raiz,
+        &mut pai,
+        &mut filhos,
+        &mut total,
+    ) == 0
+        || filhos.is_null()
+    {
+        return;
+    }
+    for indice in 0..total as usize {
+        let filho = *filhos.add(indice);
+        aplicar_cursor_arvore(display, filho, cursor);
+    }
+    XFree(filhos as *mut c_void);
+}
+
 impl Drop for JanelaVideo {
     fn drop(&mut self) {
         unsafe {
             if !self.display.is_null() && self.janela != 0 {
                 XDestroyWindow(self.display, self.janela);
                 XFlush(self.display);
+            }
+            let cursor = self.cursor_vazio.get();
+            if !self.display.is_null() && cursor != 0 {
+                XFreeCursor(self.display, cursor);
             }
             if !self.display.is_null() {
                 XCloseDisplay(self.display);

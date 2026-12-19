@@ -408,7 +408,9 @@ WHEEL_RIGHT ignore
             // capturar teclas nem roubar o foco do teclado.
             .arg("--input-default-bindings=no")
             .arg("--input-vo-keyboard=no")
-            .arg("--focus-on-open=no");
+            .arg("--focus-on-open=no")
+            // O ponteiro é controlado pelo auto-hide da interface (tela cheia).
+            .arg("--cursor-autohide=no");
     } else {
         comando_mpv
             .arg("--force-window=yes")
